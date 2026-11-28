@@ -71,7 +71,7 @@ See the [Ruby API reference](docs/usage.md) for pagination, return values, and f
 See [Troubleshooting](docs/troubleshooting.md) for empty results and fetch errors.
 
 In the [development version](#install-the-development-version), fetch operations raise `Timeout::Error` if they exceed 10 seconds in total. Redirects share this limit, as do all feed and detail requests made by `Irasutoya::Irasuto.random`.
-HTML responses are limited to 4 MiB and feed responses to 1 MiB. Fetch operations raise
+HTML responses are limited to 4 MiB, feed responses to 1 MiB, and image downloads to 10 MiB. Fetch operations raise
 `Irasutoya::ResponseTooLargeError` when a response exceeds its limit after decompression.
 
 ```ruby
@@ -141,6 +141,14 @@ puts reopened.image_url
 
 `from_url` raises `ArgumentError` for relative paths, URLs outside the trusted origin,
 and pages that load successfully but do not contain an illustration post.
+
+### Download an illustration
+
+**Unreleased.** `download_image` requires the [development version](#install-the-development-version).
+
+```ruby
+irasuto.download_image('illustration.png') #=> downloads image_url to disk
+```
 
 ## Changelog
 
