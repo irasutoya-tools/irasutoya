@@ -30,6 +30,7 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 | `has_multiple_images` | `true` when the post has more than one image. |
 | `postthumb_image_url` | The first image URL for a post with multiple images, or `nil` otherwise. |
 | `categories` | **Unreleased.** An array of `Category` objects in post order, or an empty array when the post has no category links. |
+| `published_on` | **Unreleased.** The post's publish date as a `Date`, or `nil` when the detail page has no parsable publish date. |
 
 **Unreleased.** Categories are read from the detail page with no additional request. Use
 `illustration.categories.first&.each_irasuto_link&.take(5)` to browse up to five illustrations in the first category.
