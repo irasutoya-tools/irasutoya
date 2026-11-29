@@ -11,7 +11,11 @@ module Irasutoya
     end
 
     def self.stream(url, max_bytes:, &)
-      bytes, = fetch(url, true) { |http, reply| HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &) }
+      bytes, = fetch(url, true) do |http, reply|
+        raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
+
+        HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
+      end
       bytes
     end
 
