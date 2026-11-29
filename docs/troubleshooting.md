@@ -3,25 +3,30 @@
 ## Why did search return an empty array?
 
 `Irasutoya::Irasuto.search` uses zero-based page numbers. Try `page: 0` to check
-the first page, or try a broader query. A page beyond the last result also
-returns an empty array. To browse results without tracking page numbers, use
+the first page, or try a broader query.
+
+**Unreleased.** With the [development version](../README.md#install-the-development-version),
+a page beyond the last result returns an empty array. To browse results without tracking page numbers, use
 `Irasutoya::Irasuto.each_search_result(query: ...)`.
 
 ## Why is the thumbnail URL missing?
 
+**Unreleased.** `thumbnail_url` requires the [development version](../README.md#install-the-development-version).
 Some listing cards have no usable thumbnail. When `link.thumbnail_url` is
 `nil`, load the detail page with `link.fetch_irasuto` and use the returned
 illustration's `image_url`.
 
 ## Why did a search raise `Timeout::Error`?
 
-A search has a 10-second deadline for the entire call, including any earlier
+**Unreleased.** In the [development version](../README.md#install-the-development-version),
+a search has a 10-second deadline for the entire call, including any earlier
 pages it must fetch to reach the requested page. When browsing results, use
 `each_search_result` with `take` or `find` to stop as soon as you have what you
 need. Each listing page fetched by the enumerator gets its own deadline.
 
 ## Why did `from_url` raise `ArgumentError`?
 
+**Unreleased.** `from_url` requires the [development version](../README.md#install-the-development-version).
 Use an absolute post URL on `www.irasutoya.com` with the default port and no
 embedded credentials. If you already have a search result, pass its `show_url`
 or call `fetch_irasuto` on it directly. A page that loads without a post title
@@ -29,6 +34,7 @@ or an image URL also raises `ArgumentError`.
 
 ## Why did `download_image` raise `ArgumentError`?
 
+**Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
 The `index` keyword must be a valid index into `image_urls`. Check
 `illustration.image_urls.size` (or use the default `index: 0`) before
 downloading an image at another index. Downloads also raise `ArgumentError` when the image URL
@@ -36,5 +42,6 @@ or a redirect points to a blocked address, such as a loopback, link-local, or pr
 
 ## Why did `download_image` raise `Irasutoya::ResponseTooLargeError`?
 
+**Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
 The image exceeded the 10 MiB download cap. This mirrors the caps already
-applied to HTML and feed fetches; see [Fetch behavior](usage.md#fetch-behavior).
+applied to HTML and feed fetches; see [Fetch behavior in the development version](usage.md#fetch-behavior-in-the-development-version).
