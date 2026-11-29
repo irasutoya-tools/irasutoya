@@ -61,10 +61,11 @@ module Irasutoya
 
   module HttpResponseBody
     def read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
+    def stream_body: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> Integer
 
     private
 
-    def read_response_body: (Net::HTTP, Net::HTTPResponse, String) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end
 
