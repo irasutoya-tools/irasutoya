@@ -412,9 +412,26 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'preserves HTTP errors and their response body' do
-    expect { fetch_detail('/missing') }.to raise_error(OpenURI::HTTPError, '404 Not Found') do |error|
-      expect(error.io.read).to eq('Missing illustration')
+    expect { fetch_detail('/unavailable') }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+      expect(error.io.read).to eq('Unavailable')
     end
+  end
+
+  it 'preserves missing post headers and closes the connection with an unread body' do
+    headers = "HTTP/1.1 404 Not Found\r\nContent-Length: 100\r\nX-Post-Status: deleted\r\n\r\n"
+    allow(self).to receive(:response_for).with('/missing').and_return(headers)
+    allow(self).to receive(:response_for).with('/next').and_call_original
+
+    expect { fetch_detail('/missing') }.to raise_error(OpenURI::HTTPError, '404 Not Found') do |error|
+      expect(error.io.status).to eq(['404', 'Not Found'])
+      expect(error.io.meta).to include('content-length' => '100', 'x-post-status' => 'deleted')
+      expect(error.io.read).to eq('')
+    end
+
+    missing_socket = requests.pop(true)
+    expect(disconnections.pop).to equal(missing_socket)
+    expect(fetch_detail('/next').title).to eq('/next')
+    expect(requests.pop(true)).not_to equal(missing_socket)
   end
 
   def fetch_detail(path, from: trusted_origin)
@@ -460,7 +477,7 @@ RSpec.describe 'Illustration HTTP connections' do
       return "HTTP/1.1 302 Found\r\nLocation: #{target}\r\nContent-Length: 0\r\n\r\n"
     end
 
-    return http_response('404 Not Found', 'Missing illustration') if path == '/missing'
+    return http_response('503 Service Unavailable', 'Unavailable') if path == '/unavailable'
     return "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<p>Partial</p>" if path == '/truncated'
 
     title, charset = path == '/encoded' ? ['珈琲', 'Shift_JIS'] : [path, 'UTF-8']

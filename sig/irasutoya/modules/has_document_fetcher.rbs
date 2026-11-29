@@ -33,7 +33,7 @@ module Irasutoya
         def unread_redirect_body?: (untyped) -> bool
         def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
-        def response_document: (untyped, untyped) -> untyped
+        def response_document: (untyped, untyped, String) -> untyped
       end
 
       HTTP_DOCUMENT: HttpDocument
