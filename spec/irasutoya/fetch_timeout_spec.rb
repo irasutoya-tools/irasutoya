@@ -58,6 +58,16 @@ RSpec.describe 'Illustration fetch deadlines' do
   end
 
   it 'preserves a gzip decoding error when the chunk terminator never arrives' do
+    public_ip = '8.8.8.8'
+    allow(Addrinfo).to receive(:getaddrinfo)
+      .with('www.irasutoya.com', 443, nil, :STREAM)
+      .and_return([Addrinfo.tcp(public_ip, 443)])
+    allow(TCPSocket).to receive(:open).and_call_original
+    allow(TCPSocket).to receive(:open)
+      .with(public_ip, server.addr[1], any_args).and_wrap_original do |open, _, *args, **kwargs|
+      open.call('127.0.0.1', *args, **kwargs)
+    end
+
     malformed = lambda do |socket|
       socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
       expect(socket.read).to eq('')

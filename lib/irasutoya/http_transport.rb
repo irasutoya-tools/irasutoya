@@ -6,6 +6,7 @@ require 'zlib'
 module Irasutoya
   # Net::HTTP retries Timeout::Error, so translate the deadline at the fetch boundary.
   class FetchDeadlineExceeded < StandardError; end
+  class PinnedConnectionError < StandardError; end
 
   module ChunkedReadGuard
     def read(...)
@@ -149,15 +150,16 @@ module Irasutoya
   class HttpSessionPool
     MAX_CONNECTIONS_PER_ORIGIN = 4
 
-    def request(uri, &)
+    def request(uri, ip_address: nil, &)
       raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
 
-      proxy = @proxy_decisions.resolve(uri)
+      # A proxy could resolve the hostname independently of the validated address.
+      proxy = @proxy_decisions.resolve(uri) unless ip_address
       raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
 
       # @type var key: origin
-      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s]
-      with_session(key) { |session| session.request(uri, proxy, &) }
+      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address]
+      with_session(key) { |session| session.request(uri, proxy, ip_address, &) }
     end
 
     def read_body(http, response, max_bytes)
@@ -275,9 +277,9 @@ module Irasutoya
       !socket.nil? && !socket.closed?
     end
 
-    def request(uri, proxy)
+    def request(uri, proxy, ip_address = nil)
       @lock.synchronize do
-        http = session_for(uri, proxy)
+        http = session_for(uri, proxy, ip_address)
         response = http.request_get(uri.request_uri) { |reply| yield http, reply }
         completed = true
         response
@@ -304,11 +306,16 @@ module Irasutoya
 
     private
 
-    def session_for(uri, proxy)
+    def session_for(uri, proxy, ip_address)
       return @http if @http&.started?
 
       @http = build_http(uri, proxy)
+      @http.ipaddr = ip_address if ip_address
       @http.start
+    rescue SystemCallError, Net::OpenTimeout => e
+      raise unless ip_address
+
+      raise PinnedConnectionError, e.message
     end
 
     def build_http(uri, proxy)
@@ -353,6 +360,6 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :FetchDeadlineExceeded, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
+  private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
                    :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end

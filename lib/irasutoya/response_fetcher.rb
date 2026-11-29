@@ -1,17 +1,43 @@
 # frozen_string_literal: true
 
+require 'ipaddr'
+require 'socket'
+
 module Irasutoya
   class ResponseTooLargeError < StandardError; end
+
+  module ImageDestination
+    BLOCKED_NETWORKS = %w[
+      0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12
+      192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3 2001::/32 2002::/16
+    ].map { |network| IPAddr.new(network) }.freeze
+    GLOBAL_IPV6 = IPAddr.new('2000::/3').freeze
+
+    def self.resolve(uri)
+      host = uri.hostname or raise ArgumentError, 'Expected an HTTP or HTTPS host'
+
+      addresses = Addrinfo.getaddrinfo(host, uri.port, nil, :STREAM).map(&:ip_address)
+      return addresses.uniq if !addresses.empty? && addresses.all? { |ip| public_address?(IPAddr.new(ip).native) }
+
+      raise ArgumentError, "Image destination must resolve to public IP addresses: #{host}"
+    end
+
+    def self.public_address?(address)
+      (address.ipv4? || GLOBAL_IPV6.include?(address)) && BLOCKED_NETWORKS.none? { |network| network.include?(address) }
+    end
+    private_class_method :public_address?
+  end
+  private_constant :ImageDestination
 
   module ResponseFetcher
     MAX_REDIRECTS = 64
 
     def self.get(url, max_bytes:, follow_redirects: true)
-      fetch(url, follow_redirects) { |http, reply| read_body(http, reply, max_bytes) }
+      fetch(url, follow_redirects, public_only: false) { |http, reply| read_body(http, reply, max_bytes) }
     end
 
     def self.stream(url, max_bytes:, &)
-      bytes, = fetch(url, true) do |http, reply|
+      bytes, = fetch(url, true, public_only: true) do |http, reply|
         raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
 
         HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
@@ -23,20 +49,33 @@ module Irasutoya
       HTTP_TRANSPORT.read_body(http, response, max_bytes)
     end
 
-    def self.fetch(url, follow_redirects, &)
+    def self.fetch(url, follow_redirects, public_only:, &)
       uri = URI.parse(url)
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
-        result = request(current, follow_redirects, &)
+        ip_addresses = ImageDestination.resolve(current) if public_only
+        result = request(current, follow_redirects, ip_addresses, &)
         result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
       end
     end
     private_class_method :fetch
 
-    def self.request(uri, follow_redirects)
+    def self.request(uri, follow_redirects, ip_addresses, &)
+      return request_at(uri, follow_redirects, nil, &) unless ip_addresses
+
+      ip_addresses.each do |ip_address|
+        return request_at(uri, follow_redirects, ip_address, &)
+      rescue PinnedConnectionError => e
+        raise(e.cause || e) if ip_address == ip_addresses.last
+      end
+      raise ArgumentError, 'Expected at least one validated IP address'
+    end
+    private_class_method :request
+
+    def self.request_at(uri, follow_redirects, ip_address)
       body = nil
-      response = HTTP_TRANSPORT.request(uri) do |http, reply|
+      response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         return redirect_location(reply) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
 
         reply.value
@@ -44,7 +83,7 @@ module Irasutoya
       end
       [body || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
-    private_class_method :request
+    private_class_method :request_at
 
     def self.redirect_location(reply)
       location = reply['location']

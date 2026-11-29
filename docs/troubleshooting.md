@@ -37,7 +37,8 @@ or an image URL also raises `ArgumentError`.
 **Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
 The `index` keyword must be a valid index into `image_urls`. Check
 `illustration.image_urls.size` (or use the default `index: 0`) before
-downloading an image at another index.
+downloading an image at another index. Downloads also raise `ArgumentError` when the image URL
+or a redirect points to a blocked address, such as a loopback, link-local, or private-network address.
 
 ## Why did `download_image` raise `Irasutoya::ResponseTooLargeError`?
 

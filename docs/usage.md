@@ -38,8 +38,10 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 **Unreleased.** Call `illustration.download_image(path, index: 0)` to fetch the image at `image_urls[index]` and write it to
 `path` in binary mode. It returns the number of bytes written, shares the same 10-second deadline and
 `Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
-when `index` is outside the range of `image_urls`. An HTTP 206 Partial Content response raises `Net::HTTPError`
-before the destination file is opened.
+when `index` is outside the range of `image_urls` or an image destination resolves to a blocked address.
+The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
+IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
+destination file is opened.
 
 ## Fetch behavior in the development version
 
