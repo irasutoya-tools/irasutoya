@@ -131,6 +131,20 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'limits a chain of distinct redirect URLs to sixty-five requests' do
+    paths = []
+    allow(Irasutoya.const_get(:HTTP_TRANSPORT)).to receive(:request) do |uri, &request|
+      paths << uri.request_uri
+      response = Net::HTTPFound.new('1.1', '302', 'Found')
+      response['Location'] = "/#{paths.size}"
+      request.call(nil, response)
+    end
+
+    expect { described_class.get('https://example.com/0', max_bytes: 10) }
+      .to raise_error(IOError, 'Too many HTTP redirects')
+    expect(paths).to eq((0..64).map { |index| "/#{index}" })
+  end
+
   def with_gzip_response(body, &)
     with_response("Content-Encoding: gzip\r\nContent-Length: #{body.bytesize}", body, &)
   end

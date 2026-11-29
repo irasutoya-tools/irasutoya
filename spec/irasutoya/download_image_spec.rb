@@ -61,6 +61,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'a self-redirect' => { '/a' => '/a' },
+    'a fragment-only redirect' => { '/a' => '#preview' },
+    'a two-URL cycle' => { '/a' => '/b', '/b' => '/a' }
+  }.each do |description, locations|
+    it "stops #{description} before repeating an image request" do
+      self.image_urls = ['https://example.com/a']
+      paths = []
+      allow(Irasutoya.const_get(:HTTP_TRANSPORT)).to receive(:request) do |uri, &request|
+        paths << uri.request_uri
+        response = Net::HTTPFound.new('1.1', '302', 'Found')
+        response['Location'] = locations.fetch(uri.request_uri)
+        request.call(nil, response)
+      end
+
+      Tempfile.create('irasuto-image') do |file|
+        expect { illustration.download_image(file.path) }.to raise_error(IOError, 'HTTP redirect cycle detected')
+        expect(paths).to eq(locations.keys)
+      end
+    end
+  end
+
   attr_accessor :image_urls
 
   def with_response(headers, body, status: '200 OK')
