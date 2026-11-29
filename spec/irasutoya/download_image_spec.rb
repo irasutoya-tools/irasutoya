@@ -27,6 +27,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { '204 No Content' => 'Content-Type: image/png', '200 OK' => 'Content-Length: 0' }.each do |status, headers|
+    it "raises IOError and preserves the destination when #{status} has an empty body" do
+      with_response(headers, '', status: status) do |url|
+        self.image_urls = [url]
+        with_destination do |path, dir|
+          expect { illustration.download_image(path) }.to raise_error(IOError, 'Image response body is empty')
+          expect(File.binread(path)).to eq('existing image')
+          expect(Dir.children(dir)).to eq(['image.png'])
+        end
+      end
+    end
+  end
+
   it 'downloads the image at the given index' do
     second = 'second-image'.b
     with_response("Content-Length: #{second.bytesize}", second) do |second_url|
@@ -155,12 +168,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def with_response(headers, body, close_after_write: false, after_write: nil)
+  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK')
     TCPServer.open('127.0.0.1', 0) do |server|
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")
-        socket.write("HTTP/1.1 200 OK\r\nConnection: close\r\n#{headers}\r\n\r\n", body)
+        socket.write("HTTP/1.1 #{status}\r\nConnection: close\r\n#{headers}\r\n\r\n", body)
         after_write&.call(socket)
         socket.read unless close_after_write
       ensure
