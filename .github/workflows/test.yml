@@ -40,6 +40,8 @@ jobs:
           RAILS_ENV: test
           COVERAGE: true
         run: bundle exec rspec
+      - name: Run type checks
+        run: bundle exec steep check --jobs=2
       - name: Report line coverage
         run: |
           bundle exec ruby -rjson -e '
