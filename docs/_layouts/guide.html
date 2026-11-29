@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ page.title | escape }} | {{ site.title | escape }}</title>
+  </head>
+  <body>
+    <nav aria-label="Documentation">
+      <a href="./">Irasutoya documentation</a>
+    </nav>
+    <main>
+      {%- assign repository = "https://github.com/irasutoya-tools/irasutoya/blob/master" -%}
+      {%- assign source_link = 'href="' | append: repository | append: '/lib/' -%}
+      {%- assign contributing_link = 'href="' | append: repository | append: '/CONTRIBUTING.md"' -%}
+      {{ content | replace: 'href="../lib/', source_link | replace: 'href="../CONTRIBUTING.md"', contributing_link }}
+    </main>
+  </body>
+</html>
