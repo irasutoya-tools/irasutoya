@@ -64,7 +64,7 @@ module Irasutoya
         bytes = with_fetch_timeout do
           ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }.tap { file.close }
         end
-        File.rename(file.path, destination)
+        replace_download(file.path, destination)
         bytes
       end
     end
@@ -172,6 +172,21 @@ module Irasutoya
         count = Integer(feed.dig('openSearch$totalResults', '$t'), 10)
         [count, feed]
       end
+    end
+
+    private
+
+    def replace_download(source, destination)
+      mode = existing_file_mode(destination)
+      File.chmod(mode, source) if mode
+      File.rename(source, destination)
+    end
+
+    def existing_file_mode(path)
+      stat = File.lstat(path)
+      stat.mode & 0o777 if stat.file?
+    rescue Errno::ENOENT
+      nil
     end
   end
 end

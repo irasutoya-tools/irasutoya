@@ -39,6 +39,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the access permissions of an existing image when replacing it' do
+    body = 'replacement image'.b
+    with_destination do |path, _dir|
+      File.chmod(0o640, path)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+      end
+    end
+  end
+
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
     half = ('a' * ((Irasutoya::Irasuto::MAX_IMAGE_BYTES - 2) / 2)).b
     first = Zlib.gzip(half)
