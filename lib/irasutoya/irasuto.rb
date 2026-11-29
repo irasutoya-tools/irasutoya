@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'tempfile'
+
 module Irasutoya
   class Irasuto
     include Modules::HasDocumentFetcher
@@ -56,10 +58,14 @@ module Irasutoya
     end
 
     def download_image(path, index: 0)
-      with_fetch_timeout do
-        url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
-        body, = ResponseFetcher.get(url, max_bytes: MAX_IMAGE_BYTES)
-        File.binwrite(path, body)
+      url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
+      destination = File.absolute_path(path)
+      Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
+        bytes = with_fetch_timeout do
+          ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }.tap { file.close }
+        end
+        File.rename(file.path, destination)
+        bytes
       end
     end
 

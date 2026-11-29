@@ -7,6 +7,7 @@ target :lib do
   library 'json'
   library 'net-http'
   library 'open-uri'
+  library 'tempfile'
   library 'timeout'
   library 'zlib'
   check 'lib'
