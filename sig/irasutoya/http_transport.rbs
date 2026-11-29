@@ -68,12 +68,13 @@ module Irasutoya
 
     def request: (URI::HTTP, ?ip_address: String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
+    def stream_body: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> Integer
     def initialize: (?max_connections: Integer) -> void
     def close_inherited_connections: () -> void
 
     private
 
-    def read_response_body: (Net::HTTP, Net::HTTPResponse, String) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
     def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
     def acquire_session: (origin) -> HttpSession

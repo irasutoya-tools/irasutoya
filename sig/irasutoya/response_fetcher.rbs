@@ -13,8 +13,10 @@ module Irasutoya
   module ResponseFetcher
     MAX_REDIRECTS: Integer
 
-    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool, ?public_only: bool) -> [String, String?]
-    private def self.request: (URI::HTTP, Integer, bool, String?) -> ([String, String?] | String)
+    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool) -> [String, String?]
+    def self.stream: (String, max_bytes: Integer) { (String) -> void } -> Integer
+    private def self.fetch: [Result] (String, bool, public_only: bool) { (Net::HTTP, Net::HTTPResponse) -> Result } -> [Result, String?]
+    private def self.request: [Result] (URI::HTTP, bool, String?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String

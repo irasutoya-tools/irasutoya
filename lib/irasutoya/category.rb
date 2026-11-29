@@ -15,7 +15,7 @@ module Irasutoya
     class << self
       def all
         homepage_url = 'https://www.irasutoya.com'
-        document = fetch_page_and_parse(homepage_url)
+        document = PageLoader.fetch_document(homepage_url, fetch: ->(page_url) { fetch_page_and_parse(page_url) })
         page_url = PageLoader.effective_url(document, homepage_url)
         category_hrefs(document).filter_map { |href| from_href(page_url, href) }.uniq(&:list_url)
       end

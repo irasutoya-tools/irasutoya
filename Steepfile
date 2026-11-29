@@ -9,6 +9,7 @@ target :lib do
   library 'net-http'
   library 'open-uri'
   library 'socket'
+  library 'tempfile'
   library 'timeout'
   library 'zlib'
   check 'lib'

@@ -162,18 +162,22 @@ module Irasutoya
     end
 
     def read_body(http, response, max_bytes)
-      response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
       body = ''.b
-      read_response_body(http, response, body) do |chunk|
-        abort_download(http, max_bytes) if body.bytesize + chunk.bytesize > max_bytes
-
-        body << chunk
-      end
+      stream_body(http, response, max_bytes) { |chunk| body << chunk }
       body
-    rescue IOError => e
-      # Net::HTTP can try to read the chunk terminator while unwinding.
-      cause = e.cause
-      raise(cause.is_a?(ResponseTooLargeError) ? cause : e)
+    end
+
+    def stream_body(http, response, max_bytes)
+      bytes = 0
+      gzip = GzipResponse.encoded?(response)
+      read_response_body(http, response, gzip) do |chunk|
+        bytes += chunk.bytesize
+        abort_download(http, max_bytes) if bytes > max_bytes
+
+        yield chunk
+      end
+      response['content-length'] = bytes.to_s if gzip && response['content-length']
+      bytes
     end
 
     def close_inherited_connections
@@ -195,11 +199,13 @@ module Irasutoya
 
     private
 
-    def read_response_body(http, response, body, &)
-      return response.read_body(&) unless GzipResponse.encoded?(response)
-
-      GzipResponse.read(http, response, &)
-      response['content-length'] = body.bytesize.to_s if response['content-length']
+    def read_response_body(http, response, gzip, &)
+      response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
+      gzip ? GzipResponse.read(http, response, &) : response.read_body(&)
+    rescue IOError => e
+      # Net::HTTP can try to read the chunk terminator while unwinding.
+      cause = e.cause
+      raise(cause.is_a?(ResponseTooLargeError) ? cause : e)
     end
 
     def abort_download(http, max_bytes)

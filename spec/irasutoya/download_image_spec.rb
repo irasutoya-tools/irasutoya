@@ -3,6 +3,8 @@
 require 'socket'
 require 'tempfile'
 require 'timeout'
+require 'tmpdir'
+require 'zlib'
 
 RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/BlockLength
   let(:illustration) do
@@ -29,12 +31,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it "raises IOError and preserves the destination when #{status} has an empty body" do
       with_response(headers, '', status: status) do |url|
         self.image_urls = [url]
-        Tempfile.create('irasuto-image') do |file|
-          original = 'existing image'.b
-          File.binwrite(file.path, original)
-
-          expect { illustration.download_image(file.path) }.to raise_error(IOError, 'Image response body is empty')
-          expect(File.binread(file.path)).to eq(original)
+        with_destination do |path, dir|
+          expect { illustration.download_image(path) }.to raise_error(IOError, 'Image response body is empty')
+          expect(File.binread(path)).to eq('existing image')
+          expect(Dir.children(dir)).to eq(['image.png'])
         end
       end
     end
@@ -52,16 +52,118 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'raises Irasutoya::ResponseTooLargeError and leaves the file untouched when the image exceeds the byte cap' do
-    body = 'a lot of image bytes'.b
-    with_response("Content-Length: #{body.bytesize}", body) do |url|
-      self.image_urls = [url]
-      stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', body.bytesize - 1)
-      Tempfile.create('irasuto-image') do |file|
-        expect { illustration.download_image(file.path) }.to raise_error(Irasutoya::ResponseTooLargeError)
-        expect(File.binread(file.path)).to eq('')
+  it 'preserves the access permissions of an existing image when replacing it' do
+    body = 'replacement image'.b
+    with_destination do |path, _dir|
+      File.chmod(0o640, path)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
       end
     end
+  end
+
+  it 'applies the process umask when creating a new image' do
+    previous_umask = File.umask(0o027)
+    with_destination do |path, dir|
+      File.unlink(path)
+      with_response('Content-Length: 5', 'image') do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(5)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  ensure
+    File.umask(previous_umask)
+  end
+
+  it 'preserves an existing image when the destination cannot be opened for writing' do
+    with_destination do |path, dir|
+      File.chmod(0o444, path)
+      skip 'Process can write to read-only files' if File.writable?(path)
+
+      with_response('Content-Length: 5', 'image') do |url|
+        self.image_urls = [url]
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
+  it 'updates the target of a relative symbolic link while preserving the link' do
+    body = 'replacement image'.b
+    with_destination do |path, dir|
+      link = File.join(dir, 'linked.png')
+      File.symlink(File.basename(path), link)
+      File.chmod(0o640, path)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(link)).to eq(body.bytesize)
+        expect(File.readlink(link)).to eq(File.basename(path))
+        expect(File.binread(path)).to eq(body)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+      end
+    end
+  end
+
+  it 'creates the missing target of a dangling symbolic link' do
+    body = 'new image'.b
+    with_destination do |path, dir|
+      File.unlink(path)
+      link = File.join(dir, 'linked.png')
+      File.symlink(path, link)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(link)).to eq(body.bytesize)
+        expect(File.readlink(link)).to eq(path)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
+    half = ('a' * ((Irasutoya::Irasuto::MAX_IMAGE_BYTES - 2) / 2)).b
+    first = Zlib.gzip(half)
+    last = Zlib.gzip(half)
+    with_destination do |path, dir|
+      between_members = lambda do |socket|
+        temp_path = Dir.glob(File.join(dir, '.irasuto-image-*')).first
+        sleep(0.001) until temp_path && File.size(temp_path).positive?
+        expect(File.binread(path)).to eq('existing image')
+        socket.write(last)
+      end
+      with_response(gzip_headers(first.bytesize + last.bytesize), first, after_write: between_members) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(half.bytesize * 2)
+        expect(File.binread(path)).to eq(half * 2)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
+  it 'preserves the destination and removes the temporary file when the decoded byte cap is exceeded' do
+    compressed = Zlib.gzip('a' * 65_536)
+    stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', 32_768)
+
+    expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
+  end
+
+  it 'preserves the destination and removes the temporary file when chunked gzip decoding fails' do
+    headers = "Content-Encoding: gzip\r\nTransfer-Encoding: chunked"
+    expect_failed_download(headers, "4\r\noops", Zlib::DataError)
+  end
+
+  it 'preserves the destination and removes the temporary file when the transfer is truncated' do
+    expect_failed_download('Content-Length: 65000', 'a' * 32_768, EOFError, close_after_write: true)
+  end
+
+  it 'preserves the destination and removes the temporary file when the fetch deadline expires' do
+    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
   it 'raises ArgumentError for an out-of-range index without making a request' do
@@ -129,11 +231,34 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   attr_accessor :image_urls
 
+  def gzip_headers(length)
+    "Content-Encoding: gzip\r\nContent-Length: #{length}"
+  end
+
+  def with_destination
+    Dir.mktmpdir('irasuto-download') do |dir|
+      path = File.join(dir, 'image.png')
+      File.binwrite(path, 'existing image')
+      yield path, dir
+    end
+  end
+
+  def expect_failed_download(headers, body, error, **options)
+    with_destination do |path, dir|
+      with_response(headers, body, **options) do |url|
+        self.image_urls = [url]
+        expect { illustration.download_image(path) }.to raise_error(error)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   def expect_blocked_download
-    Tempfile.create('irasuto-image') do |file|
-      File.binwrite(file.path, 'original')
-      expect { illustration.download_image(file.path) }.to raise_error(ArgumentError, /public IP addresses/)
-      expect(File.binread(file.path)).to eq('original')
+    with_destination do |path, dir|
+      expect { illustration.download_image(path) }.to raise_error(ArgumentError, /public IP addresses/)
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
     end
   end
 
@@ -146,7 +271,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def with_response(headers, body, status: '200 OK', host: 'images.example', ip: '8.8.8.8')
+  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
+                    host: 'images.example', ip: '8.8.8.8')
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
       stub_public_connection(host, port, ip)
@@ -154,13 +280,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         socket = server.accept
         socket.gets("\r\n\r\n")
         socket.write("HTTP/1.1 #{status}\r\nConnection: close\r\n#{headers}\r\n\r\n", body)
-        socket.read
+        after_write&.call(socket)
+        socket.read unless close_after_write
       ensure
         socket&.close
       end
       Timeout.timeout(5) do
         yield "http://#{host}:#{port}/"
-        expect(worker.value).to eq('')
+        expect(worker.value).to eq(close_after_write ? nil : '')
       end
     ensure
       worker&.kill
