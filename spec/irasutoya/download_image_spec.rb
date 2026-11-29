@@ -16,15 +16,33 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     )
   end
 
-  it 'writes a complete response and returns the number of bytes written' do
-    body = "\xFF\xD8\xFF".b
-    with_response("Content-Length: #{body.bytesize}", body) do |url|
-      self.image_urls = [url]
-      Tempfile.create('irasuto-image') do |file|
-        expect(illustration.download_image(file.path)).to eq(body.bytesize)
-        expect(File.binread(file.path)).to eq(body)
+  let(:png) { File.binread('spec/files/images/pixel.png') }
+
+  %w[png jpeg gif webp].each do |format|
+    it "replaces the destination with a valid #{format} and returns the number of bytes written" do
+      body = File.binread("spec/files/images/pixel.#{format}")
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(body.bytesize)
+          expect(File.binread(path)).to eq(body)
+        end
       end
     end
+  end
+
+  %w[text/html image/png].each do |media_type|
+    it "rejects HTML served as #{media_type} and preserves the destination" do
+      body = '<html><body>Unavailable</body></html>'
+      headers = "Content-Type: #{media_type}\r\nContent-Length: #{body.bytesize}"
+      expect_failed_download(headers, body, IOError, message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects an incomplete PNG even when its header is present' do
+    body = png.byteslice(0...-12)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   it 'rejects partial content and preserves the existing destination' do
@@ -53,7 +71,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'downloads the image at the given index' do
-    second = 'second-image'.b
+    second = png
     with_response("Content-Length: #{second.bytesize}", second) do |second_url|
       self.image_urls = ['http://unused.invalid/first.png', second_url]
       Tempfile.create('irasuto-image') do |file|
@@ -65,7 +83,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the access permissions of an existing image when replacing it' do
-    body = 'replacement image'.b
+    body = png
     with_destination do |path, _dir|
       File.chmod(0o640, path)
       with_response("Content-Length: #{body.bytesize}", body) do |url|
@@ -81,9 +99,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.unlink(path)
-      with_response('Content-Length: 5', 'image') do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(5)
+        expect(illustration.download_image(path)).to eq(png.bytesize)
         expect(File.stat(path).mode & 0o777).to eq(0o640)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
@@ -97,7 +115,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       File.chmod(0o444, path)
       skip 'Process can write to read-only files' if File.writable?(path)
 
-      with_response('Content-Length: 5', 'image') do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
         expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
         expect(File.binread(path)).to eq('existing image')
@@ -107,7 +125,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'updates the target of a relative symbolic link while preserving the link' do
-    body = 'replacement image'.b
+    body = png
     with_destination do |path, dir|
       link = File.join(dir, 'linked.png')
       File.symlink(File.basename(path), link)
@@ -123,7 +141,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'creates the missing target of a dangling symbolic link' do
-    body = 'new image'.b
+    body = png
     with_destination do |path, dir|
       File.unlink(path)
       link = File.join(dir, 'linked.png')
@@ -138,9 +156,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
-    half = ('a' * ((Irasutoya::Irasuto::MAX_IMAGE_BYTES - 2) / 2)).b
-    first = Zlib.gzip(half)
-    last = Zlib.gzip(half)
+    body = near_limit_png
+    midpoint = body.bytesize / 2
+    first = Zlib.gzip(body.byteslice(0, midpoint))
+    last = Zlib.gzip(body.byteslice(midpoint..))
     with_destination do |path, dir|
       between_members = lambda do |socket|
         temp_path = Dir.glob(File.join(dir, '.irasuto-image-*')).first
@@ -150,8 +169,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
       with_response(gzip_headers(first.bytesize + last.bytesize), first, after_write: between_members) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(half.bytesize * 2)
-        expect(File.binread(path)).to eq(half * 2)
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
     end
@@ -191,23 +210,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   it 'follows a redirect to a public CDN using its separately validated IP' do
     allow(TCPServer).to receive(:open).and_call_original
-    with_response('Content-Length: 3', 'img', host: 'cdn.example', ip: '2001:4860::1') do |cdn_url|
+    with_response("Content-Length: #{png.bytesize}", png, host: 'cdn.example', ip: '2001:4860::1') do |cdn_url|
       with_response("Location: #{cdn_url}", '', status: '302 Found') do |url|
         self.image_urls = [url]
         Tempfile.create('irasuto-image') do |file|
           illustration.download_image(file.path)
-          expect(File.binread(file.path)).to eq('img')
+          expect(File.binread(file.path)).to eq(png)
         end
       end
     end
   end
 
   it 'tries the next validated public IP when the first connection is refused' do
-    with_response('Content-Length: 3', 'img', unreachable_ip: '2001:4860::1') do |url|
+    with_response("Content-Length: #{png.bytesize}", png, unreachable_ip: '2001:4860::1') do |url|
       self.image_urls = [url]
       with_destination do |path, _dir|
-        expect(illustration.download_image(path)).to eq(3)
-        expect(File.binread(path)).to eq('img')
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(File.binread(path)).to eq(png)
       end
     end
   end
@@ -267,6 +286,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   attr_accessor :image_urls
 
+  def near_limit_png
+    text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
+    text = "Comment\0".b.ljust(text_size, 'a')
+    chunk = 'tEXt'.b + text
+    png.byteslice(0...-12) + [text.bytesize].pack('N') + chunk + [Zlib.crc32(chunk)].pack('N') + png.byteslice(-12, 12)
+  end
+
   def gzip_headers(length)
     "Content-Encoding: gzip\r\nContent-Length: #{length}"
   end
@@ -279,11 +305,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def expect_failed_download(headers, body, error, **options)
+  def expect_failed_download(headers, body, error, message: nil, **options)
     with_destination do |path, dir|
       with_response(headers, body, **options) do |url|
         self.image_urls = [url]
-        expect { illustration.download_image(path) }.to raise_error(error)
+        expect { illustration.download_image(path) }.to raise_error(error, message)
         expect(File.binread(path)).to eq('existing image')
         expect(Dir.children(dir)).to eq(['image.png'])
       end

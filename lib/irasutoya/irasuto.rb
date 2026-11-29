@@ -61,11 +61,7 @@ module Irasutoya
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = File.realdirpath(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
-        bytes = with_fetch_timeout do
-          ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }.tap { file.close }
-        end
-        raise IOError, 'Image response body is empty' if bytes.zero?
-
+        bytes = with_fetch_timeout { stream_image(url, file) }
         replace_download(file.path, destination)
         bytes
       end
@@ -178,6 +174,34 @@ module Irasutoya
     end
 
     private
+
+    def stream_image(url, file)
+      bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }
+      raise IOError, 'Image response body is empty' if bytes.zero?
+      raise IOError, 'Image response body is not a supported image' unless supported_image?(file, bytes)
+
+      file.close
+      bytes
+    end
+
+    def supported_image?(file, bytes)
+      return false if bytes < 16
+
+      file.rewind
+      header = file.read(16).to_s
+      file.seek(-12, IO::SEEK_END)
+      image_format_valid?(header, file.read(12).to_s, bytes)
+    end
+
+    def image_format_valid?(header, trailer, bytes)
+      case header
+      when /\A\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR/n then trailer == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
+      when /\A\xff\xd8\xff/n then trailer.end_with?("\xff\xd9".b)
+      when /\AGIF8[79]a/n then trailer.end_with?(';')
+      when /\ARIFF....WEBPVP8[ LX]/mn then header.byteslice(4, 4) == [bytes - 8].pack('V')
+      else false
+      end
+    end
 
     def replace_download(source, destination)
       mode = existing_file_mode(destination) || (0o666 & ~File.umask)

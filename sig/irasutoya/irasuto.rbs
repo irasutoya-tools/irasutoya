@@ -26,6 +26,9 @@ module Irasutoya
     def postthumb_image_url: -> String?
     def has_multiple_images: -> bool
     def download_image: (String path, ?index: Integer) -> Integer
+    private def stream_image: (String url, File file) -> Integer
+    private def supported_image?: (File file, Integer bytes) -> bool
+    private def image_format_valid?: (String header, String trailer, Integer bytes) -> bool
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
 

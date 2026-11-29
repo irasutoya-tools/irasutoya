@@ -42,6 +42,8 @@ when `index` is outside the range of `image_urls` or an image destination resolv
 The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
+The downloader checks the byte signature and file boundaries for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
+An empty body or an unrecognized image format raises `IOError` and preserves the existing file.
 
 ## Fetch behavior in the development version
 
