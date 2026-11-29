@@ -7,6 +7,8 @@ module Irasutoya
     type list_entry = { title: String, show_url: String, ?thumbnail_url: String? }
     type list_parser = ^(document: untyped) -> (Array[list_entry] | Enumerator::Lazy[list_entry, untyped])
 
+    def self.fetch_document: (String, fetch: ^(String) -> untyped) -> untyped
+
     def self.load_list: (
       String,
       fetch: ^(String) -> untyped,

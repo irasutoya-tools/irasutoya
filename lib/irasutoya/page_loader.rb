@@ -6,6 +6,10 @@ module Irasutoya
   module PageLoader
     DEFAULT_MAX_PAGES = 100
 
+    def self.fetch_document(url, fetch:)
+      Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
+    end
+
     def self.load_list(url, fetch:, parse:, page: 0)
       listing = fetch_list_page(url, page, fetch)
       return [] unless listing
@@ -24,7 +28,7 @@ module Irasutoya
     end
 
     def self.load_detail(url, fetch:, parse:)
-      document = Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
+      document = fetch_document(url, fetch: fetch)
       parsed = parse_detail(parse, document, url)
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
@@ -86,7 +90,7 @@ module Irasutoya
       url = without_fragment(url)
       visited = Set.new
       while url && visited.add?(request_key(url))
-        document = Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
+        document = fetch_document(url, fetch: fetch)
         break unless document
 
         page_url = without_fragment(effective_url(document, url))
@@ -107,8 +111,7 @@ module Irasutoya
       href = document.at_css('a.blog-pager-older-link[href]')&.[]('href')
       return unless href
 
-      url = resolve_trusted_href(page_url, href)
-      without_fragment(url) if url
+      resolve_trusted_href(page_url, href)&.then { |url| without_fragment(url) }
     end
     private_class_method :older_page_url
 
