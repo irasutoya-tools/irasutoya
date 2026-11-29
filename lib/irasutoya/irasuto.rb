@@ -225,7 +225,7 @@ module Irasutoya
       expected_bytes = passes.sum { |stride, rows| stride * rows }
       return false unless expected_bytes.between?(1, MAX_PNG_SCANLINE_BYTES)
 
-      png_data_chunks_valid?(file, end_offset, expected_bytes, passes)
+      png_data_chunks_valid?(file, end_offset, expected_bytes, passes, ihdr)
     end
 
     def png_scanline_layout(ihdr)
@@ -253,9 +253,9 @@ module Irasutoya
       1 + (((columns * bits_per_pixel) + 7) / 8)
     end
 
-    def png_data_chunks_valid?(file, end_offset, size, passes)
+    def png_data_chunks_valid?(file, end_offset, size, passes, ihdr)
       inflater = Zlib::Inflate.new
-      valid_chunks = read_png_data_chunks?(file, end_offset) do |data|
+      valid_chunks = read_png_data_chunks?(file, end_offset, ihdr) do |data|
         next if inflater.finished?
 
         inflater.inflate(data) { |chunk| return false unless png_rows_valid?(chunk, inflater.total_out, passes, size) }
@@ -288,19 +288,50 @@ module Irasutoya
       first_filter.step(last_byte, stride).all? { |position| decoded.getbyte(position)&.between?(0, 4) }
     end
 
-    def read_png_data_chunks?(file, end_offset)
-      idat_end = 0
+    def read_png_data_chunks?(file, end_offset, ihdr, &)
+      first_idat, has_palette = read_png_first_idat(file, end_offset, ihdr)
+      return false unless first_idat
+      return false if ihdr.getbyte(9) == 3 && !has_palette
+
+      yield first_idat
+      read_png_remaining_data_chunks?(file, end_offset, &)
+    end
+
+    def read_png_first_idat(file, end_offset, ihdr)
+      has_palette = false
+      while file.pos < end_offset
+        type, data = read_png_data_chunk(file, end_offset)
+        return unless data
+        return [data, has_palette] if type == 'IDAT'
+        next unless type == 'PLTE'
+
+        return if has_palette || !png_palette_size_valid?(data.bytesize, ihdr)
+
+        has_palette = true
+      end
+      nil
+    end
+
+    def read_png_remaining_data_chunks?(file, end_offset)
+      idat_end = file.pos
       while (offset = file.pos) < end_offset
         type, data = read_png_data_chunk(file, end_offset)
-        return false unless data
-
+        return false if !data || type == 'PLTE'
         next unless type == 'IDAT'
-        return false unless idat_end.zero? || idat_end == offset
+        return false unless idat_end == offset
 
         yield data
         idat_end = file.pos
       end
       true
+    end
+
+    def png_palette_size_valid?(size, ihdr)
+      color = ihdr.getbyte(9)
+      return false unless [2, 3, 6].include?(color)
+
+      max_entries = color == 3 ? 1 << ihdr.getbyte(8).to_i : 256
+      size.between?(3, max_entries * 3) && (size % 3).zero?
     end
 
     def read_png_data_chunk(file, end_offset)

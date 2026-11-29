@@ -54,6 +54,22 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  {
+    'a missing palette' => ->(_palette, idat) { idat },
+    'a palette after IDAT' => ->(palette, idat) { idat + palette },
+    'duplicate palettes' => ->(palette, idat) { palette + palette + idat },
+    'an empty palette' => ->(_palette, idat) { png_chunk('PLTE', '') + idat },
+    'an incomplete palette entry' => ->(_palette, idat) { png_chunk('PLTE', "\xff\x00".b) + idat },
+    'too many palette entries for its bit depth' => ->(_palette, idat) { png_chunk('PLTE', "\0" * 9) + idat }
+  }.each do |problem, image_chunks|
+    it "rejects an indexed PNG with #{problem} and preserves the destination" do
+      chunks = instance_exec(png.byteslice(33, 15), png.byteslice(48, 22), &image_chunks)
+      body = png.byteslice(0, 33) + chunks + png.byteslice(-12, 12)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects a PNG whose IDAT chunk extends into the IEND chunk' do
     body = png.dup
     body[48, 4] = [11].pack('N')

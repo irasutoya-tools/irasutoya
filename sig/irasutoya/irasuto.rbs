@@ -36,11 +36,14 @@ module Irasutoya
     private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer]]
     private def png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer]]
     private def png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
-    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes, Array[[Integer, Integer]] passes) -> bool
+    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes, Array[[Integer, Integer]] passes, String ihdr) -> bool
     private def png_rows_valid?: (String chunk, Integer total_out, Array[[Integer, Integer]] passes, Integer expected_bytes) -> bool
     private def png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer]] passes) -> bool
     private def png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
-    private def read_png_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
+    private def read_png_data_chunks?: (File file, Integer end_offset, String ihdr) { (String) -> void } -> bool
+    private def read_png_first_idat: (File file, Integer end_offset, String ihdr) -> [String, bool]?
+    private def read_png_remaining_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
+    private def png_palette_size_valid?: (Integer size, String ihdr) -> bool
     private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
     private def read_png_chunk_payload: (File file, Integer length, String type) -> String?
     private def webp_valid?: (File file, String header, Integer bytes) -> bool
