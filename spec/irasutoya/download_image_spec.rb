@@ -80,6 +80,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     File.umask(previous_umask)
   end
 
+  it 'preserves an existing image when the destination cannot be opened for writing' do
+    with_destination do |path, dir|
+      File.chmod(0o444, path)
+      skip 'Process can write to read-only files' if File.writable?(path)
+
+      with_response('Content-Length: 5', 'image') do |url|
+        self.image_urls = [url]
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'updates the target of a relative symbolic link while preserving the link' do
     body = 'replacement image'.b
     with_destination do |path, dir|

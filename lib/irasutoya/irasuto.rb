@@ -187,7 +187,9 @@ module Irasutoya
 
     def existing_file_mode(path)
       stat = File.lstat(path)
-      stat.mode & 0o777 if stat.file?
+      return unless stat.file?
+
+      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW) { |file| file.stat.mode & 0o777 }
     rescue Errno::ENOENT
       nil
     end
