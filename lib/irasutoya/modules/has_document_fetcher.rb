@@ -68,7 +68,8 @@ module Irasutoya
           raise IOError, 'Irasutoya page redirect cycle detected' unless visited.add?(uri.request_uri)
 
           response = request(uri)
-          document = response_document(uri, response)
+          body = RedirectFollower::REDIRECT_CODES.include?(response.code) ? '' : response.body.to_s.dup
+          document = response_document(uri, response, body)
           return block.call(document) if response.is_a?(Net::HTTPSuccess)
 
           target = redirect(uri, response, document)
@@ -78,6 +79,11 @@ module Irasutoya
 
         def request(uri)
           HTTP_TRANSPORT.request(uri) do |http, reply|
+            if %w[404 410].include?(reply.code)
+              document = response_document(uri, reply, '')
+              raise OpenURI::HTTPError.new(document.status.join(' '), document)
+            end
+
             return reply if unread_redirect_body?(reply)
 
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
@@ -107,9 +113,8 @@ module Irasutoya
           raise OpenURI::HTTPError.new("#{status} (Invalid Location URI)", document)
         end
 
-        def response_document(uri, response)
+        def response_document(uri, response, body)
           # @type var document: untyped
-          body = RedirectFollower::REDIRECT_CODES.include?(response.code) ? '' : response.body.to_s.dup
           document = StringIO.new(body)
           document.tap do
             OpenURI::Meta.init(document)
