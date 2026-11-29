@@ -49,6 +49,7 @@ module Irasutoya
     def initialize: () -> void
     def wait: (origin, Mutex) -> void
     def notify: (origin) -> void
+    def notify_all_origins: () -> void
 
     private
 
@@ -56,50 +57,60 @@ module Irasutoya
     def finish_wait: (origin, queue, ConditionVariable, true?) -> void
   end
 
-  class HttpSessionPool
-    MAX_CONNECTIONS_PER_ORIGIN: Integer
-    @max_connections: Integer
-    @lock: Mutex
-    @waiters: SessionWaiters
-    @sessions: Hash[origin, Hash[HttpSession, bool]]
-    @proxy_decisions: ProxyDecisions
-
-    def request: (URI::HTTP) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+  module HttpResponseBody
     def read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
-    def initialize: (?max_connections: Integer) -> void
-    def close_inherited_connections: () -> void
 
     private
 
     def read_response_body: (Net::HTTPResponse, String) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
+  end
+
+  class HttpSessionPool
+    include HttpResponseBody
+    MAX_CONNECTIONS_PER_ORIGIN: Integer
+    MAX_TOTAL_CONNECTIONS: Integer
+    @max_connections: Integer
+    @max_total_connections: Integer
+    @lock: Mutex
+    @waiters: SessionWaiters
+    @sessions: Hash[origin, Array[HttpSession]]
+    @idle_sessions: Hash[HttpSession, [origin, Float]]
+    @cleanup_ready: ConditionVariable
+    @cleanup_thread: Thread?
+    @proxy_decisions: ProxyDecisions
+
+    def request: (URI::HTTP) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def initialize: (?max_connections: Integer, ?max_total_connections: Integer) -> void
+    def close_inherited_connections: () -> void
+
+    private
+
+    def connection_limit: (Integer) -> Integer
     def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
     def acquire_session: (origin) -> HttpSession
-    def idle_session: (Hash[HttpSession, bool]) -> HttpSession?
-    def new_session: (origin) -> HttpSession
+    def available_session: (origin) -> HttpSession?
+    def idle_session: (Array[HttpSession]) -> HttpSession?
+    def full?: () -> bool
+    def new_session: () -> HttpSession?
     def release_session: (origin, HttpSession) -> void
-    def remove_idle_session: (origin, HttpSession) -> bool
+    def close_idle_session: (origin, HttpSession) -> void
+    def close_expired_sessions: () -> void
   end
 
   class HttpSession
     IDLE_TIMEOUT: Float
-    @lock: Mutex
-    @on_idle: ^(HttpSession) -> bool
     @http: untyped
-    @idle_since: Float
 
     def reusable_connection?: () -> bool
     def request: (URI::HTTP, URI::Generic?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
-    def initialize: () { (HttpSession) -> bool } -> void
+    def close: () -> void
     def close_inherited_connection: () -> void
 
     private
 
     def session_for: (untyped, untyped) -> untyped
     def build_http: (untyped, untyped) -> Net::HTTP
-    def close_when_idle: () -> void
-    def remaining_idle_time: () -> Float
-    def monotonic_time: () -> Float
   end
 
   HTTP_TRANSPORT: HttpSessionPool

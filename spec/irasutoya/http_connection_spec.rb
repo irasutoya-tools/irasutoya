@@ -213,6 +213,26 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(self).to have_received(:response_for).with('www.irasutoya.com:443')
   end
 
+  it 'closes an idle socket before opening one for a new origin at the pool-wide limit' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 2)
+    stub_const('Irasutoya::HTTP_TRANSPORT', pool)
+    port = listener.addr[1]
+    allow(Net::HTTP).to receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
+                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) }
+
+    sockets = 8.times.map do |index|
+      url = "http://site-#{index}.example.com:#{port}/site/#{index}"
+      body, = Irasutoya::ResponseFetcher.get(url, max_bytes: 4096)
+      expect(body).to include("/site/#{index}")
+      socket = requests.pop
+      expect(disconnections.pop).to equal(accepted_connections.pop) if index >= 2
+      socket
+    end
+
+    expect(sockets.uniq.size).to eq(8)
+    expect(accepted_connections.size).to eq(2)
+  end
+
   it 'closes idle connections without waiting for another request' do
     session_class = Irasutoya.const_get(:HttpSession)
     stub_const("#{session_class}::IDLE_TIMEOUT", 0.1)

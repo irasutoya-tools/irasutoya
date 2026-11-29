@@ -123,6 +123,10 @@ module Irasutoya
       @queues.delete(key) if queue.empty?
     end
 
+    def notify_all_origins
+      @queues.each_key { |key| notify(key) }
+    end
+
     private
 
     def wait_interruptibly(waiter, lock)
@@ -141,20 +145,7 @@ module Irasutoya
     end
   end
 
-  class HttpSessionPool
-    MAX_CONNECTIONS_PER_ORIGIN = 4
-
-    def request(uri, &)
-      raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
-
-      proxy = @proxy_decisions.resolve(uri)
-      raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
-
-      # @type var key: origin
-      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s]
-      with_session(key) { |session| session.request(uri, proxy, &) }
-    end
-
+  module HttpResponseBody
     def read_body(http, response, max_bytes)
       response.instance_variable_get(:@socket).extend(ChunkedReadDeadline) if response.chunked?
       body = ''.b
@@ -170,23 +161,6 @@ module Irasutoya
       raise(cause.is_a?(ResponseTooLargeError) ? cause : e)
     end
 
-    def close_inherited_connections
-      @sessions.each_value { |sessions| sessions.each_key(&:close_inherited_connection) }
-      initialize(max_connections: @max_connections)
-    end
-
-    def initialize(max_connections: MAX_CONNECTIONS_PER_ORIGIN)
-      unless max_connections.is_a?(Integer) && max_connections.positive?
-        raise ArgumentError, 'Connection limit must be a positive integer'
-      end
-
-      @max_connections = max_connections
-      @lock = Mutex.new
-      @waiters = SessionWaiters.new
-      @sessions = {}
-      @proxy_decisions = ProxyDecisions.new
-    end
-
     private
 
     def read_response_body(response, body, &)
@@ -199,6 +173,49 @@ module Irasutoya
     def abort_download(http, max_bytes)
       http.finish
       raise ResponseTooLargeError, "HTTP response exceeds the #{max_bytes}-byte limit"
+    end
+  end
+
+  class HttpSessionPool
+    include HttpResponseBody
+
+    MAX_CONNECTIONS_PER_ORIGIN = 4
+    MAX_TOTAL_CONNECTIONS = 16
+
+    def request(uri, &)
+      raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
+
+      proxy = @proxy_decisions.resolve(uri)
+      raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
+
+      # @type var key: origin
+      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s]
+      with_session(key) { |session| session.request(uri, proxy, &) }
+    end
+
+    def close_inherited_connections
+      @sessions.each_value { |sessions| sessions.each(&:close_inherited_connection) }
+      initialize(max_connections: @max_connections, max_total_connections: @max_total_connections)
+    end
+
+    def initialize(max_connections: MAX_CONNECTIONS_PER_ORIGIN, max_total_connections: MAX_TOTAL_CONNECTIONS)
+      @max_connections = connection_limit(max_connections)
+      @max_total_connections = connection_limit(max_total_connections)
+      @lock = Mutex.new
+      @waiters = SessionWaiters.new
+      @sessions = {}
+      @idle_sessions = {}
+      @cleanup_ready = ConditionVariable.new
+      @cleanup_thread = nil
+      @proxy_decisions = ProxyDecisions.new
+    end
+
+    private
+
+    def connection_limit(limit)
+      raise ArgumentError, 'Connection limit must be a positive integer' unless limit.is_a?(Integer) && limit.positive?
+
+      limit
     end
 
     def with_session(key)
@@ -217,41 +234,71 @@ module Irasutoya
     def acquire_session(key)
       @lock.synchronize do
         loop do
-          sessions = (@sessions[key] ||= {})
-          session = idle_session(sessions)
-          session ||= new_session(key) if sessions.size < @max_connections
-          next @waiters.wait(key, @lock) unless session
+          session = available_session(key)
+          return session if session
 
-          sessions[session] = true
-          return session
+          @waiters.wait(key, @lock)
         end
       end
     end
 
-    def idle_session(sessions)
-      sessions.find { |session, busy| !busy && session.reusable_connection? }&.first || sessions.key(false)
+    def available_session(key)
+      sessions = @sessions.fetch(key, [])
+      session = idle_session(sessions)
+      return session.tap { @idle_sessions.delete(session) } if session
+      return if sessions.size >= @max_connections
+
+      new_session&.tap { |created| (@sessions[key] ||= []) << created }
     end
 
-    def new_session(key)
-      HttpSession.new { |session| remove_idle_session(key, session) }
+    def idle_session(sessions)
+      idle = sessions.select { |session| @idle_sessions.key?(session) }
+      idle.find(&:reusable_connection?) || idle.first
+    end
+
+    def full?
+      @sessions.values.sum(&:size) >= @max_total_connections
+    end
+
+    def new_session
+      if full?
+        entry = @idle_sessions.first
+        return unless entry
+
+        session, (key,) = entry
+        close_idle_session(key, session)
+      end
+      HttpSession.new
     end
 
     def release_session(key, session)
       @lock.synchronize do
-        @sessions.fetch(key)[session] = false
-        @waiters.notify(key)
+        @idle_sessions[session] = [key, Process.clock_gettime(Process::CLOCK_MONOTONIC) + HttpSession::IDLE_TIMEOUT]
+        @cleanup_thread ||= Thread.new { close_expired_sessions }
+        @cleanup_ready.signal
+        full? ? @waiters.notify_all_origins : @waiters.notify(key)
       end
     end
 
-    def remove_idle_session(key, session)
-      @lock.synchronize do
-        sessions = @sessions.fetch(key)
-        return false if sessions.fetch(session)
+    def close_idle_session(key, session)
+      session.close
+      @idle_sessions.delete(session)
+      sessions = @sessions.fetch(key)
+      sessions.delete(session)
+      @sessions.delete(key) if sessions.empty?
+    end
 
-        # Removing an idle session leaves the same capacity available.
-        sessions.delete(session)
-        @sessions.delete(key) if sessions.empty?
-        true
+    def close_expired_sessions
+      @lock.synchronize do
+        while (entry = @idle_sessions.first)
+          session, (key, expires_at) = entry
+          remaining = expires_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          next @cleanup_ready.wait(@lock, remaining) if remaining.positive?
+
+          close_idle_session(key, session)
+          @waiters.notify_all_origins
+        end
+        @cleanup_thread = nil
       end
     end
   end
@@ -265,23 +312,17 @@ module Irasutoya
     end
 
     def request(uri, proxy)
-      @lock.synchronize do
-        http = session_for(uri, proxy)
-        response = http.request_get(uri.request_uri) { |reply| yield http, reply }
-        completed = true
-        response
-      ensure
-        # An early return or exception can leave an unread body on the wire.
-        @http.finish if !completed && @http&.started?
-        @idle_since = monotonic_time
-      end
+      http = session_for(uri, proxy)
+      response = http.request_get(uri.request_uri) { |reply| yield http, reply }
+      completed = true
+      response
+    ensure
+      # An early return or exception can leave an unread body on the wire.
+      close unless completed
     end
 
-    def initialize(&on_idle)
-      @lock = Mutex.new
-      @on_idle = on_idle
-      @idle_since = monotonic_time
-      Thread.new { close_when_idle }
+    def close
+      @http.finish if @http&.started?
     end
 
     def close_inherited_connection
@@ -310,27 +351,6 @@ module Irasutoya
         http.keep_alive_timeout = IDLE_TIMEOUT
       end
     end
-
-    def close_when_idle
-      loop do
-        remaining = @lock.synchronize { remaining_idle_time }
-        break if remaining <= 0
-
-        sleep(remaining)
-      end
-    end
-
-    def remaining_idle_time
-      remaining = IDLE_TIMEOUT - (monotonic_time - @idle_since)
-      return remaining if remaining.positive?
-
-      @http.finish if @http&.started?
-      @on_idle.call(self) ? remaining : IDLE_TIMEOUT
-    end
-
-    def monotonic_time
-      Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    end
   end
 
   HTTP_TRANSPORT = HttpSessionPool.new
@@ -343,5 +363,5 @@ module Irasutoya
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
   private_constant :FetchDeadlineExceeded, :ChunkedReadDeadline, :ProxyDecisions, :GzipResponse,
-                   :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
+                   :SessionWaiters, :HttpResponseBody, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end

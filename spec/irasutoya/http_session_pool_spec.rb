@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 RSpec.describe 'HTTP session pool waiters' do
-  let(:pool) { Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1) }
+  let(:pool_class) { Irasutoya.const_get(:HttpSessionPool) }
+  let(:pool) { pool_class.new(max_connections: 1) }
   let(:deadline) { Irasutoya.const_get(:FetchDeadlineExceeded) }
   let(:origin) { [Process.pid, 'https', 'example.com', 443, nil] }
   let(:proxy_origin) { [*origin.take(4), 'http://proxy.example.com'] }
@@ -57,6 +58,42 @@ RSpec.describe 'HTTP session pool waiters' do
     release << true
     expect(result.pop(timeout: 2)).to eq(:expired)
     expect(remaining.pop(timeout: 2)).to eq(:acquired)
+  end
+
+  context 'at the pool-wide limit' do
+    let(:pool) { pool_class.new(max_total_connections: 1) }
+
+    it 'wakes a waiter for another origin when a session is released' do
+      _, held, release = start_request(origin)
+      expect(held.pop(timeout: 2)).to eq(:acquired)
+
+      (_, competing, _), = queue_request(proxy_origin)
+      release << true
+
+      expect(competing.pop(timeout: 2)).to eq(:acquired)
+    end
+
+    it 'counts a cross-origin wait toward the fetch deadline' do
+      _, held, _ = start_request(origin)
+      expect(held.pop(timeout: 2)).to eq(:acquired)
+
+      fetcher = Irasutoya::Modules::HasDocumentFetcher
+      stub_const("#{fetcher}::FETCH_TIMEOUT", 0.1)
+      expect do
+        fetcher.with_fetch_timeout { pool.send(:with_session, proxy_origin) { raise 'Unexpected checkout' } }
+      end.to raise_error(Timeout::Error)
+    end
+  end
+
+  it 'bounds retained sessions and uses one cleanup thread across a burst of origins' do
+    threads = Thread.list
+    limit = pool_class::MAX_TOTAL_CONNECTIONS
+    (limit * 2).times do |index|
+      key = [Process.pid, 'https', "site-#{index}.example.com", 443, nil]
+      pool.send(:with_session, key) { nil }
+      expect(pool.instance_variable_get(:@sessions).values.sum(&:size)).to be <= limit
+      expect((Thread.list - threads).size).to eq(1)
+    end
   end
 
   def start_request(key)
