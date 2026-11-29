@@ -45,6 +45,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  it 'rejects a PNG without an IDAT chunk and preserves the destination' do
+    body = png.byteslice(0, 48) + png.byteslice(-12, 12)
+    expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects a PNG whose IDAT chunk extends into the IEND chunk' do
+    body = png.dup
+    body[48, 4] = [11].pack('N')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'rejects partial content and preserves the existing destination' do
     headers = "Content-Length: 3\r\nContent-Range: bytes 0-2/100"
     with_response(headers, 'abc', status: '206 Partial Content') do |url|

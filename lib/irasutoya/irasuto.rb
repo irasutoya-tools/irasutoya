@@ -190,12 +190,48 @@ module Irasutoya
       file.rewind
       header = file.read(16).to_s
       file.seek(-12, IO::SEEK_END)
-      image_format_valid?(header, file.read(12).to_s, bytes)
+      trailer = file.read(12).to_s
+      return png_valid?(file, header, trailer, bytes - 12) if header.start_with?("\x89PNG\r\n\x1a\n".b)
+
+      image_format_valid?(header, trailer, bytes)
+    end
+
+    def png_valid?(file, header, trailer, end_offset)
+      return false unless header.end_with?("\x00\x00\x00\x0dIHDR".b)
+      return false unless trailer == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
+
+      file.seek(33) # PNG signature and complete IHDR chunk
+      png_data_chunks_valid?(file, end_offset)
+    end
+
+    def png_data_chunks_valid?(file, end_offset)
+      idat_end = image_data_bytes = 0
+      while (offset = file.pos) < end_offset
+        chunk = read_png_data_chunk(file, end_offset)
+        return false unless chunk
+        next unless chunk[1] == 'IDAT'
+        return false unless idat_end.zero? || idat_end == offset
+
+        idat_end = file.pos
+        image_data_bytes += chunk[0]
+      end
+      image_data_bytes.positive?
+    end
+
+    def read_png_data_chunk(file, end_offset)
+      header = file.read(8).to_s
+      length = header.unpack1('N')
+      type = header.byteslice(4, 4)
+      return unless length.is_a?(Integer) && type&.match?(/\A[A-Za-z]{4}\z/n)
+      return if %w[IHDR IEND].include?(type)
+      return if file.pos + length + 4 > end_offset
+
+      file.seek(length + 4, IO::SEEK_CUR)
+      [length, type]
     end
 
     def image_format_valid?(header, trailer, bytes)
       case header
-      when /\A\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR/n then trailer == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
       when /\A\xff\xd8\xff/n then trailer.end_with?("\xff\xd9".b)
       when /\AGIF8[79]a/n then trailer.end_with?(';')
       when /\ARIFF....WEBPVP8[ LX]/mn then header.byteslice(4, 4) == [bytes - 8].pack('V')

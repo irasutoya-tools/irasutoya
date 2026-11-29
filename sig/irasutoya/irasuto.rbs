@@ -28,6 +28,9 @@ module Irasutoya
     def download_image: (String path, ?index: Integer) -> Integer
     private def stream_image: (String url, File file) -> Integer
     private def supported_image?: (File file, Integer bytes) -> bool
+    private def png_valid?: (File file, String header, String trailer, Integer end_offset) -> bool
+    private def png_data_chunks_valid?: (File file, Integer end_offset) -> bool
+    private def read_png_data_chunk: (File file, Integer end_offset) -> [Integer, String]?
     private def image_format_valid?: (String header, String trailer, Integer bytes) -> bool
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
