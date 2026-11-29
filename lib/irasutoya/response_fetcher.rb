@@ -6,31 +6,43 @@ module Irasutoya
   module ResponseFetcher
     MAX_REDIRECTS = 64
 
-    def self.get(url, max_bytes:, follow_redirects: true, reject_partial: false)
-      uri = URI.parse(url)
-      raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
+    def self.get(url, max_bytes:, follow_redirects: true)
+      fetch(url, follow_redirects) { |http, reply| read_body(http, reply, max_bytes) }
+    end
 
-      RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
-        result = request(current, max_bytes, follow_redirects, reject_partial)
-        result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
+    def self.stream(url, max_bytes:, &)
+      bytes, = fetch(url, true) do |http, reply|
+        raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
+
+        HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
       end
+      bytes
     end
 
     def self.read_body(http, response, max_bytes)
       HTTP_TRANSPORT.read_body(http, response, max_bytes)
     end
 
-    def self.request(uri, max_bytes, follow_redirects, reject_partial)
-      body = ''.b
+    def self.fetch(url, follow_redirects, &)
+      uri = URI.parse(url)
+      raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
+
+      RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
+        result = request(current, follow_redirects, &)
+        result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
+      end
+    end
+    private_class_method :fetch
+
+    def self.request(uri, follow_redirects)
+      body = nil
       response = HTTP_TRANSPORT.request(uri) do |http, reply|
         return redirect_location(reply) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
 
-        raise Net::HTTPError.new('206 Partial Content', reply) if reject_partial && reply.code == '206'
-
         reply.value
-        body = read_body(http, reply, max_bytes)
+        body = yield http, reply
       end
-      [body, response['content-type']]
+      [body || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
     private_class_method :request
 
