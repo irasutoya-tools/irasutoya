@@ -17,6 +17,15 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect(http).to have_received(:request_get).with('/2014/03/blog-post_5924.html').twice
     end
 
+    it 'loads the post without a publish date when the calendar date is invalid' do
+      html = File.read('spec/files/show.html').sub('2014/12/09</span>', '2014/02/30</span>')
+      stub_html(stub_page_http, html)
+
+      illustration = described_class.from_url('https://www.irasutoya.com/2014/03/blog-post_5924.html')
+
+      expect(illustration).to have_attributes(title: '太った少年のイラスト（肥満）', published_on: nil)
+    end
+
     it 'trims relative image sources and skips blank sources in document order' do
       stub_page('show_with_padded_image_sources.html')
 
