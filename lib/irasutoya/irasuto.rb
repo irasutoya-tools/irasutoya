@@ -545,7 +545,9 @@ module Irasutoya
     def gif_image_valid?(file)
       descriptor = file.read(9).to_s
       flags = descriptor.getbyte(8)
-      return false unless flags && gif_color_table_valid?(file, flags)
+      return false unless flags
+      return false if descriptor.unpack('vv', offset: 4).include?(0)
+      return false unless gif_color_table_valid?(file, flags)
 
       code_size = file.getbyte
       return false unless code_size && (2..8).cover?(code_size)

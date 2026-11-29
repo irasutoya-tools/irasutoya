@@ -175,6 +175,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { 'width' => 62, 'height' => 64 }.each do |dimension, offset|
+    it "rejects a GIF with zero image #{dimension} and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      body[offset, 2] = "\0\0"
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
   vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
   {
