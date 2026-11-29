@@ -18,6 +18,8 @@ module Irasutoya
     private def self.fetch: [Result] (String, bool, public_only: bool) { (Net::HTTP, Net::HTTPResponse) -> Result } -> [Result, String?]
     private def self.request: [Result] (URI::HTTP, bool, Array[String]?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
     private def self.request_at: [Result] (URI::HTTP, bool, String?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
+    private def self.redirect?: (Net::HTTPResponse, bool) -> bool
+    private def self.empty_redirect_body?: (Net::HTTPResponse) -> bool
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String

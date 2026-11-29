@@ -247,6 +247,24 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(requests.pop).to equal(requests.pop)
   end
 
+  it 'reuses the connection after an explicitly empty response fetcher redirect' do
+    body, = Irasutoya::ResponseFetcher.get("#{origin}/redirect", max_bytes: 1024)
+    expect(body).to include('<h2>/destination</h2>')
+    expect(requests.pop(true)).to equal(requests.pop(true))
+    expect(accepted_connections.size).to eq(1)
+  end
+
+  it 'follows a stalled chunked response fetcher redirect with a zero content length' do
+    redirect = unfinished_redirect('/destination').sub("\r\n\r\n", "\r\nContent-Length: 0\r\n\r\n")
+    allow(self).to receive(:response_for).with('/unfinished').and_return(redirect)
+    allow(self).to receive(:response_for).with('/destination').and_return(http_response('200 OK', 'ok'))
+
+    expect(Irasutoya::ResponseFetcher.get("#{origin}/unfinished", max_bytes: 2).first).to eq('ok')
+    redirect_socket, destination_socket = Array.new(2) { requests.pop(true) }
+    expect(disconnections.pop).to equal(redirect_socket)
+    expect(destination_socket).not_to equal(redirect_socket)
+  end
+
   it 'parses a fast detail while an earlier detail is waiting for its body' do
     slow_fetch = Thread.new { fetch_detail('/slow/body') }
     slow_socket = withheld_bodies.pop
