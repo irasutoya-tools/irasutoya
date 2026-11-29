@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'tempfile'
+
 module Irasutoya
   class Irasuto
     include Modules::HasDocumentFetcher
@@ -56,12 +58,16 @@ module Irasutoya
     end
 
     def download_image(path, index: 0)
-      with_fetch_timeout do
-        url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
-        body, = ResponseFetcher.get(url, max_bytes: MAX_IMAGE_BYTES)
-        raise IOError, 'Image response body is empty' if body.empty?
+      url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
+      destination = File.realdirpath(path)
+      Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
+        bytes = with_fetch_timeout do
+          ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }.tap { file.close }
+        end
+        raise IOError, 'Image response body is empty' if bytes.zero?
 
-        File.binwrite(path, body)
+        replace_download(file.path, destination)
+        bytes
       end
     end
 
@@ -169,6 +175,23 @@ module Irasutoya
         count = Integer(feed.dig('openSearch$totalResults', '$t'), 10)
         [count, feed]
       end
+    end
+
+    private
+
+    def replace_download(source, destination)
+      mode = existing_file_mode(destination) || (0o666 & ~File.umask)
+      File.chmod(mode, source)
+      File.rename(source, destination)
+    end
+
+    def existing_file_mode(path)
+      stat = File.lstat(path)
+      return unless stat.file?
+
+      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW) { |file| file.stat.mode & 0o777 }
+    rescue Errno::ENOENT
+      nil
     end
   end
 end
