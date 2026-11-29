@@ -58,6 +58,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  {
+    'a truncated chunk header' => 'VP8 ',
+    'an empty image chunk' => 'VP8L' + [0].pack('V'),
+    'a truncated image payload' => File.binread('spec/files/images/pixel.webp').byteslice(12...-2),
+    'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
+    'a chunk missing its padding byte' => File.binread('spec/files/images/pixel.webp').byteslice(12..) +
+      'EXIF' + [1].pack('V') + 'x',
+    'an animation frame without image data' => 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) +
+      'ANIM' + [6].pack('V') + ("\0" * 6) + 'ANMF' + [16].pack('V') + ("\0" * 16)
+  }.each do |problem, chunks|
+    it "rejects WebP with #{problem} and preserves the destination" do
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects partial content and preserves the existing destination' do
     headers = "Content-Length: 3\r\nContent-Range: bytes 0-2/100"
     with_response(headers, 'abc', status: '206 Partial Content') do |url|

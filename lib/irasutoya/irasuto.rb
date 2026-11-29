@@ -189,11 +189,13 @@ module Irasutoya
 
       file.rewind
       header = file.read(16).to_s
+      return webp_valid?(file, header, bytes) if header.match?(/\ARIFF....WEBPVP8[ LX]/mn)
+
       file.seek(-12, IO::SEEK_END)
       trailer = file.read(12).to_s
       return png_valid?(file, header, trailer, bytes - 12) if header.start_with?("\x89PNG\r\n\x1a\n".b)
 
-      image_format_valid?(header, trailer, bytes)
+      image_format_valid?(header, trailer)
     end
 
     def png_valid?(file, header, trailer, end_offset)
@@ -230,11 +232,62 @@ module Irasutoya
       [length, type]
     end
 
-    def image_format_valid?(header, trailer, bytes)
+    def webp_valid?(file, header, bytes)
+      return false unless header.byteslice(4, 4) == [bytes - 8].pack('V')
+
+      file.seek(12)
+      webp_chunks_valid?(file, bytes, allow_frames: true)
+    end
+
+    def webp_chunks_valid?(file, end_offset, allow_frames:)
+      has_image = false
+      while file.pos < end_offset
+        type, length, payload_end = read_webp_chunk(file, end_offset)
+        return false unless type && length && payload_end
+
+        image = webp_image_chunk?(file, type, length, payload_end, allow_frames)
+        return false if image == false
+
+        has_image ||= image == true
+        file.seek(payload_end + (length % 2))
+      end
+      has_image
+    end
+
+    def webp_image_chunk?(file, type, length, payload_end, allow_frames)
+      case type
+      when 'VP8 ' then length > 10
+      when 'VP8L' then length > 5
+      when 'VP8X' then length == 10 ? nil : false
+      when 'ANMF' then allow_frames && webp_frame_valid?(file, length, payload_end)
+      end
+    end
+
+    def read_webp_chunk(file, end_offset)
+      return if end_offset - file.pos < 8
+
+      header = file.read(8).to_s
+      type = header.byteslice(0, 4)
+      length = header.unpack1('@4V')
+      return unless type && length.is_a?(Integer)
+
+      payload_end = file.pos + length
+      return if payload_end + (length % 2) > end_offset
+
+      [type, length, payload_end]
+    end
+
+    def webp_frame_valid?(file, length, payload_end)
+      return false if length <= 16
+
+      file.seek(16, IO::SEEK_CUR)
+      webp_chunks_valid?(file, payload_end, allow_frames: false)
+    end
+
+    def image_format_valid?(header, trailer)
       case header
       when /\A\xff\xd8\xff/n then trailer.end_with?("\xff\xd9".b)
       when /\AGIF8[79]a/n then trailer.end_with?(';')
-      when /\ARIFF....WEBPVP8[ LX]/mn then header.byteslice(4, 4) == [bytes - 8].pack('V')
       else false
       end
     end
