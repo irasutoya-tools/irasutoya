@@ -52,6 +52,7 @@ module Irasutoya
     def self.fetch(url, follow_redirects, public_only:, &)
       uri = URI.parse(url)
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
+      raise ArgumentError, 'Expected an HTTPS image URL' if public_only && uri.scheme != 'https'
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
         ip_addresses = ImageDestination.resolve(current) if public_only
