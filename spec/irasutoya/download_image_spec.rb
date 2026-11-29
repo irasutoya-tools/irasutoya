@@ -38,6 +38,21 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { '204 No Content' => 'Content-Type: image/png', '200 OK' => 'Content-Length: 0' }.each do |status, headers|
+    it "raises IOError and preserves the destination when #{status} has an empty body" do
+      with_response(headers, '', status: status) do |url|
+        self.image_urls = [url]
+        Tempfile.create('irasuto-image') do |file|
+          original = 'existing image'.b
+          File.binwrite(file.path, original)
+
+          expect { illustration.download_image(file.path) }.to raise_error(IOError, 'Image response body is empty')
+          expect(File.binread(file.path)).to eq(original)
+        end
+      end
+    end
+  end
+
   it 'downloads the image at the given index' do
     second = 'second-image'.b
     with_response("Content-Length: #{second.bytesize}", second) do |second_url|

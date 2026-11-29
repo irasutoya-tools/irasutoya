@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'socket'
+require 'tempfile'
 
 RSpec.describe 'Illustration fetch deadlines' do
   let(:server) { TCPServer.new('127.0.0.1', 0) }
@@ -54,6 +55,29 @@ RSpec.describe 'Illustration fetch deadlines' do
     expect { fetch_illustration('/oversized') }.to raise_error(Irasutoya::ResponseTooLargeError)
     expect(fetch_illustration('/next').title).to eq('太った少年のイラスト（肥満）')
     expect(@worker.join(1)).to be(@worker)
+  end
+
+  it 'preserves a gzip decoding error when the chunk terminator never arrives' do
+    malformed = lambda do |socket|
+      socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
+      expect(socket.read).to eq('')
+    end
+    serve(malformed, response('200 OK', body: 'image', delay: 0))
+    illustration = Irasutoya::Irasuto.new(
+      url: trusted_url, title: '', description: '',
+      image_urls: ["#{trusted_url}/broken.png", "#{trusted_url}/next.png"]
+    )
+
+    Tempfile.create('irasuto-image') do |file|
+      expect { illustration.download_image(file.path) }.to raise_error(Zlib::DataError)
+      expect(File.binread(file.path)).to be_empty
+
+      illustration.download_image(file.path, index: 1)
+      expect(File.binread(file.path)).to eq('image')
+    end
+    expect(@worker.join(1)).to be(@worker)
+    expect(@requests.pop(true)).to start_with('GET /broken.png ')
+    expect(@requests.pop(true)).to start_with('GET /next.png ')
   end
 
   it 'shares the deadline across redirects' do

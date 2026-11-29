@@ -59,6 +59,8 @@ module Irasutoya
       with_fetch_timeout do
         url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
         body, = ResponseFetcher.get(url, max_bytes: MAX_IMAGE_BYTES, reject_partial: true)
+        raise IOError, 'Image response body is empty' if body.empty?
+
         File.binwrite(path, body)
       end
     end
