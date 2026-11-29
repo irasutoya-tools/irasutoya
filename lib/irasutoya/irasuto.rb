@@ -180,8 +180,8 @@ module Irasutoya
     private
 
     def replace_download(source, destination)
-      mode = existing_file_mode(destination)
-      File.chmod(mode, source) if mode
+      mode = existing_file_mode(destination) || (0o666 & ~File.umask)
+      File.chmod(mode, source)
       File.rename(source, destination)
     end
 

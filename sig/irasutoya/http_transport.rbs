@@ -6,9 +6,10 @@ module Irasutoya
 
   interface _ChunkSocket
     def close: () -> void
+    def closed?: () -> bool
   end
 
-  module ChunkedReadDeadline : _ChunkSocket
+  module ChunkedReadGuard : _ChunkSocket
     def read: (Integer, ?untyped, ?bool) -> untyped
   end
 
@@ -35,7 +36,8 @@ module Irasutoya
 
   module GzipResponse
     def self.encoded?: (Net::HTTPResponse) -> bool
-    def self.read: (Net::HTTPResponse) { (String) -> void } -> void
+    def self.read: (Net::HTTP, Net::HTTPResponse) { (String) -> void } -> void
+    private def self.inflate_chunk: (Net::HTTP, Zlib::Inflate, String) { (String) -> void } -> void
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
@@ -72,7 +74,7 @@ module Irasutoya
 
     private
 
-    def read_response_body: (Net::HTTPResponse, bool) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
     def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
     def acquire_session: (origin) -> HttpSession

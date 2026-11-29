@@ -1,0 +1,11 @@
+title: Irasutoya
+baseurl: /irasutoya
+plugins:
+  - jekyll-relative-links
+
+defaults:
+  - scope:
+      path: ""
+      type: pages
+    values:
+      layout: guide

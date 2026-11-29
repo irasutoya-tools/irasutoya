@@ -7,14 +7,12 @@ module Irasutoya
   # Net::HTTP retries Timeout::Error, so translate the deadline at the fetch boundary.
   class FetchDeadlineExceeded < StandardError; end
 
-  module ChunkedReadDeadline
+  module ChunkedReadGuard
     def read(...)
-      deadline = $ERROR_INFO
-      if deadline.is_a?(FetchDeadlineExceeded)
-        # Net::HTTP reads the chunk terminator in an ensure block.
-        close
-        raise deadline
-      end
+      # Net::HTTP reads the chunk terminator in an ensure block.
+      error = $ERROR_INFO
+      close if error.is_a?(FetchDeadlineExceeded)
+      raise error if error.is_a?(FetchDeadlineExceeded) || (error.is_a?(Zlib::Error) && closed?)
 
       super
     end
@@ -72,14 +70,21 @@ module Irasutoya
       response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
     end
 
-    def self.read(response, &)
+    def self.read(http, response, &)
       inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
       response.decode_content = false
-      response.read_body { |chunk| inflate_members(inflater, chunk, &) }
+      response.read_body { |chunk| inflate_chunk(http, inflater, chunk, &) }
       inflater.finish if response.class.body_permitted? && !inflater.finished?
       response.delete('content-encoding')
     ensure
       inflater&.close
+    end
+
+    def self.inflate_chunk(http, inflater, chunk, &)
+      inflate_members(inflater, chunk, &)
+    rescue Zlib::Error
+      http.finish
+      raise
     end
 
     def self.inflate_members(inflater, chunk)
@@ -96,7 +101,7 @@ module Irasutoya
       end
     end
 
-    private_class_method :inflate_members
+    private_class_method :inflate_chunk, :inflate_members
   end
 
   class SessionWaiters
@@ -164,7 +169,7 @@ module Irasutoya
     def stream_body(http, response, max_bytes)
       bytes = 0
       gzip = GzipResponse.encoded?(response)
-      read_response_body(response, gzip) do |chunk|
+      read_response_body(http, response, gzip) do |chunk|
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
@@ -193,9 +198,9 @@ module Irasutoya
 
     private
 
-    def read_response_body(response, gzip, &)
-      response.instance_variable_get(:@socket).extend(ChunkedReadDeadline) if response.chunked?
-      gzip ? GzipResponse.read(response, &) : response.read_body(&)
+    def read_response_body(http, response, gzip, &)
+      response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
+      gzip ? GzipResponse.read(http, response, &) : response.read_body(&)
     rescue IOError => e
       # Net::HTTP can try to read the chunk terminator while unwinding.
       cause = e.cause
@@ -348,6 +353,6 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :FetchDeadlineExceeded, :ChunkedReadDeadline, :ProxyDecisions, :GzipResponse,
+  private_constant :FetchDeadlineExceeded, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
                    :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end

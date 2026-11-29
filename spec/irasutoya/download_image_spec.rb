@@ -65,6 +65,21 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'applies the process umask when creating a new image' do
+    previous_umask = File.umask(0o027)
+    with_destination do |path, dir|
+      File.unlink(path)
+      with_response('Content-Length: 5', 'image') do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(5)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  ensure
+    File.umask(previous_umask)
+  end
+
   it 'updates the target of a relative symbolic link while preserving the link' do
     body = 'replacement image'.b
     with_destination do |path, dir|
@@ -121,6 +136,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', 32_768)
 
     expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
+  end
+
+  it 'preserves the destination and removes the temporary file when chunked gzip decoding fails' do
+    headers = "Content-Encoding: gzip\r\nTransfer-Encoding: chunked"
+    expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
   it 'preserves the destination and removes the temporary file when the transfer is truncated' do
