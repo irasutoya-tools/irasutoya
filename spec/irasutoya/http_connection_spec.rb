@@ -233,6 +233,24 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(accepted_connections.size).to eq(2)
   end
 
+  it 'evicts a pooled connection when the same hostname is requested with a different pinned IP' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
+    port = listener.addr[1]
+    uri = URI.parse("http://images.example:#{port}/image.png")
+    allow(TCPSocket).to receive(:open).and_call_original
+
+    sockets = %w[8.8.8.8 8.8.4.4].map do |ip|
+      expect(TCPSocket).to receive(:open).with(ip, port, any_args).and_wrap_original do |open, _, *args, **kwargs|
+        open.call('127.0.0.1', *args, **kwargs)
+      end
+      pool.request(uri, ip_address: ip) { |_, reply| reply.read_body }
+      requests.pop
+    end
+
+    expect(sockets.uniq.size).to eq(2)
+    expect(disconnections.pop).to equal(sockets.first)
+  end
+
   it 'closes idle connections without waiting for another request' do
     session_class = Irasutoya.const_get(:HttpSession)
     stub_const("#{session_class}::IDLE_TIMEOUT", 0.1)
