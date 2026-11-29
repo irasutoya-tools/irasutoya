@@ -12,8 +12,10 @@ module Irasutoya
     def read(...)
       # Net::HTTP reads the chunk terminator in an ensure block.
       error = $ERROR_INFO
-      close if error.is_a?(FetchDeadlineExceeded)
-      raise error if error.is_a?(FetchDeadlineExceeded) || (error.is_a?(Zlib::Error) && closed?)
+      if error.is_a?(FetchDeadlineExceeded) || error.is_a?(Zlib::Error)
+        close unless closed?
+        raise error
+      end
 
       super
     end
