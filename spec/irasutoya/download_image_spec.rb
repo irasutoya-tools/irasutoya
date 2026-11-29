@@ -61,6 +61,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  { 'IHDR' => 29, 'PLTE' => 44, 'IDAT' => 66, 'IEND' => 78 }.each do |chunk, crc_offset|
+    it "rejects a PNG with an invalid #{chunk} CRC and preserves the destination" do
+      body = png.dup
+      body.setbyte(crc_offset, body.getbyte(crc_offset) ^ 1)
+      expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   {
     'jpeg' => {
       'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'tempfile'
+require 'zlib'
 
 module Irasutoya
   class Irasuto
@@ -204,7 +205,9 @@ module Irasutoya
       file.seek(end_offset)
       return false unless file.read(12) == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
 
-      file.seek(33) # PNG signature and complete IHDR chunk
+      file.seek(16)
+      return false unless png_chunk_crc_valid?(file, 13, 'IHDR')
+
       png_data_chunks_valid?(file, end_offset)
     end
 
@@ -230,8 +233,15 @@ module Irasutoya
       return if %w[IHDR IEND].include?(type)
       return if file.pos + length + 4 > end_offset
 
-      file.seek(length + 4, IO::SEEK_CUR)
+      return unless png_chunk_crc_valid?(file, length, type)
+
       [length, type]
+    end
+
+    def png_chunk_crc_valid?(file, length, type)
+      data = file.read(length).to_s
+      expected_crc = file.read(4).to_s.unpack1('N')
+      data.bytesize == length && Zlib.crc32(data, Zlib.crc32(type)) == expected_crc
     end
 
     def webp_valid?(file, header, bytes)
