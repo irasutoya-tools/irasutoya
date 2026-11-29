@@ -58,7 +58,7 @@ module Irasutoya
     def download_image(path, index: 0)
       with_fetch_timeout do
         url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
-        body, = ResponseFetcher.get(url, max_bytes: MAX_IMAGE_BYTES)
+        body, = ResponseFetcher.get(url, max_bytes: MAX_IMAGE_BYTES, reject_partial: true)
         File.binwrite(path, body)
       end
     end

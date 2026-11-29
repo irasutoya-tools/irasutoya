@@ -6,12 +6,12 @@ module Irasutoya
   module ResponseFetcher
     MAX_REDIRECTS = 64
 
-    def self.get(url, max_bytes:, follow_redirects: true)
+    def self.get(url, max_bytes:, follow_redirects: true, reject_partial: false)
       uri = URI.parse(url)
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
-        result = request(current, max_bytes, follow_redirects)
+        result = request(current, max_bytes, follow_redirects, reject_partial)
         result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
       end
     end
@@ -20,10 +20,12 @@ module Irasutoya
       HTTP_TRANSPORT.read_body(http, response, max_bytes)
     end
 
-    def self.request(uri, max_bytes, follow_redirects)
+    def self.request(uri, max_bytes, follow_redirects, reject_partial)
       body = ''.b
       response = HTTP_TRANSPORT.request(uri) do |http, reply|
         return redirect_location(reply) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
+
+        raise Net::HTTPError.new('206 Partial Content', reply) if reject_partial && reply.code == '206'
 
         reply.value
         body = read_body(http, reply, max_bytes)

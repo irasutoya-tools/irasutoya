@@ -5,8 +5,8 @@ module Irasutoya
   module ResponseFetcher
     MAX_REDIRECTS: Integer
 
-    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool) -> [String, String?]
-    private def self.request: (URI::HTTP, Integer, bool) -> ([String, String?] | String)
+    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool, ?reject_partial: bool) -> [String, String?]
+    private def self.request: (URI::HTTP, Integer, bool, bool) -> ([String, String?] | String)
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String

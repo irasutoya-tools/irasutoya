@@ -14,14 +14,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     )
   end
 
-  it 'writes the fetched image bytes to the given path' do
+  it 'writes a complete response and returns the number of bytes written' do
     body = "\xFF\xD8\xFF".b
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
       Tempfile.create('irasuto-image') do |file|
-        illustration.download_image(file.path)
-
+        expect(illustration.download_image(file.path)).to eq(body.bytesize)
         expect(File.binread(file.path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects partial content and preserves the existing destination' do
+    headers = "Content-Length: 3\r\nContent-Range: bytes 0-2/100"
+    with_response(headers, 'abc', status: '206 Partial Content') do |url|
+      self.image_urls = [url]
+      Tempfile.create('irasuto-image') do |file|
+        File.binwrite(file.path, 'existing image')
+
+        expect { illustration.download_image(file.path) }.to raise_error(Net::HTTPError, '206 Partial Content')
+        expect(File.binread(file.path)).to eq('existing image')
       end
     end
   end
