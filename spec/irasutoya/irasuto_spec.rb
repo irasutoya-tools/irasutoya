@@ -445,8 +445,11 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
       end
 
-      shared_examples 'a missing post' do |response_class, status, message|
-        before { expect_detail_error(missing_path, response_class, status, message) }
+      shared_examples 'a missing post' do |response_class, status, message, body_error|
+        before do
+          response = expect_detail_error(missing_path, response_class, status, message)
+          allow(response).to receive(:read_body).and_raise(body_error)
+        end
 
         it 'loads the post from the refreshed feed' do
           expect_feed_refresh
@@ -456,8 +459,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         end
       end
 
-      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found'
-      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone'
+      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
+      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
 
       it 'propagates the second missing response after one refresh' do
         expect_detail_error(missing_path, Net::HTTPNotFound, '404', 'Not Found')
@@ -490,6 +493,7 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         allow(response).to receive(:body).and_return('')
         allow(response).to receive(:read_body).and_yield('')
         expect(page_http).to receive(:request_get).with(path).once.ordered.and_yield(response).and_return(response)
+        response
       end
     end
 
