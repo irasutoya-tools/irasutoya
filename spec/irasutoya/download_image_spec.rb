@@ -18,9 +18,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
 
-  %w[png jpeg gif webp].each do |format|
+  {
+    'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
+    'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
+  }.each do |format, filename|
     it "replaces the destination with a valid #{format} and returns the number of bytes written" do
-      body = File.binread("spec/files/images/pixel.#{format}")
+      body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
         with_destination do |path, _dir|
@@ -80,13 +83,22 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
   {
     'a truncated chunk header' => 'VP8 ',
     'an empty image chunk' => 'VP8L' + [0].pack('V'),
-    'a truncated image payload' => File.binread('spec/files/images/pixel.webp').byteslice(12...-2),
+    'a truncated image payload' => vp8_chunk.byteslice(0...-2),
+    'an invalid VP8 start code' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(11, 0) },
+    'a VP8 interframe' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) | 1) },
+    'an invalid VP8 profile' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) | 8) },
+    'an invisible VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) & ~0x10) },
+    'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
+    'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
+    'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
+    'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
     'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
-    'a chunk missing its padding byte' => File.binread('spec/files/images/pixel.webp').byteslice(12..) +
-      'EXIF' + [1].pack('V') + 'x',
+    'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
     'an animation frame without image data' => 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) +
       'ANIM' + [6].pack('V') + ("\0" * 6) + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|

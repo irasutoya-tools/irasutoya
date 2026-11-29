@@ -258,11 +258,36 @@ module Irasutoya
 
     def webp_image_chunk?(file, type, length, payload_end, allow_frames)
       case type
-      when 'VP8 ' then length > 10
-      when 'VP8L' then length > 5
+      when 'VP8 ' then webp_vp8_valid?(file, length)
+      when 'VP8L' then webp_vp8l_valid?(file, length)
       when 'VP8X' then length == 10 ? nil : false
       when 'ANMF' then allow_frames && webp_frame_valid?(file, length, payload_end)
       end
+    end
+
+    def webp_vp8_valid?(file, length)
+      return false if length <= 10
+
+      header = file.read(10).to_s
+      return false unless header.byteslice(3, 3) == "\x9d\x01\x2a".b
+
+      frame_tag = header.unpack1('V')
+      return false unless frame_tag.is_a?(Integer) && webp_vp8_frame_tag_valid?(frame_tag, length - 10)
+
+      header.unpack('vv', offset: 6).all? { |dimension| dimension.is_a?(Integer) && dimension.anybits?(0x3fff) }
+    end
+
+    def webp_vp8_frame_tag_valid?(frame_tag, payload_size)
+      return false unless (frame_tag & 0x11) == 0x10 && ((frame_tag >> 1) & 7) <= 3
+
+      ((frame_tag & 0xffffff) >> 5).between?(1, payload_size)
+    end
+
+    def webp_vp8l_valid?(file, length)
+      return false if length <= 5
+
+      signature, version_byte = file.read(5).to_s.unpack('CxxxC')
+      signature == 0x2f && version_byte.is_a?(Integer) && (version_byte >> 5).zero?
     end
 
     def read_webp_chunk(file, end_offset)
