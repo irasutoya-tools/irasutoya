@@ -206,23 +206,36 @@ module Irasutoya
       return false unless file.read(12) == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
 
       file.seek(16)
-      return false unless png_chunk_crc_valid?(file, 13, 'IHDR')
+      return false unless read_png_chunk_payload(file, 13, 'IHDR')
 
       png_data_chunks_valid?(file, end_offset)
     end
 
     def png_data_chunks_valid?(file, end_offset)
-      idat_end = image_data_bytes = 0
+      inflater = Zlib::Inflate.new
+      valid_chunks = read_png_data_chunks?(file, end_offset) do |data|
+        inflater.inflate(data) { nil } unless inflater.finished?
+      end
+      valid_chunks && inflater.finished? && inflater.total_out.positive?
+    rescue Zlib::Error
+      false
+    ensure
+      inflater&.close
+    end
+
+    def read_png_data_chunks?(file, end_offset)
+      idat_end = 0
       while (offset = file.pos) < end_offset
-        chunk = read_png_data_chunk(file, end_offset)
-        return false unless chunk
-        next unless chunk[1] == 'IDAT'
+        type, data = read_png_data_chunk(file, end_offset)
+        return false unless data
+
+        next unless type == 'IDAT'
         return false unless idat_end.zero? || idat_end == offset
 
+        yield data
         idat_end = file.pos
-        image_data_bytes += chunk[0]
       end
-      image_data_bytes.positive?
+      true
     end
 
     def read_png_data_chunk(file, end_offset)
@@ -233,15 +246,14 @@ module Irasutoya
       return if %w[IHDR IEND].include?(type)
       return if file.pos + length + 4 > end_offset
 
-      return unless png_chunk_crc_valid?(file, length, type)
-
-      [length, type]
+      data = read_png_chunk_payload(file, length, type)
+      [type, data] if data
     end
 
-    def png_chunk_crc_valid?(file, length, type)
+    def read_png_chunk_payload(file, length, type)
       data = file.read(length).to_s
       expected_crc = file.read(4).to_s.unpack1('N')
-      data.bytesize == length && Zlib.crc32(data, Zlib.crc32(type)) == expected_crc
+      data if data.bytesize == length && Zlib.crc32(data, Zlib.crc32(type)) == expected_crc
     end
 
     def webp_valid?(file, header, bytes)

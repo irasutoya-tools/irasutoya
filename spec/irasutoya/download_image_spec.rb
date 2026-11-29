@@ -61,6 +61,31 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  {
+    'invalid compressed data' => 'not a zlib stream',
+    'a truncated zlib stream' => Zlib.deflate("\x00\x00").byteslice(0...-1),
+    'an empty zlib stream' => Zlib.deflate('')
+  }.each do |problem, data|
+    it "rejects a PNG with #{problem} and preserves the destination" do
+      body = png.byteslice(0, 48) + png_chunk('IDAT', data) + png.byteslice(-12, 12)
+      expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'accepts a PNG with one zlib stream split across consecutive IDAT chunks' do
+    data = png.byteslice(56, 10)
+    chunks = png_chunk('IDAT', data.byteslice(0, 1)) + png_chunk('IDAT', data.byteslice(1..))
+    body = png.byteslice(0, 48) + chunks + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   { 'IHDR' => 29, 'PLTE' => 44, 'IDAT' => 66, 'IEND' => 78 }.each do |chunk, crc_offset|
     it "rejects a PNG with an invalid #{chunk} CRC and preserves the destination" do
       body = png.dup
@@ -362,8 +387,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   def near_limit_png
     text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
     text = "Comment\0".b.ljust(text_size, 'a')
-    chunk = 'tEXt'.b + text
-    png.byteslice(0...-12) + [text.bytesize].pack('N') + chunk + [Zlib.crc32(chunk)].pack('N') + png.byteslice(-12, 12)
+    png.byteslice(0...-12) + png_chunk('tEXt', text) + png.byteslice(-12, 12)
+  end
+
+  def png_chunk(type, data)
+    chunk = type + data
+    [data.bytesize].pack('N') + chunk + [Zlib.crc32(chunk)].pack('N')
   end
 
   def gzip_headers(length)

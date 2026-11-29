@@ -30,8 +30,9 @@ module Irasutoya
     private def supported_image?: (File file, Integer bytes) -> bool
     private def png_valid?: (File file, String header, Integer end_offset) -> bool
     private def png_data_chunks_valid?: (File file, Integer end_offset) -> bool
-    private def read_png_data_chunk: (File file, Integer end_offset) -> [Integer, String]?
-    private def png_chunk_crc_valid?: (File file, Integer length, String type) -> bool
+    private def read_png_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
+    private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
+    private def read_png_chunk_payload: (File file, Integer length, String type) -> String?
     private def webp_valid?: (File file, String header, Integer bytes) -> bool
     private def webp_chunks_valid?: (File file, Integer end_offset, allow_frames: bool) -> bool
     private def webp_image_chunk?: (File file, String type, Integer length, Integer payload_end, bool allow_frames) -> bool?
