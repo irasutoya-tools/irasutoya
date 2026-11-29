@@ -59,6 +59,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   {
+    'jpeg' => {
+      'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,
+      'a scan header without scan data' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-6) +
+        "\xff\xd9".b
+    },
+    'gif' => {
+      'only metadata before the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 57) + ';',
+      'an image descriptor without image data' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
+        "\x00;",
+      'a data sub-block that consumes the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
+        "\x04\x44\x01\x00;"
+    }
+  }.each do |format, invalid_bodies|
+    invalid_bodies.each do |problem, body|
+      it "rejects #{format} with #{problem} and preserves the destination" do
+        expect_failed_download("Content-Type: image/#{format}\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+  end
+
+  {
     'a truncated chunk header' => 'VP8 ',
     'an empty image chunk' => 'VP8L' + [0].pack('V'),
     'a truncated image payload' => File.binread('spec/files/images/pixel.webp').byteslice(12...-2),

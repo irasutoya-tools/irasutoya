@@ -191,16 +191,18 @@ module Irasutoya
       header = file.read(16).to_s
       return webp_valid?(file, header, bytes) if header.match?(/\ARIFF....WEBPVP8[ LX]/mn)
 
-      file.seek(-12, IO::SEEK_END)
-      trailer = file.read(12).to_s
-      return png_valid?(file, header, trailer, bytes - 12) if header.start_with?("\x89PNG\r\n\x1a\n".b)
+      return jpeg_valid?(file) if header.start_with?("\xff\xd8\xff".b)
+      return gif_valid?(file) if header.match?(/\AGIF8[79]a/n)
+      return false unless header.start_with?("\x89PNG\r\n\x1a\n".b)
 
-      image_format_valid?(header, trailer)
+      png_valid?(file, header, bytes - 12)
     end
 
-    def png_valid?(file, header, trailer, end_offset)
+    def png_valid?(file, header, end_offset)
       return false unless header.end_with?("\x00\x00\x00\x0dIHDR".b)
-      return false unless trailer == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
+
+      file.seek(end_offset)
+      return false unless file.read(12) == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
 
       file.seek(33) # PNG signature and complete IHDR chunk
       png_data_chunks_valid?(file, end_offset)
@@ -284,12 +286,145 @@ module Irasutoya
       webp_chunks_valid?(file, payload_end, allow_frames: false)
     end
 
-    def image_format_valid?(header, trailer)
-      case header
-      when /\A\xff\xd8\xff/n then trailer.end_with?("\xff\xd9".b)
-      when /\AGIF8[79]a/n then trailer.end_with?(';')
-      else false
+    def jpeg_valid?(file)
+      file.seek(2)
+      jpeg_frame_present?(file) && jpeg_scans_valid?(file)
+    end
+
+    def jpeg_frame_present?(file)
+      while (marker = read_jpeg_marker(file))
+        return false if marker == 0xda
+
+        segment = read_jpeg_segment(file, marker)
+        return false unless segment
+        return jpeg_frame_valid?(segment) if jpeg_frame_marker?(marker)
       end
+      false
+    end
+
+    def jpeg_scans_valid?(file)
+      marker = read_jpeg_marker(file)
+      has_scan = false
+      while marker && marker != 0xd9
+        segment = read_jpeg_segment(file, marker)
+        return false unless segment
+
+        has_scan = true if marker == 0xda
+        marker = jpeg_segment_following_marker(file, marker, segment)
+      end
+      has_scan && marker == 0xd9 && file.eof?
+    end
+
+    def jpeg_segment_following_marker(file, marker, segment)
+      return nil if jpeg_frame_marker?(marker) && !jpeg_frame_valid?(segment)
+      return read_jpeg_marker(file) unless marker == 0xda
+
+      read_jpeg_scan(file) if jpeg_scan_header_valid?(segment)
+    end
+
+    def read_jpeg_marker(file)
+      jpeg_marker_code(file) if file.getbyte == 0xff
+    end
+
+    def jpeg_marker_code(file)
+      marker = file.getbyte
+      marker = file.getbyte while marker == 0xff
+      marker
+    end
+
+    def read_jpeg_segment(file, marker)
+      return ''.b if marker == 0x01 # TEM is a standalone marker.
+      return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+
+      length = file.read(2).to_s.unpack1('n')
+      return unless length.is_a?(Integer) && length >= 2
+
+      segment = file.read(length - 2).to_s
+      segment if segment.bytesize == length - 2
+    end
+
+    def jpeg_frame_marker?(marker)
+      (0xc0..0xcf).cover?(marker) && ![0xc4, 0xc8, 0xcc].include?(marker)
+    end
+
+    def jpeg_frame_valid?(segment)
+      components = segment.getbyte(5)
+      width = segment.unpack1('@3n')
+      !!(width.is_a?(Integer) && width.positive? && components&.positive? && segment.bytesize == 6 + (3 * components))
+    end
+
+    def jpeg_scan_header_valid?(segment)
+      components = segment.getbyte(0)
+      !!(components&.positive? && segment.bytesize == 4 + (2 * components))
+    end
+
+    def read_jpeg_scan(file)
+      has_data = false
+      while (byte = file.getbyte)
+        if byte == 0xff
+          marker = jpeg_marker_code(file)
+          next if (0xd0..0xd7).cover?(marker)
+          return has_data ? marker : nil unless marker&.zero?
+        end
+        has_data = true
+      end
+      nil
+    end
+
+    def gif_valid?(file)
+      file.seek(6)
+      screen = file.read(7).to_s
+      flags = screen.getbyte(4)
+      !!(flags && gif_color_table_valid?(file, flags) && gif_blocks_valid?(file))
+    end
+
+    def gif_blocks_valid?(file) # rubocop:disable Metrics/MethodLength
+      has_image = false
+      loop do
+        case file.getbyte
+        when 0x21 then return false unless gif_extension_valid?(file)
+        when 0x2c
+          return false unless gif_image_valid?(file)
+
+          has_image = true
+        when 0x3b then return has_image && file.eof?
+        else return false
+        end
+      end
+    end
+
+    def gif_extension_valid?(file)
+      !!(file.getbyte && read_gif_sub_blocks(file))
+    end
+
+    def gif_image_valid?(file)
+      descriptor = file.read(9).to_s
+      flags = descriptor.getbyte(8)
+      return false unless flags && gif_color_table_valid?(file, flags)
+
+      code_size = file.getbyte
+      return false unless code_size && (2..8).cover?(code_size)
+
+      data_size = read_gif_sub_blocks(file)
+      data_size ? data_size.positive? : false
+    end
+
+    def gif_color_table_valid?(file, flags)
+      return true if flags.nobits?(0x80)
+
+      size = 3 * (2 << (flags & 7))
+      file.read(size).to_s.bytesize == size
+    end
+
+    def read_gif_sub_blocks(file)
+      total = 0
+      while (size = file.getbyte)
+        return total if size.zero?
+        return unless file.read(size).to_s.bytesize == size
+
+        total += size
+      end
+      nil
     end
 
     def replace_download(source, destination)
