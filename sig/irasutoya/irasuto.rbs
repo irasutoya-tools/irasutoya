@@ -2,7 +2,6 @@ module Irasutoya
   class Irasuto
     MAX_FEED_BYTES: Integer
     MAX_IMAGE_BYTES: Integer
-    MAX_PNG_SCANLINE_BYTES: Integer
     PNG_CHANNELS: Hash[Integer, Integer]
     PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
     PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]

@@ -99,10 +99,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
-  it 'rejects a PNG whose expected scanline size exceeds the decoding limit' do
-    stub_const('Irasutoya::Irasuto::MAX_PNG_SCANLINE_BYTES', 1)
-    expect_failed_download("Content-Length: #{png.bytesize}", png, IOError,
-                           message: 'Image response body is not a supported image')
+  it 'saves a 4096x4096 RGBA PNG within the image response limit' do
+    ihdr = [4096, 4096, 8, 6, 0, 0, 0].pack('NNCCCCC')
+    idat = png_chunk('IDAT', deflate_scanlines("\0" * (1 + (4096 * 4)), 4096))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
   end
 
   it 'accepts packed scanlines from all seven Adam7 passes' do
@@ -460,6 +467,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   def png_chunk(type, data)
     chunk = type + data
     [data.bytesize].pack('N') + chunk + [Zlib.crc32(chunk)].pack('N')
+  end
+
+  def deflate_scanlines(scanline, rows)
+    deflater = Zlib::Deflate.new
+    rows.times { deflater << scanline }
+    deflater.finish
+  ensure
+    deflater&.close
   end
 
   def gzip_headers(length)

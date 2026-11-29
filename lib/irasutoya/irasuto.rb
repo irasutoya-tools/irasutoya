@@ -11,7 +11,6 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
-    MAX_PNG_SCANLINE_BYTES = 64 * 1024 * 1024
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -22,7 +21,7 @@ module Irasutoya
       [0, 0, 8, 8].freeze, [4, 0, 8, 8].freeze, [0, 4, 4, 8].freeze, [2, 0, 4, 4].freeze,
       [0, 2, 2, 4].freeze, [1, 0, 2, 2].freeze, [0, 1, 1, 2].freeze
     ].freeze
-    private_constant :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+    private_constant :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
     # cache instance, so a count refresh and its TTL are shared across the whole class
@@ -223,7 +222,7 @@ module Irasutoya
 
       passes = png_scanline_layout(ihdr)
       expected_bytes = passes.sum { |stride, rows| stride * rows }
-      return false unless expected_bytes.between?(1, MAX_PNG_SCANLINE_BYTES)
+      return false unless expected_bytes.positive?
 
       png_data_chunks_valid?(file, end_offset, expected_bytes, passes, ihdr)
     end
