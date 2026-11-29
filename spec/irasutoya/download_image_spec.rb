@@ -52,6 +52,37 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'updates the target of a relative symbolic link while preserving the link' do
+    body = 'replacement image'.b
+    with_destination do |path, dir|
+      link = File.join(dir, 'linked.png')
+      File.symlink(File.basename(path), link)
+      File.chmod(0o640, path)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(link)).to eq(body.bytesize)
+        expect(File.readlink(link)).to eq(File.basename(path))
+        expect(File.binread(path)).to eq(body)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+      end
+    end
+  end
+
+  it 'creates the missing target of a dangling symbolic link' do
+    body = 'new image'.b
+    with_destination do |path, dir|
+      File.unlink(path)
+      link = File.join(dir, 'linked.png')
+      File.symlink(path, link)
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(link)).to eq(body.bytesize)
+        expect(File.readlink(link)).to eq(path)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
     half = ('a' * ((Irasutoya::Irasuto::MAX_IMAGE_BYTES - 2) / 2)).b
     first = Zlib.gzip(half)

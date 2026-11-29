@@ -59,7 +59,7 @@ module Irasutoya
 
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
-      destination = File.absolute_path(path)
+      destination = File.realdirpath(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
         bytes = with_fetch_timeout do
           ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }.tap { file.close }
