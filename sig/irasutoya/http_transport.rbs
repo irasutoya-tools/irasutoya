@@ -39,7 +39,7 @@ module Irasutoya
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
-  type origin = [Integer, String, String, Integer, String?]
+  type origin = [Integer, String, String, Integer, String?, String?]
 
   class SessionWaiters
     type queue = Hash[ConditionVariable, true]
@@ -64,7 +64,7 @@ module Irasutoya
     @sessions: Hash[origin, Hash[HttpSession, bool]]
     @proxy_decisions: ProxyDecisions
 
-    def request: (URI::HTTP) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, ?ip_address: String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
     def initialize: (?max_connections: Integer) -> void
     def close_inherited_connections: () -> void
@@ -89,13 +89,13 @@ module Irasutoya
     @idle_since: Float
 
     def reusable_connection?: () -> bool
-    def request: (URI::HTTP, URI::Generic?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, URI::Generic?, ?String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def initialize: () { (HttpSession) -> bool } -> void
     def close_inherited_connection: () -> void
 
     private
 
-    def session_for: (untyped, untyped) -> untyped
+    def session_for: (untyped, untyped, String?) -> untyped
     def build_http: (untyped, untyped) -> Net::HTTP
     def close_when_idle: () -> void
     def remaining_idle_time: () -> Float

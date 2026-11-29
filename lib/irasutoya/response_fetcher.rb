@@ -1,17 +1,45 @@
 # frozen_string_literal: true
 
+require 'ipaddr'
+require 'socket'
+
 module Irasutoya
   class ResponseTooLargeError < StandardError; end
+
+  module ImageDestination
+    BLOCKED_NETWORKS = %w[
+      0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12
+      192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/3 2001::/32 2002::/16
+    ].map { |network| IPAddr.new(network) }.freeze
+    GLOBAL_IPV6 = IPAddr.new('2000::/3').freeze
+
+    def self.resolve(uri)
+      host = uri.hostname or raise ArgumentError, 'Expected an HTTP or HTTPS host'
+
+      addresses = Addrinfo.getaddrinfo(host, uri.port, nil, :STREAM).map(&:ip_address)
+      address = addresses.first
+      return address if address && addresses.all? { |ip| public_address?(IPAddr.new(ip).native) }
+
+      raise ArgumentError, "Image destination must resolve to public IP addresses: #{host}"
+    end
+
+    def self.public_address?(address)
+      (address.ipv4? || GLOBAL_IPV6.include?(address)) && BLOCKED_NETWORKS.none? { |network| network.include?(address) }
+    end
+    private_class_method :public_address?
+  end
+  private_constant :ImageDestination
 
   module ResponseFetcher
     MAX_REDIRECTS = 64
 
-    def self.get(url, max_bytes:, follow_redirects: true)
+    def self.get(url, max_bytes:, follow_redirects: true, public_only: false)
       uri = URI.parse(url)
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
-        result = request(current, max_bytes, follow_redirects)
+        ip_address = ImageDestination.resolve(current) if public_only
+        result = request(current, max_bytes, follow_redirects, ip_address)
         result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
       end
     end
@@ -20,9 +48,9 @@ module Irasutoya
       HTTP_TRANSPORT.read_body(http, response, max_bytes)
     end
 
-    def self.request(uri, max_bytes, follow_redirects)
+    def self.request(uri, max_bytes, follow_redirects, ip_address)
       body = ''.b
-      response = HTTP_TRANSPORT.request(uri) do |http, reply|
+      response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         return redirect_location(reply) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
 
         reply.value

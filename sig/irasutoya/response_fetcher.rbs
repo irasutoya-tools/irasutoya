@@ -2,11 +2,19 @@ module Irasutoya
   class ResponseTooLargeError < StandardError
   end
 
+  module ImageDestination
+    BLOCKED_NETWORKS: Array[IPAddr]
+    GLOBAL_IPV6: IPAddr
+
+    def self.resolve: (URI::HTTP) -> String
+    private def self.public_address?: (IPAddr) -> bool
+  end
+
   module ResponseFetcher
     MAX_REDIRECTS: Integer
 
-    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool) -> [String, String?]
-    private def self.request: (URI::HTTP, Integer, bool) -> ([String, String?] | String)
+    def self.get: (String, max_bytes: Integer, ?follow_redirects: bool, ?public_only: bool) -> [String, String?]
+    private def self.request: (URI::HTTP, Integer, bool, String?) -> ([String, String?] | String)
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
