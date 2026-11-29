@@ -4,6 +4,9 @@ module Irasutoya
   class FetchDeadlineExceeded < StandardError
   end
 
+  class PinnedConnectionError < StandardError
+  end
+
   interface _ChunkSocket
     def close: () -> void
     def closed?: () -> bool

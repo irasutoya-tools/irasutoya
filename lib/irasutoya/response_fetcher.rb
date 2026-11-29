@@ -17,8 +17,7 @@ module Irasutoya
       host = uri.hostname or raise ArgumentError, 'Expected an HTTP or HTTPS host'
 
       addresses = Addrinfo.getaddrinfo(host, uri.port, nil, :STREAM).map(&:ip_address)
-      address = addresses.first
-      return address if address && addresses.all? { |ip| public_address?(IPAddr.new(ip).native) }
+      return addresses.uniq if !addresses.empty? && addresses.all? { |ip| public_address?(IPAddr.new(ip).native) }
 
       raise ArgumentError, "Image destination must resolve to public IP addresses: #{host}"
     end
@@ -55,14 +54,26 @@ module Irasutoya
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
-        ip_address = ImageDestination.resolve(current) if public_only
-        result = request(current, follow_redirects, ip_address, &)
+        ip_addresses = ImageDestination.resolve(current) if public_only
+        result = request(current, follow_redirects, ip_addresses, &)
         result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
       end
     end
     private_class_method :fetch
 
-    def self.request(uri, follow_redirects, ip_address)
+    def self.request(uri, follow_redirects, ip_addresses, &)
+      return request_at(uri, follow_redirects, nil, &) unless ip_addresses
+
+      ip_addresses.each do |ip_address|
+        return request_at(uri, follow_redirects, ip_address, &)
+      rescue PinnedConnectionError => e
+        raise(e.cause || e) if ip_address == ip_addresses.last
+      end
+      raise ArgumentError, 'Expected at least one validated IP address'
+    end
+    private_class_method :request
+
+    def self.request_at(uri, follow_redirects, ip_address)
       body = nil
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         return redirect_location(reply) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
@@ -72,7 +83,7 @@ module Irasutoya
       end
       [body || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
-    private_class_method :request
+    private_class_method :request_at
 
     def self.redirect_location(reply)
       location = reply['location']

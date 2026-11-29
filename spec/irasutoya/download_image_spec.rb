@@ -202,6 +202,30 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'tries the next validated public IP when the first connection is refused' do
+    with_response('Content-Length: 3', 'img', unreachable_ip: '2001:4860::1') do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(3)
+        expect(File.binread(path)).to eq('img')
+      end
+    end
+  end
+
+  it 'propagates the last connection error when all validated public IPs fail' do
+    self.image_urls = ['http://images.example/image.png']
+    expect(Addrinfo).to receive(:getaddrinfo)
+      .with('images.example', 80, nil, :STREAM)
+      .and_return([Addrinfo.tcp('2001:4860::1', 80), Addrinfo.tcp('8.8.8.8', 80)])
+    expect(TCPSocket).to receive(:open).with('2001:4860::1', 80, any_args).ordered.and_raise(Errno::ENETUNREACH)
+    expect(TCPSocket).to receive(:open).with('8.8.8.8', 80, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+    with_destination do |path, dir|
+      expect { illustration.download_image(path) }.to raise_error(Errno::ECONNREFUSED)
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   %w[127.0.0.1 10.0.0.1 172.31.0.1 192.168.0.1 169.254.169.254 0.0.0.0
      [::1] [fe80::1] [fd00::1] [::ffff:127.0.0.1]].each do |host|
     it "rejects #{host} before creating an HTTP session" do
@@ -274,20 +298,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def stub_public_connection(host, port, ip)
+  def stub_public_connection(host, port, ip, unreachable_ip)
+    if unreachable_ip
+      expect(TCPSocket).to receive(:open).with(unreachable_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+    end
     expect(Addrinfo).to receive(:getaddrinfo)
       .with(host, port, nil, :STREAM)
-      .and_return([Addrinfo.tcp(ip, port)])
-    expect(TCPSocket).to receive(:open).with(ip, port, any_args).and_wrap_original do |open, _, *args, **kwargs|
+      .and_return([unreachable_ip, ip].compact.map { |address| Addrinfo.tcp(address, port) })
+    connection = expect(TCPSocket).to receive(:open).with(ip, port, any_args)
+    connection.ordered if unreachable_ip
+    connection.and_wrap_original do |open, _, *args, **kwargs|
       open.call('127.0.0.1', *args, **kwargs)
     end
   end
 
   def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
-                    host: 'images.example', ip: '8.8.8.8')
+                    host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
-      stub_public_connection(host, port, ip)
+      stub_public_connection(host, port, ip, unreachable_ip)
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")

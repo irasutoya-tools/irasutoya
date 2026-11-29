@@ -6,6 +6,7 @@ require 'zlib'
 module Irasutoya
   # Net::HTTP retries Timeout::Error, so translate the deadline at the fetch boundary.
   class FetchDeadlineExceeded < StandardError; end
+  class PinnedConnectionError < StandardError; end
 
   module ChunkedReadGuard
     def read(...)
@@ -311,6 +312,10 @@ module Irasutoya
       @http = build_http(uri, proxy)
       @http.ipaddr = ip_address if ip_address
       @http.start
+    rescue SystemCallError, Net::OpenTimeout => e
+      raise unless ip_address
+
+      raise PinnedConnectionError, e.message
     end
 
     def build_http(uri, proxy)
@@ -355,6 +360,6 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :FetchDeadlineExceeded, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
+  private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
                    :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end
