@@ -14,12 +14,13 @@ bundle install --jobs 4
 
 ## Run the checks
 
-Run the same tests, lint, and formatting checks used by [CI](.github/workflows/test.yml).
+Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh
 bundle exec rspec
 bundle exec rubocop lib
 bundle exec rubocop --only Layout
+bundle exec steep check --jobs=2
 gem build irasutoya.gemspec
 ```
 
