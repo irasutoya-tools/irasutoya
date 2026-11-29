@@ -43,7 +43,8 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-An empty body or an unrecognized image format raises `IOError` and preserves the existing file.
+PNG scanline data must match the dimensions and encoding in the image header and is limited to 64 MiB after inflation.
+An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 
 ## Fetch behavior in the development version
 

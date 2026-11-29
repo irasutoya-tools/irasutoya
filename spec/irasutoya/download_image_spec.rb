@@ -64,12 +64,41 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   {
     'invalid compressed data' => 'not a zlib stream',
     'a truncated zlib stream' => Zlib.deflate("\x00\x00").byteslice(0...-1),
-    'an empty zlib stream' => Zlib.deflate('')
+    'an empty zlib stream' => Zlib.deflate(''),
+    'a complete zlib stream missing a scanline byte' => Zlib.deflate("\x00"),
+    'a zlib stream exceeding the declared scanline size' => Zlib.deflate("\x00" * 65_536)
   }.each do |problem, data|
     it "rejects a PNG with #{problem} and preserves the destination" do
       body = png.byteslice(0, 48) + png_chunk('IDAT', data) + png.byteslice(-12, 12)
       expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects a PNG with zero width and a valid IHDR CRC' do
+    ihdr = [0, 1, 1, 3, 0, 0, 0].pack('NNCCCCC')
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png.byteslice(33..)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects a PNG whose expected scanline size exceeds the decoding limit' do
+    stub_const('Irasutoya::Irasuto::MAX_PNG_SCANLINE_BYTES', 1)
+    expect_failed_download("Content-Length: #{png.bytesize}", png, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'accepts packed scanlines from all seven Adam7 passes' do
+    ihdr = [5, 5, 1, 0, 0, 0, 1].pack('NNCCCCC')
+    scanlines = [1, 1, 1, 2, 1, 3, 2].map { |rows| "\x00\x00" * rows }.join
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
     end
   end
 

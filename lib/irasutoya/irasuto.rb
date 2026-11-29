@@ -11,6 +11,18 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_PNG_SCANLINE_BYTES = 64 * 1024 * 1024
+    PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
+    PNG_BIT_DEPTHS = {
+      0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
+      4 => [8, 16].freeze, 6 => [8, 16].freeze
+    }.freeze
+    # Each Adam7 pass specifies the starting column and row, then the column and row strides.
+    PNG_ADAM7_PASSES = [
+      [0, 0, 8, 8].freeze, [4, 0, 8, 8].freeze, [0, 4, 4, 8].freeze, [2, 0, 4, 4].freeze,
+      [0, 2, 2, 4].freeze, [1, 0, 2, 2].freeze, [0, 1, 1, 2].freeze
+    ].freeze
+    private_constant :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
     # cache instance, so a count refresh and its TTL are shared across the whole class
@@ -206,17 +218,49 @@ module Irasutoya
       return false unless file.read(12) == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
 
       file.seek(16)
-      return false unless read_png_chunk_payload(file, 13, 'IHDR')
+      ihdr = read_png_chunk_payload(file, 13, 'IHDR')
+      return false unless ihdr
 
-      png_data_chunks_valid?(file, end_offset)
+      expected_bytes = png_scanline_bytes(ihdr)
+      expected_bytes.between?(1, MAX_PNG_SCANLINE_BYTES) && png_data_chunks_valid?(file, end_offset, expected_bytes)
     end
 
-    def png_data_chunks_valid?(file, end_offset)
+    def png_scanline_bytes(ihdr)
+      fields = ihdr.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
+      width, height, depth, color, compression, filter, interlace = fields
+      return 0 unless [width, height].all? { |dimension| dimension.between?(1, 0x7fff_ffff) }
+      return 0 unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
+      return 0 unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
+
+      bits_per_pixel = depth * PNG_CHANNELS.fetch(color)
+      return png_pass_bytes(width, height, bits_per_pixel) if interlace.zero?
+
+      png_adam7_bytes(width, height, bits_per_pixel)
+    end
+
+    def png_adam7_bytes(width, height, bits_per_pixel)
+      PNG_ADAM7_PASSES.sum do |x, y, dx, dy|
+        columns = (width - x + dx - 1) / dx
+        rows = (height - y + dy - 1) / dy
+        png_pass_bytes(columns, rows, bits_per_pixel)
+      end
+    end
+
+    def png_pass_bytes(columns, rows, bits_per_pixel)
+      return 0 unless columns.positive? && rows.positive?
+
+      row_bytes = ((columns * bits_per_pixel) + 7) / 8
+      rows * (1 + row_bytes)
+    end
+
+    def png_data_chunks_valid?(file, end_offset, expected_bytes)
       inflater = Zlib::Inflate.new
       valid_chunks = read_png_data_chunks?(file, end_offset) do |data|
-        inflater.inflate(data) { nil } unless inflater.finished?
+        next if inflater.finished?
+
+        inflater.inflate(data) { return false if inflater.total_out > expected_bytes }
       end
-      valid_chunks && inflater.finished? && inflater.total_out.positive?
+      valid_chunks && inflater.finished? && inflater.total_out == expected_bytes
     rescue Zlib::Error
       false
     ensure

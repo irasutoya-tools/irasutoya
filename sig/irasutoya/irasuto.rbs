@@ -2,6 +2,10 @@ module Irasutoya
   class Irasuto
     MAX_FEED_BYTES: Integer
     MAX_IMAGE_BYTES: Integer
+    MAX_PNG_SCANLINE_BYTES: Integer
+    PNG_CHANNELS: Hash[Integer, Integer]
+    PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
+    PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
     FEED_COUNT_TTL: Integer
     FEED_COUNT_CACHE: FeedCountCache
 
@@ -29,7 +33,10 @@ module Irasutoya
     private def stream_image: (String url, File file) -> Integer
     private def supported_image?: (File file, Integer bytes) -> bool
     private def png_valid?: (File file, String header, Integer end_offset) -> bool
-    private def png_data_chunks_valid?: (File file, Integer end_offset) -> bool
+    private def png_scanline_bytes: (String ihdr) -> Integer
+    private def png_adam7_bytes: (Integer width, Integer height, Integer bits_per_pixel) -> Integer
+    private def png_pass_bytes: (Integer columns, Integer rows, Integer bits_per_pixel) -> Integer
+    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes) -> bool
     private def read_png_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
     private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
     private def read_png_chunk_payload: (File file, Integer length, String type) -> String?
