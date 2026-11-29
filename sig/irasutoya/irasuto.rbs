@@ -33,10 +33,13 @@ module Irasutoya
     private def stream_image: (String url, File file) -> Integer
     private def supported_image?: (File file, Integer bytes) -> bool
     private def png_valid?: (File file, String header, Integer end_offset) -> bool
-    private def png_scanline_bytes: (String ihdr) -> Integer
-    private def png_adam7_bytes: (Integer width, Integer height, Integer bits_per_pixel) -> Integer
-    private def png_pass_bytes: (Integer columns, Integer rows, Integer bits_per_pixel) -> Integer
-    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes) -> bool
+    private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer]]
+    private def png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer]]
+    private def png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
+    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes, Array[[Integer, Integer]] passes) -> bool
+    private def png_rows_valid?: (String chunk, Integer total_out, Array[[Integer, Integer]] passes, Integer expected_bytes) -> bool
+    private def png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer]] passes) -> bool
+    private def png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
     private def read_png_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
     private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
     private def read_png_chunk_payload: (File file, Integer length, String type) -> String?

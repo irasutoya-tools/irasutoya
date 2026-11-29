@@ -65,6 +65,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'invalid compressed data' => 'not a zlib stream',
     'a truncated zlib stream' => Zlib.deflate("\x00\x00").byteslice(0...-1),
     'an empty zlib stream' => Zlib.deflate(''),
+    'an invalid scanline filter' => Zlib.deflate("\x05\x00"),
     'a complete zlib stream missing a scanline byte' => Zlib.deflate("\x00"),
     'a zlib stream exceeding the declared scanline size' => Zlib.deflate("\x00" * 65_536)
   }.each do |problem, data|
@@ -100,6 +101,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(File.binread(path)).to eq(body)
       end
     end
+  end
+
+  it 'rejects an invalid filter in a later Adam7 pass and preserves the destination' do
+    ihdr = [9, 5, 8, 0, 0, 0, 1].pack('NNCCCCC')
+    passes = [[2, 1], [1, 1], [3, 1], [2, 2], [5, 1], [4, 3], [9, 2]]
+    scanlines = passes.map { |columns, rows| ("\x04" + ("\xff" * columns)) * rows }.join
+    scanlines.setbyte(-10, 255)
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   it 'accepts a PNG with one zlib stream split across consecutive IDAT chunks' do

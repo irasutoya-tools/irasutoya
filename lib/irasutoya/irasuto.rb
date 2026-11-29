@@ -221,50 +221,71 @@ module Irasutoya
       ihdr = read_png_chunk_payload(file, 13, 'IHDR')
       return false unless ihdr
 
-      expected_bytes = png_scanline_bytes(ihdr)
-      expected_bytes.between?(1, MAX_PNG_SCANLINE_BYTES) && png_data_chunks_valid?(file, end_offset, expected_bytes)
+      passes = png_scanline_layout(ihdr)
+      expected_bytes = passes.sum { |stride, rows| stride * rows }
+      return false unless expected_bytes.between?(1, MAX_PNG_SCANLINE_BYTES)
+
+      png_data_chunks_valid?(file, end_offset, expected_bytes, passes)
     end
 
-    def png_scanline_bytes(ihdr)
+    def png_scanline_layout(ihdr)
       fields = ihdr.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
       width, height, depth, color, compression, filter, interlace = fields
-      return 0 unless [width, height].all? { |dimension| dimension.between?(1, 0x7fff_ffff) }
-      return 0 unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
-      return 0 unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
+      return [] unless [width, height].all? { |dimension| dimension.between?(1, 0x7fff_ffff) }
+      return [] unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
+      return [] unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
 
       bits_per_pixel = depth * PNG_CHANNELS.fetch(color)
-      return png_pass_bytes(width, height, bits_per_pixel) if interlace.zero?
+      return [[png_scanline_stride(width, bits_per_pixel), height]] if interlace.zero?
 
-      png_adam7_bytes(width, height, bits_per_pixel)
+      png_adam7_layout(width, height, bits_per_pixel)
     end
 
-    def png_adam7_bytes(width, height, bits_per_pixel)
-      PNG_ADAM7_PASSES.sum do |x, y, dx, dy|
+    def png_adam7_layout(width, height, bits_per_pixel)
+      PNG_ADAM7_PASSES.filter_map do |x, y, dx, dy|
         columns = (width - x + dx - 1) / dx
         rows = (height - y + dy - 1) / dy
-        png_pass_bytes(columns, rows, bits_per_pixel)
+        [png_scanline_stride(columns, bits_per_pixel), rows] if columns.positive? && rows.positive?
       end
     end
 
-    def png_pass_bytes(columns, rows, bits_per_pixel)
-      return 0 unless columns.positive? && rows.positive?
-
-      row_bytes = ((columns * bits_per_pixel) + 7) / 8
-      rows * (1 + row_bytes)
+    def png_scanline_stride(columns, bits_per_pixel)
+      1 + (((columns * bits_per_pixel) + 7) / 8)
     end
 
-    def png_data_chunks_valid?(file, end_offset, expected_bytes)
+    def png_data_chunks_valid?(file, end_offset, size, passes)
       inflater = Zlib::Inflate.new
       valid_chunks = read_png_data_chunks?(file, end_offset) do |data|
         next if inflater.finished?
 
-        inflater.inflate(data) { return false if inflater.total_out > expected_bytes }
+        inflater.inflate(data) { |chunk| return false unless png_rows_valid?(chunk, inflater.total_out, passes, size) }
       end
-      valid_chunks && inflater.finished? && inflater.total_out == expected_bytes
+      valid_chunks && inflater.finished? && inflater.total_out == size
     rescue Zlib::Error
       false
     ensure
       inflater&.close
+    end
+
+    def png_rows_valid?(chunk, total_out, passes, expected_bytes)
+      total_out <= expected_bytes && png_filters_valid?(chunk, total_out - chunk.bytesize, passes)
+    end
+
+    def png_filters_valid?(decoded, offset, passes)
+      pass_start = -offset
+      passes.all? do |stride, rows|
+        pass_end = pass_start + (stride * rows)
+        valid = png_pass_filters_valid?(decoded, pass_start, pass_end, stride)
+        pass_start = pass_end
+        valid
+      end
+    end
+
+    def png_pass_filters_valid?(decoded, pass_start, pass_end, stride)
+      # Offsets are relative to the current output chunk.
+      first_filter = pass_start.negative? ? pass_start % stride : pass_start
+      last_byte = [pass_end, decoded.bytesize].min.to_i - 1
+      first_filter.step(last_byte, stride).all? { |position| decoded.getbyte(position)&.between?(0, 4) }
     end
 
     def read_png_data_chunks?(file, end_offset)
