@@ -155,6 +155,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   {
     'jpeg' => {
       'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,
+      'a short frame header' => "\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x04\x08\x00\xff\xd9".b,
       'a scan header without scan data' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-6) +
         "\xff\xd9".b
     },

@@ -491,6 +491,8 @@ module Irasutoya
     end
 
     def jpeg_frame_valid?(segment)
+      return false if segment.bytesize < 6
+
       components = segment.getbyte(5)
       width = segment.unpack1('@3n')
       !!(width.is_a?(Integer) && width.positive? && components&.positive? && segment.bytesize == 6 + (3 * components))
