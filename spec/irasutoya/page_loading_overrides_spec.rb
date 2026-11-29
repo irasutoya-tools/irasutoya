@@ -118,6 +118,22 @@ RSpec.describe 'Page loading overrides' do
     end
   end
 
+  describe 'category discovery' do
+    let(:receiver) { Class.new(Irasutoya::Category) }
+    let(:fetch_url) { 'https://www.irasutoya.com' }
+    let(:load_page) { receiver.all }
+
+    include_examples 'a deadline for the fetch override'
+
+    it 'resolves relative category links against the overridden document URL' do
+      html = File.read('spec/files/index_category_links.html')
+      document = Nokogiri::HTML.parse(html, "#{fetch_url}/search/index.html")
+      allow(receiver).to receive(:fetch_page_and_parse).with(fetch_url).and_return(document)
+
+      expect(load_page.map(&:list_url)).to include("#{fetch_url}/search/label/Dogs")
+    end
+  end
+
   describe 'category browsing' do
     let(:receiver) { Class.new(Irasutoya::Category).new(title: 'Cats', list_url: list_url) }
     let(:list_url) { 'https://example.com/categories/cats' }
