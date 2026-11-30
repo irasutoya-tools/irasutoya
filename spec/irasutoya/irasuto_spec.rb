@@ -366,6 +366,24 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect { described_class.random }.to raise_error(TypeError, 'no implicit conversion of nil into String')
     end
 
+    it 'reports malformed JSON in the selected entry feed and retries the entry on the next lookup' do
+      entry_path = feed_path(feed_count)
+      detail_path = URI.parse(show_url).request_uri
+      invalid_response = jsonp_response('callback({"feed":});')
+      allow(described_class::FEED_COUNT_CACHE).to receive(:clock_time).and_return(100.0)
+      allow(Random).to receive(:rand).with(feed_count).and_return(feed_count - 1)
+      allow(page_http).to receive(:request_get).with(entry_path).and_yield(invalid_response)
+
+      expect { described_class.random }.to raise_error(JSON::ParserError)
+      expect(page_http).not_to have_received(:request_get).with(detail_path)
+
+      allow(page_http).to receive(:request_get).with(entry_path).and_yield(feed_response)
+
+      expect(described_class.random.url).to eq(show_url)
+      expect(page_http).to have_received(:request_get).with(feed_path(1)).once
+      expect(page_http).to have_received(:request_get).with(entry_path).twice
+    end
+
     it 'rejects a non-integer feed count and retries the count on the next lookup' do
       invalid_response = jsonp_response('callback({"feed":{"openSearch$totalResults":{"$t":"12.5"}}});')
       expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(invalid_response)

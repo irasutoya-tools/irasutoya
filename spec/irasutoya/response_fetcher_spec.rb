@@ -122,12 +122,47 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
-  it 'follows redirects without downloading their bodies' do
-    with_response('Content-Length: 2', 'ok') do |target|
-      headers = "Location: #{target}\r\nContent-Length: 9999999"
-      with_response(headers, '', status: '302 Found') do |url|
+  it 'reuses the connection after an explicitly empty same-origin redirect' do
+    with_keep_alive_redirect('Content-Length: 0', reuse: true) do |url|
+      expect(described_class.get(url, max_bytes: 2)).to eq(['ok', nil])
+    end
+  end
+
+  {
+    'a positive Content-Length' => 'Content-Length: 9999999',
+    'Transfer-Encoding alongside Content-Length: 0' => "Content-Length: 0\r\nTransfer-Encoding: chunked",
+    'no explicit length' => ''
+  }.each do |framing, headers|
+    it "follows a redirect with #{framing} without waiting for its body" do
+      with_keep_alive_redirect(headers, reuse: false) do |url|
         expect(described_class.get(url, max_bytes: 2)).to eq(['ok', nil])
       end
+    end
+  end
+
+  def with_keep_alive_redirect(headers, reuse:)
+    TCPServer.open('127.0.0.1', 0) do |server|
+      worker = Thread.new do
+        socket = server.accept
+        expect(socket.gets("\r\n\r\n")).to start_with("GET /start HTTP/1.1\r\n")
+        response_headers = ['HTTP/1.1 302 Found', 'Location: /end', headers].reject(&:empty?)
+        socket.write(response_headers.join("\r\n") + "\r\n\r\n")
+        request = socket.gets("\r\n\r\n")
+        target = request ? socket : server.accept
+        expect(request || target.gets("\r\n\r\n")).to start_with("GET /end HTTP/1.1\r\n")
+        target.write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok")
+        target == socket
+      ensure
+        target&.close unless target == socket
+        socket&.close
+      end
+      Timeout.timeout(5) do
+        yield "http://127.0.0.1:#{server.addr[1]}/start"
+        expect(worker.value).to eq(reuse)
+      end
+    ensure
+      worker&.kill
+      worker&.join
     end
   end
 
