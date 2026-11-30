@@ -337,6 +337,54 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a GIF pixel outside the global color table and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(69, 0x54) # Clear, color index 2, end.
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects a GIF pixel outside its local color table even when the global table contains that index' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0xf1)
+    body.setbyte(66, 0x80)
+    body.setbyte(69, 0x54)
+    body[67, 0] = "\0" * 6
+    body[19, 0] = "\0" * 6
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'saves a GIF whose local color table contains a pixel index outside the global color table' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(66, 0x81)
+    body.setbyte(69, 0x54)
+    body[67, 0] = "\0" * 12
+
+    expect_successful_download(body)
+  end
+
+  it 'saves a GIF with only a local color table' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0)
+    body.setbyte(66, 0x80)
+    body[67, 0] = body.byteslice(13, 6)
+    body.slice!(13, 6)
+
+    expect_successful_download(body)
+  end
+
+  it 'rejects a GIF without a color table and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0)
+    body.slice!(13, 6)
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   { 'width' => 62, 'height' => 64 }.each do |dimension, offset|
     it "rejects a GIF with zero image #{dimension} and preserves the destination" do
       body = File.binread('spec/files/images/pixel.gif')

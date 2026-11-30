@@ -86,12 +86,12 @@ module Irasutoya
     private def jpeg_scan_header_valid?: (String segment) -> bool
     private def read_jpeg_scan: (File file) -> Integer?
     private def gif_valid?: (File file) -> bool
-    private def gif_blocks_valid?: (File file, Integer screen_width, Integer screen_height) -> bool
+    private def gif_blocks_valid?: (File file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
     private def gif_extension_valid?: (File file) -> bool
-    private def gif_image_valid?: (File file, Integer screen_width, Integer screen_height) -> bool
+    private def gif_image_valid?: (File file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
     private def gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
-    private def gif_image_data_valid?: (File file, Integer pixel_count) -> bool
-    private def gif_color_table_valid?: (File file, Integer flags) -> bool
+    private def gif_image_data_valid?: (File file, Integer pixel_count, Integer palette_entries) -> bool
+    private def gif_color_table_entries: (File file, Integer flags) -> Integer?
     private def gif_sub_blocks_valid?: (File file) ?{ (String) -> void } -> bool
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
@@ -144,6 +144,7 @@ module Irasutoya
       @data: String
       @minimum_width: Integer
       @remaining_pixels: Integer
+      @palette_entries: Integer
       @clear_code: Integer
       @end_code: Integer
       @lengths: Array[Integer]
@@ -152,7 +153,7 @@ module Irasutoya
       @next_code: Integer
       @previous_length: Integer
 
-      def initialize: (String data, Integer minimum_width, Integer pixel_count) -> void
+      def initialize: (String data, Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
       def valid?: -> bool
       private def reset_dictionary: -> void
       private def read_code: -> Integer?

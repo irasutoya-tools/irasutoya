@@ -702,16 +702,19 @@ module Irasutoya
 
       width, height = screen.unpack('v2')
       flags = screen.getbyte(4)
-      !!(flags && gif_color_table_valid?(file, flags) && gif_blocks_valid?(file, width.to_i, height.to_i))
+      global_entries = gif_color_table_entries(file, flags.to_i)
+      return false unless global_entries
+
+      gif_blocks_valid?(file, width.to_i, height.to_i, global_entries)
     end
 
-    def gif_blocks_valid?(file, screen_width, screen_height) # rubocop:disable Metrics/MethodLength
+    def gif_blocks_valid?(file, screen_width, screen_height, global_entries) # rubocop:disable Metrics/MethodLength
       has_image = false
       loop do
         case file.getbyte
         when 0x21 then return false unless gif_extension_valid?(file)
         when 0x2c
-          return false unless gif_image_valid?(file, screen_width, screen_height)
+          return false unless gif_image_valid?(file, screen_width, screen_height, global_entries)
 
           has_image = true
         when 0x3b then return has_image && file.eof?
@@ -724,13 +727,18 @@ module Irasutoya
       !!(file.getbyte && gif_sub_blocks_valid?(file))
     end
 
-    def gif_image_valid?(file, screen_width, screen_height)
+    def gif_image_valid?(file, screen_width, screen_height, global_entries)
       descriptor = file.read(9).to_s
       flags = descriptor.getbyte(8)
-      return false unless flags && gif_color_table_valid?(file, flags)
+      return false unless flags
+
+      local_entries = gif_color_table_entries(file, flags)
+      return false unless local_entries
+
+      palette_entries = local_entries.nonzero? || global_entries
 
       pixel_count = gif_frame_pixel_count(descriptor, screen_width, screen_height)
-      pixel_count.positive? && gif_image_data_valid?(file, pixel_count)
+      pixel_count.positive? && gif_image_data_valid?(file, pixel_count, palette_entries)
     end
 
     def gif_frame_pixel_count(descriptor, screen_width, screen_height)
@@ -743,20 +751,21 @@ module Irasutoya
       width * height
     end
 
-    def gif_image_data_valid?(file, pixel_count)
+    def gif_image_data_valid?(file, pixel_count, palette_entries)
       code_size = file.getbyte
       return false unless code_size && (2..8).cover?(code_size)
 
       data = ''.b
       gif_sub_blocks_valid?(file) { |block| data << block } &&
-        GifLzwValidator.new(data, code_size, pixel_count).valid?
+        GifLzwValidator.new(data, code_size, pixel_count, palette_entries).valid?
     end
 
-    def gif_color_table_valid?(file, flags)
-      return true if flags.nobits?(0x80)
+    def gif_color_table_entries(file, flags)
+      return 0 if flags.nobits?(0x80)
 
-      size = 3 * (2 << (flags & 7))
-      file.read(size).to_s.bytesize == size
+      entries = 2 << (flags & 7)
+      size = 3 * entries
+      entries if file.read(size).to_s.bytesize == size
     end
 
     def gif_sub_blocks_valid?(file)
@@ -866,10 +875,11 @@ module Irasutoya
     private_constant :PngIndexedRows
 
     class GifLzwValidator
-      def initialize(data, minimum_width, pixel_count)
+      def initialize(data, minimum_width, pixel_count, palette_entries)
         @data = data
         @minimum_width = minimum_width
         @remaining_pixels = pixel_count
+        @palette_entries = palette_entries
         @clear_code = 1 << minimum_width
         @end_code = @clear_code + 1
         @lengths = Array.new(@end_code + 1, 1)
@@ -921,8 +931,10 @@ module Irasutoya
         true
       end
 
-      # Decoded lengths suffice to check the stream without expanding its pixels.
+      # Dictionary entries only combine previously validated pixels.
       def code_length(code)
+        return if code < @clear_code && code >= @palette_entries
+
         return @lengths.fetch(code) if code < @next_code
         return @previous_length + 1 if code == @next_code && @previous_length.positive?
 
