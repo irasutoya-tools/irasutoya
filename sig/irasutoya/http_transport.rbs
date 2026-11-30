@@ -17,7 +17,7 @@ module Irasutoya
   end
 
   class ProxyDecisions
-    type destination = [String, String, Integer]
+    type destination = [String?, String?, Integer?]
     type proxy_settings = Hash[String, String]
     type decision = [proxy_settings, Float, URI::Generic?]
 
@@ -44,7 +44,7 @@ module Irasutoya
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
-  type origin = [Integer, String, String, Integer, String?, String?]
+  type origin = [Integer, String?, String?, Integer?, String?, String?]
 
   class SessionWaiters
     type queue = Hash[ConditionVariable, true]
