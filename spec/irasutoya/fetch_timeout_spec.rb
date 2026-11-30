@@ -73,8 +73,9 @@ RSpec.describe 'Illustration fetch deadlines' do
         socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
         expect(socket.read).to eq('')
       end
+      image = File.binread('spec/files/images/pixel.png')
       valid = lambda do |socket|
-        compressed = compressor.call('image')
+        compressed = compressor.call(image)
         socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nTransfer-Encoding: chunked\r\n\r\n",
                      "#{compressed.bytesize.to_s(16)}\r\n", compressed, "\r\n0\r\n\r\n")
       end
@@ -94,7 +95,7 @@ RSpec.describe 'Illustration fetch deadlines' do
             raise
           end
         end.to raise_error(Zlib::DataError)
-        expect(File.binread(file.path)).to eq('image')
+        expect(File.binread(file.path)).to eq(image)
       end
       expect(@worker.join(1)).to be(@worker)
       expect(@requests.pop(true)).to start_with('GET /broken.png ')
