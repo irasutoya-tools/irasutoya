@@ -504,7 +504,7 @@ module Irasutoya
       return false if width.zero? || height.zero?
       return false if width * height > MAX_WEBP_PIXELS
 
-      return true unless load_webp_decoder
+      return false unless load_webp_decoder
 
       WebPDecoder.valid?("RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}", width, height)
     end
@@ -598,7 +598,7 @@ module Irasutoya
       begin
         require 'irasutoya/jpeg_decoder'
       rescue LoadError
-        return true
+        return false
       end
 
       file.rewind
