@@ -291,6 +291,35 @@ RSpec.describe 'Illustration HTTP connections' do
       expect(download_image_on_socket).not_to equal(socket)
     end
 
+    it 'falls back when the preferred address closes before responding on both attempts' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      expect_local_image_connection(fallback_ip)
+      expect_local_image_connection(primary_ip)
+      socket = download_image_on_socket
+      allow(self).to receive(:response_for).with('/image.png').and_return(nil, nil, http_response('200 OK', 'image'))
+
+      Tempfile.create('irasuto-image') do |file|
+        expect(illustration.download_image(file.path)).to eq(5)
+        expect(File.binread(file.path)).to eq('image')
+      end
+
+      attempted_sockets = Array.new(3) { requests.pop(true) }
+      expect(attempted_sockets.first).to equal(socket)
+      expect(attempted_sockets.uniq.size).to eq(3)
+      expect(requests).to be_empty
+    end
+
+    it 'raises EOF without retrying when the preferred address truncates the response body' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      socket = download_image_on_socket
+      url = "http://images.example:#{port}/truncated"
+
+      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 100) { |_| } }.to raise_error(EOFError)
+
+      expect(requests.pop(true)).to equal(socket)
+      expect(requests).to be_empty
+    end
+
     def expect_image_dns(*answers)
       addresses = answers.map { |ips| ips.map { |ip| Addrinfo.tcp(ip, port) } }
       expect(Addrinfo).to receive(:getaddrinfo).with('images.example', port, nil, :STREAM).and_return(*addresses)
@@ -525,7 +554,8 @@ RSpec.describe 'Illustration HTTP connections' do
       path = request.split.fetch(1)
       nil until ["\r\n", nil].include?(socket.gets)
       requests << socket
-      response = response_for(path)
+      break unless (response = response_for(path))
+
       if path == '/stalled-chunk'
         socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na")
         release_body.pop

@@ -347,7 +347,7 @@ module Irasutoya
         response_started = true
         yield http, reply
       end
-    rescue SystemCallError, Net::OpenTimeout => e
+    rescue SystemCallError, Net::OpenTimeout, EOFError => e
       raise(ip_address && !response_started ? PinnedConnectionError.new(e.message) : e)
     ensure
       # An early return or exception can leave an unread body on the wire.
