@@ -34,7 +34,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the destination when the optional lossless WebP decoder cannot load' do
+  it 'preserves the destination when the lossless WebP decoder cannot load' do
     body = File.binread('spec/files/images/pixel-lossless.webp')
 
     with_response("Content-Length: #{body.bytesize}", body) do |url|
@@ -42,7 +42,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
       with_destination do |path, dir|
         expect { illustration.download_image(path) }
-          .to raise_error(IOError, 'Lossless WebP validation requires the optional webp-ffi gem')
+          .to raise_error(IOError, 'Could not load the webp-ffi decoder for lossless WebP validation')
         expect(File.binread(path)).to eq('existing image')
         expect(Dir.children(dir)).to eq(['image.png'])
       end
