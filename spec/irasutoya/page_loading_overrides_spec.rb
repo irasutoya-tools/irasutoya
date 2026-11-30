@@ -189,7 +189,7 @@ RSpec.describe 'Page loading overrides' do
 
   describe 'saved URL loading' do
     let(:receiver) { Class.new(Irasutoya::Irasuto) }
-    let(:detail_url) { 'https://www.irasutoya.com/2014/03/blog-post_5924.html' }
+    let(:detail_url) { 'http://www.irasutoya.com/2014/03/blog-post_5924.html' }
     let(:illustration) { receiver.from_url(detail_url) }
     let(:fetch_url) { detail_url }
     let(:load_page) { illustration }
@@ -197,6 +197,14 @@ RSpec.describe 'Page loading overrides' do
     include_examples 'detail loading with receiver overrides'
     include_examples 'detail post validation'
     include_examples 'a deadline for the fetch override'
+
+    %w[/post.html https://example.com/post.html].each do |url|
+      it "rejects #{url} before calling a fetch override" do
+        expect(receiver).not_to receive(:fetch_page_and_parse)
+
+        expect { receiver.from_url(url) }.to raise_error(ArgumentError, 'Untrusted Irasutoya page URL')
+      end
+    end
 
     it 'rejects malformed input before calling a fetch override' do
       expect(receiver).not_to receive(:fetch_page_and_parse)

@@ -109,7 +109,10 @@ module Irasutoya
       end
 
       def validate_input_url(url)
-        URI.parse(url)
+        uri = URI.parse(url)
+        return if Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+
+        raise ArgumentError, 'Untrusted Irasutoya page URL'
       rescue URI::Error
         raise ArgumentError, 'Invalid Irasutoya page URL'
       end
