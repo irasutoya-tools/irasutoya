@@ -593,9 +593,16 @@ module Irasutoya
 
     def jpeg_valid?(file)
       file.seek(2)
-      frame_marker = read_jpeg_frame_marker(file)
-      return false unless frame_marker && jpeg_scans_valid?(file)
+      frame = read_jpeg_frame(file)
+      return false unless frame && jpeg_scans_valid?(file)
 
+      marker, precision = frame
+      return true unless precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(marker)
+
+      jpeg_decode_valid?(file, marker)
+    end
+
+    def jpeg_decode_valid?(file, marker)
       begin
         require 'irasutoya/jpeg_decoder'
       rescue LoadError
@@ -603,16 +610,16 @@ module Irasutoya
       end
 
       file.rewind
-      JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(frame_marker))
+      JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(marker))
     end
 
-    def read_jpeg_frame_marker(file)
+    def read_jpeg_frame(file)
       while (marker = read_jpeg_marker(file))
         return if marker == 0xda
 
         segment = read_jpeg_segment(file, marker)
         return unless segment
-        return jpeg_frame_valid?(segment) ? marker : nil if jpeg_frame_marker?(marker)
+        return jpeg_frame_valid?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
       end
       nil
     end

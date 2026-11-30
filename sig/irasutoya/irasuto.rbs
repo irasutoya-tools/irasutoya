@@ -74,7 +74,8 @@ module Irasutoya
     private def webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
     private def webp_uint24: (String data, Integer offset) -> Integer
     private def jpeg_valid?: (File file) -> bool
-    private def read_jpeg_frame_marker: (File file) -> Integer?
+    private def jpeg_decode_valid?: (File file, Integer marker) -> bool
+    private def read_jpeg_frame: (File file) -> [Integer, Integer]?
     private def jpeg_scans_valid?: (File file) -> bool
     private def jpeg_segment_following_marker: (File file, Integer marker, String segment) -> Integer?
     private def read_jpeg_marker: (File file) -> Integer?
