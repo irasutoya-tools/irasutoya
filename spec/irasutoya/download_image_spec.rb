@@ -34,6 +34,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the destination when the JPEG decoder is unavailable' do
+    body = File.binread('spec/files/images/pixel.jpeg')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'JPEG validation requires the TurboJPEG shared library') do
+      allow(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+    end
+  end
+
   it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
     body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68)
     body[6, 2] = body[62, 2] = [6].pack('v')
@@ -187,6 +195,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,
       'a short frame header' => "\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x04\x08\x00\xff\xd9".b,
       'a scan header without scan data' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-6) +
+        "\xff\xd9".b,
+      'truncated entropy data before the end marker' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) +
         "\xff\xd9".b
     },
     'gif' => {

@@ -6,9 +6,11 @@ module FFI
 
   class Pointer
     def null?: () -> bool
+    def read_int: () -> Integer
   end
 
   class MemoryPointer < Pointer
     def self.new: (Symbol, Integer, bool) { (MemoryPointer) -> void } -> MemoryPointer
+    def []: (Integer) -> Pointer
   end
 end

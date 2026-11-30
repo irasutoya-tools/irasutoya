@@ -14,7 +14,8 @@ bundle install --jobs 4
 
 ## Run the checks
 
-Install the libwebp shared library to run the WebP decoder specs (the `libwebp7` package on Ubuntu).
+Install the TurboJPEG and libwebp shared libraries to run the decoder specs
+(the `libturbojpeg0` and `libwebp7` packages on Ubuntu).
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh

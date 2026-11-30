@@ -569,7 +569,13 @@ module Irasutoya
 
     def jpeg_valid?(file)
       file.seek(2)
-      jpeg_frame_present?(file) && jpeg_scans_valid?(file)
+      return false unless jpeg_frame_present?(file) && jpeg_scans_valid?(file)
+
+      require 'irasutoya/jpeg_decoder'
+      file.rewind
+      JPEGDecoder.valid?(file.read.to_s)
+    rescue LoadError
+      raise IOError, 'JPEG validation requires the TurboJPEG shared library'
     end
 
     def jpeg_frame_present?(file)
