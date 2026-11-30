@@ -45,10 +45,6 @@ gem 'irasutoya', github: 'irasutoya-tools/irasutoya', branch: 'master'
 
 Run `bundle install`, then use `bundle exec ruby` to run scripts with that version.
 
-**Unreleased.** The development version depends on `webp-ffi`. The decoder provides prebuilt gems
-for x86-64 and ARM64 on Linux and macOS. Building it from source requires libwebp, libpng, libjpeg,
-and libtiff development headers. On Windows, install the development version through WSL.
-
 ## Quick start
 
 Save this example as `find_illustration.rb`:
@@ -153,6 +149,10 @@ and pages that load successfully but do not contain an illustration post.
 ```ruby
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
+
+To download lossless WebP images, add `gem 'webp-ffi', '~> 1.0'` to your application's Gemfile
+and run `bundle install`, or run `gem install webp-ffi -v '~> 1.0'` when using RubyGems directly.
+The decoder supports Linux and macOS. On Windows, use WSL for lossless WebP downloads.
 
 ## Changelog
 

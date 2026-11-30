@@ -44,9 +44,9 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 For each lossless WebP image or animation frame, the downloader also verifies that `webp-ffi` can decode the compressed image data.
-Lossless images and frames are limited to 16,777,216 pixels each. Installing Irasutoya also installs
-the decoder. If the decoder cannot be loaded, a lossless WebP download raises `IOError` and preserves
-the existing file.
+Lossless images and frames are limited to 16,777,216 pixels each. Install `webp-ffi` version 1.x
+separately to enable lossless WebP downloads. If the decoder cannot be loaded, a lossless WebP
+download raises `IOError` and preserves the existing file.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

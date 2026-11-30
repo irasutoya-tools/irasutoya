@@ -28,6 +28,9 @@ Run `bundle exec rubocop --fix-layout` to apply Ruby formatting corrections.
 
 The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/files/). When changing a parser, update or add a fixture and a spec if needed to cover the behavior.
 
+To run the lossless WebP decoding specs on Linux or macOS, use `BUNDLE_WITH=webp bundle install`
+and `BUNDLE_WITH=webp bundle exec rspec`. CI enables this group for the test matrix.
+
 ## Open a pull request
 
 1. Create a branch from the upstream `master` branch.
