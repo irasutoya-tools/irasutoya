@@ -72,7 +72,8 @@ RSpec.describe 'Illustration fetch deadlines' do
       socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
       expect(socket.read).to eq('')
     end
-    serve(malformed, response('200 OK', body: 'image', delay: 0))
+    image = File.binread('spec/files/images/pixel.png')
+    serve(malformed, response('200 OK', body: image, delay: 0))
     illustration = Irasutoya::Irasuto.new(
       url: trusted_url, title: '', description: '',
       image_urls: ["#{trusted_url}/broken.png", "#{trusted_url}/next.png"]
@@ -83,7 +84,7 @@ RSpec.describe 'Illustration fetch deadlines' do
       expect(File.binread(file.path)).to be_empty
 
       illustration.download_image(file.path, index: 1)
-      expect(File.binread(file.path)).to eq('image')
+      expect(File.binread(file.path)).to eq(image)
     end
     expect(@worker.join(1)).to be(@worker)
     expect(@requests.pop(true)).to start_with('GET /broken.png ')
