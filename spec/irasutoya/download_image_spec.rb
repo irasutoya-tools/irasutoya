@@ -20,7 +20,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
-    'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
+    'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp',
+    '4097 by 4096 JPEG' => 'large.jpeg', '4097 by 4096 lossless WebP' => 'large-lossless.webp'
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
       body = File.binread("spec/files/images/#{filename}")
@@ -68,15 +69,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
       end
-    end
-  end
-
-  it 'rejects a 4097 by 4096 lossless WebP before attempting to decode it' do
-    body = File.binread('spec/files/images/large-lossless.webp')
-
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
     end
   end
 

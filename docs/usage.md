@@ -43,11 +43,11 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-JPEG downloads check frame dimensions, scan structure, and the end marker, and limit images to 16,777,216 pixels.
+JPEG downloads check frame dimensions, scan structure, and the end marker.
 When the [TurboJPEG shared library](https://libjpeg-turbo.org/) from libjpeg-turbo 2.1 or later is available
 (`libturbojpeg` on Ubuntu 24.04), the downloader also decodes the image and rejects decode warnings.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
-fit within the canvas. Each WebP image or frame is limited to 16,777,216 pixels. When the system libwebp
+fit within the canvas. When the system libwebp
 shared library is available, the downloader also decodes each still image or frame to check for corruption
 in the compressed data. WebP downloads use the structural checks alone when libwebp is unavailable.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.

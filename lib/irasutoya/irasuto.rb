@@ -11,9 +11,6 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
-    MAX_JPEG_PIXELS = 16 * 1024 * 1024
-    MAX_WEBP_PIXELS = 16 * 1024 * 1024
-    private_constant :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -480,7 +477,7 @@ module Irasutoya
     end
 
     def webp_image_data_valid?(chunks, width, height)
-      return false if width.zero? || height.zero? || width * height > MAX_WEBP_PIXELS
+      return false if width.zero? || height.zero?
 
       return true unless load_webp_decoder
 
@@ -570,7 +567,8 @@ module Irasutoya
 
     def jpeg_valid?(file)
       file.seek(2)
-      return false unless jpeg_frame_present?(file) && jpeg_scans_valid?(file)
+      frame_marker = read_jpeg_frame_marker(file)
+      return false unless frame_marker && jpeg_scans_valid?(file)
 
       begin
         require 'irasutoya/jpeg_decoder'
@@ -579,18 +577,18 @@ module Irasutoya
       end
 
       file.rewind
-      JPEGDecoder.valid?(file.read.to_s)
+      JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(frame_marker))
     end
 
-    def jpeg_frame_present?(file)
+    def read_jpeg_frame_marker(file)
       while (marker = read_jpeg_marker(file))
-        return false if marker == 0xda
+        return if marker == 0xda
 
         segment = read_jpeg_segment(file, marker)
-        return false unless segment
-        return jpeg_frame_valid?(segment) if jpeg_frame_marker?(marker)
+        return unless segment
+        return jpeg_frame_valid?(segment) ? marker : nil if jpeg_frame_marker?(marker)
       end
-      false
+      nil
     end
 
     def jpeg_scans_valid?(file)
@@ -645,7 +643,7 @@ module Irasutoya
       height = segment.unpack1('@1n').to_i
       width = segment.unpack1('@3n').to_i
 
-      height.positive? && width.positive? && height * width <= MAX_JPEG_PIXELS &&
+      height.positive? && width.positive? &&
         components.positive? && segment.bytesize == 6 + (3 * components)
     end
 

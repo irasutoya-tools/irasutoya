@@ -2,8 +2,6 @@ module Irasutoya
   class Irasuto
     MAX_FEED_BYTES: Integer
     MAX_IMAGE_BYTES: Integer
-    MAX_JPEG_PIXELS: Integer
-    MAX_WEBP_PIXELS: Integer
     PNG_CHANNELS: Hash[Integer, Integer]
     PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
     PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
@@ -71,7 +69,7 @@ module Irasutoya
     private def webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
     private def webp_uint24: (String data, Integer offset) -> Integer
     private def jpeg_valid?: (File file) -> bool
-    private def jpeg_frame_present?: (File file) -> bool
+    private def read_jpeg_frame_marker: (File file) -> Integer?
     private def jpeg_scans_valid?: (File file) -> bool
     private def jpeg_segment_following_marker: (File file, Integer marker, String segment) -> Integer?
     private def read_jpeg_marker: (File file) -> Integer?

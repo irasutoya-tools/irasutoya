@@ -6,7 +6,7 @@ module Irasutoya
   module JPEGDecoder
     extend FFI::Library
 
-    MAX_PIXELS = 16 * 1024 * 1024
+    DECODE_SCALE_DENOMINATOR = 8
     RGB = 0
     CMYK = 11
     CMYK_COLORSPACES = [3, 4].freeze
@@ -21,19 +21,20 @@ module Irasutoya
                     %i[pointer buffer_in ulong pointer int int int int int], :int, blocking: true
     attach_function :destroy, :tjDestroy, [:pointer], :int, blocking: true
 
-    def self.valid?(data)
+    def self.valid?(data, scalable:)
       decoder = init_decompress
       return false if decoder.null?
 
-      begin
-        header = image_header(decoder, data)
-        return false unless header
+      header = image_header(decoder, data)
+      return false unless header
 
-        width, height, colorspace = header
-        decode_pixels(decoder, data, width, height, colorspace)
-      ensure
-        destroy(decoder)
-      end
+      width, height, colorspace = header
+      # TurboJPEG reads the full scan data even when producing scaled output.
+      width = scaled_dimension(width) if scalable
+      height = scaled_dimension(height) if scalable
+      decode_pixels(decoder, data, width, height, colorspace)
+    ensure
+      destroy(decoder) if decoder && !decoder.null?
     end
 
     def self.image_header(decoder, data)
@@ -50,7 +51,7 @@ module Irasutoya
     end
 
     def self.decode_pixels(decoder, data, width, height, colorspace)
-      return false unless width.positive? && height.positive? && width * height <= MAX_PIXELS
+      return false unless width.positive? && height.positive?
 
       format = CMYK_COLORSPACES.include?(colorspace) ? CMYK : RGB
       size = width * height * (format == CMYK ? 4 : 3)
@@ -62,6 +63,11 @@ module Irasutoya
       decoded
     end
 
+    def self.scaled_dimension(dimension)
+      (dimension + DECODE_SCALE_DENOMINATOR - 1) / DECODE_SCALE_DENOMINATOR
+    end
+
+    private_class_method :scaled_dimension
     private_class_method :init_decompress, :read_header, :decompress, :destroy, :image_header, :decode_pixels
   end
   private_constant :JPEGDecoder
