@@ -86,8 +86,9 @@ module Irasutoya
     end
     private_class_method :bounded_fetch
 
-    def self.each_list_page(url, fetch)
-      url = without_fragment(url)
+    def self.each_list_page(first_url, fetch)
+      # @type var url: String?
+      url = without_fragment(first_url)
       visited = Set.new
       while url && visited.add?(request_key(url))
         document = fetch_document(url, fetch: fetch)

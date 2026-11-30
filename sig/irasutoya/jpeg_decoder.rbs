@@ -1,0 +1,22 @@
+module Irasutoya
+  module JPEGDecoder
+    extend FFI::Library
+
+    DECODE_SCALE_DENOMINATOR: Integer
+    RGB: Integer
+    CMYK: Integer
+    CMYK_COLORSPACES: Array[Integer]
+    STOP_ON_WARNING: Integer
+    LIMIT_SCANS: Integer
+
+    def self.valid?: (String data, scalable: bool) -> bool
+
+    private def self.init_decompress: () -> FFI::Pointer
+    private def self.read_header: (FFI::Pointer decoder, String data, Integer length, FFI::Pointer width, FFI::Pointer height, FFI::Pointer subsampling, FFI::Pointer colorspace) -> Integer
+    private def self.decompress: (FFI::Pointer decoder, String data, Integer length, FFI::MemoryPointer output, Integer width, Integer pitch, Integer height, Integer format, Integer flags) -> Integer
+    private def self.destroy: (FFI::Pointer decoder) -> Integer
+    private def self.image_header: (FFI::Pointer decoder, String data) -> [Integer, Integer, Integer]?
+    private def self.scaled_dimension: (Integer dimension) -> Integer
+    private def self.decode_pixels: (FFI::Pointer decoder, String data, Integer width, Integer height, Integer colorspace) -> bool
+  end
+end
