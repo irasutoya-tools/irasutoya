@@ -39,7 +39,8 @@ module Irasutoya
 
   module GzipResponse
     def self.encoded?: (Net::HTTPResponse) -> bool
-    def self.read: (Net::HTTP, Net::HTTPResponse) { (String) -> void } -> void
+    def self.read: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
+    private def self.read_encoded_body: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
     private def self.inflate_chunk: (Net::HTTP, Zlib::Inflate, String) { (String) -> void } -> void
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
@@ -68,7 +69,7 @@ module Irasutoya
 
     private
 
-    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, Integer) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end
 
