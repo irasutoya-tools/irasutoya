@@ -16,14 +16,562 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     )
   end
 
-  it 'writes a complete response and returns the number of bytes written' do
-    body = "\xFF\xD8\xFF".b
+  let(:png) { File.binread('spec/files/images/pixel.png') }
+
+  {
+    'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
+    'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp',
+    '8193 by 4096 progressive JPEG' => 'large.jpeg', '8193 by 4096 lossless WebP' => 'large-lossless.webp'
+  }.each do |format, filename|
+    it "validates well-formed #{format} before replacing the destination" do
+      body = File.binread("spec/files/images/#{filename}")
+      expect_successful_download(body)
+    end
+  end
+
+  it 'rejects oversized progressive JPEG dimensions before native decoding and preserves the destination' do
+    body = File.binread('spec/files/images/large.jpeg')
+    frame = body.index("\xff\xc2".b)
+    body[frame + 5, 2] = [8192].pack('n')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+    end
+  end
+
+  it 'rejects oversized lossless WebP dimensions before native decoding and preserves the destination' do
+    body = File.binread('spec/files/images/large-lossless.webp')
+    body[21, 4] = [8192 | (8191 << 14)].pack('V')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
+    end
+  end
+
+  context 'with a lossless JPEG' do
+    let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    it 'replaces the destination after structural validation without loading TurboJPEG' do
+      expect_successful_download(jpeg) do
+        expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+      end
+    end
+
+    it 'rejects a missing end marker and preserves the destination' do
+      body = jpeg.byteslice(0...-2)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  context 'when the JPEG decoder is unavailable' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+
+    it 'saves a structurally valid JPEG' do
+      expect_successful_download(jpeg) do
+        expect(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+      end
+    end
+
+    it 'rejects a JPEG missing its end marker and preserves the destination' do
+      body = jpeg.byteslice(0...-2)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+      end
+    end
+  end
+
+  it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
+    body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68)
+    body[6, 2] = body[62, 2] = [6].pack('v')
+    body << "\x01\x84\x01\x5f\x00;".b
+
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
-      Tempfile.create('irasuto-image') do |file|
-        expect(illustration.download_image(file.path)).to eq(body.bytesize)
-        expect(File.binread(file.path)).to eq(body)
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
       end
+    end
+  end
+
+  it 'saves a GIF with a second frame touching the right and bottom edges of the logical screen' do
+    body = File.binread('spec/files/images/pixel.gif')
+    frame = body.byteslice(57...-1)
+    body[6, 4] = [2, 2].pack('v2')
+    frame[1, 4] = [1, 1].pack('v2')
+    body.insert(-2, frame)
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  { 'right' => [2, 1], 'bottom' => [1, 2] }.each do |edge, dimensions|
+    it "rejects a GIF whose second frame extends past the #{edge} edge and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      frame = body.byteslice(57...-1)
+      body[6, 4] = [2, 2].pack('v2')
+      frame[1, 8] = [1, 1, *dimensions].pack('v4')
+      frame[12, 2] = "\x04\x0a".b
+      body.insert(-2, frame)
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  %w[text/html image/png].each do |media_type|
+    it "rejects HTML served as #{media_type} and preserves the destination" do
+      body = '<html><body>Unavailable</body></html>'
+      headers = "Content-Type: #{media_type}\r\nContent-Length: #{body.bytesize}"
+      expect_failed_download(headers, body, IOError, message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects an incomplete PNG even when its header is present' do
+    body = png.byteslice(0...-12)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects a PNG without an IDAT chunk and preserves the destination' do
+    body = png.byteslice(0, 48) + png.byteslice(-12, 12)
+    expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  {
+    'a missing palette' => ->(_palette, idat) { idat },
+    'a palette after IDAT' => ->(palette, idat) { idat + palette },
+    'duplicate palettes' => ->(palette, idat) { palette + palette + idat },
+    'an empty palette' => ->(_palette, idat) { png_chunk('PLTE', '') + idat },
+    'an incomplete palette entry' => ->(_palette, idat) { png_chunk('PLTE', "\xff\x00".b) + idat },
+    'too many palette entries for its bit depth' => ->(_palette, idat) { png_chunk('PLTE', "\0" * 9) + idat }
+  }.each do |problem, image_chunks|
+    it "rejects an indexed PNG with #{problem} and preserves the destination" do
+      chunks = instance_exec(png.byteslice(33, 15), png.byteslice(48, 22), &image_chunks)
+      body = png.byteslice(0, 33) + chunks + png.byteslice(-12, 12)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  {
+    'None' => "\x00\x01\x02", 'Sub' => "\x01\x01\x01", 'Up' => "\x02\x00\x01",
+    'Average' => "\x03\x01\x01", 'Paeth' => "\x04\x00\x01"
+  }.each do |filter, invalid_row|
+    it "rejects an out-of-range palette index after reversing the #{filter} filter" do
+      ihdr = [2, 2, 8, 3, 0, 0, 0].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate("\x00\x01\x01" + invalid_row))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  [false, true].each do |invalid|
+    it "#{invalid ? 'rejects invalid indices' : 'ignores unused padding bits'} in packed Adam7 rows" do
+      ihdr = [2, 2, 2, 3, 0, 0, 1].pack('NNCCCCC')
+      # Up must use a zero row at the start of a pass, even with nonzero padding in earlier passes.
+      scanlines = "\x00\x7f\x02\x7f\x02".b + (invalid ? "\x6f".b : "\x5f".b)
+      idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+      if invalid
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      else
+        with_response("Content-Length: #{body.bytesize}", body) do |url|
+          self.image_urls = [url]
+          with_destination do |path, _dir|
+            expect(illustration.download_image(path)).to eq(body.bytesize)
+            expect(File.binread(path)).to eq(body)
+          end
+        end
+      end
+    end
+  end
+
+  { 'before IDAT' => 48, 'after IDAT' => 70 }.each do |position, offset|
+    it "rejects an unknown critical PNG chunk #{position} and preserves the destination" do
+      body = png.dup.insert(offset, png_chunk('VpAG', 'unknown'))
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'accepts a PNG with an unknown ancillary chunk' do
+    body = png.dup.insert(48, png_chunk('vpAG', 'unknown'))
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects a PNG whose IDAT chunk extends into the IEND chunk' do
+    body = png.dup
+    body[48, 4] = [11].pack('N')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  {
+    'invalid compressed data' => 'not a zlib stream',
+    'a truncated zlib stream' => Zlib.deflate("\x00\x00").byteslice(0...-1),
+    'an empty zlib stream' => Zlib.deflate(''),
+    'an invalid scanline filter' => Zlib.deflate("\x05\x00"),
+    'a complete zlib stream missing a scanline byte' => Zlib.deflate("\x00"),
+    'a zlib stream exceeding the declared scanline size' => Zlib.deflate("\x00" * 65_536)
+  }.each do |problem, data|
+    it "rejects a PNG with #{problem} and preserves the destination" do
+      body = png.byteslice(0, 48) + png_chunk('IDAT', data) + png.byteslice(-12, 12)
+      expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects a PNG with zero width and a valid IHDR CRC' do
+    ihdr = [0, 1, 1, 3, 0, 0, 0].pack('NNCCCCC')
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png.byteslice(33..)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'saves a 4096x4096 RGBA PNG within the image response limit' do
+    ihdr = [4096, 4096, 8, 6, 0, 0, 0].pack('NNCCCCC')
+    idat = png_chunk('IDAT', deflate_scanlines("\0" * (1 + (4096 * 4)), 4096))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects a PNG whose scanlines exceed the decompressed size limit and preserves the destination' do
+    ihdr = [4096, 5120, 8, 6, 0, 0, 0].pack('NNCCCCC')
+    idat = png_chunk('IDAT', deflate_scanlines("\0" * (1 + (4096 * 4)), 5120))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    expect(body.bytesize).to be < Irasutoya::Irasuto::MAX_IMAGE_BYTES
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'accepts packed scanlines from all seven Adam7 passes' do
+    ihdr = [5, 5, 1, 0, 0, 0, 1].pack('NNCCCCC')
+    scanlines = [1, 1, 1, 2, 1, 3, 2].map { |rows| "\x00\x00" * rows }.join
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects an invalid filter in a later Adam7 pass and preserves the destination' do
+    ihdr = [9, 5, 8, 0, 0, 0, 1].pack('NNCCCCC')
+    passes = [[2, 1], [1, 1], [3, 1], [2, 2], [5, 1], [4, 3], [9, 2]]
+    scanlines = passes.map { |columns, rows| ("\x04" + ("\xff" * columns)) * rows }.join
+    scanlines.setbyte(-10, 255)
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'accepts a PNG with one zlib stream split across consecutive IDAT chunks' do
+    data = png.byteslice(56, 10)
+    chunks = png_chunk('IDAT', data.byteslice(0, 1)) + png_chunk('IDAT', data.byteslice(1..))
+    body = png.byteslice(0, 48) + chunks + png.byteslice(-12, 12)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  { 'IHDR' => 29, 'PLTE' => 44, 'IDAT' => 66, 'IEND' => 78 }.each do |chunk, crc_offset|
+    it "rejects a PNG with an invalid #{chunk} CRC and preserves the destination" do
+      body = png.dup
+      body.setbyte(crc_offset, body.getbyte(crc_offset) ^ 1)
+      expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  {
+    'jpeg' => {
+      'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,
+      'a short frame header' => "\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x04\x08\x00\xff\xd9".b,
+      'a scan header without scan data' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-6) +
+        "\xff\xd9".b
+    },
+    'gif' => {
+      'only metadata before the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 57) + ';',
+      'an image descriptor without image data' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
+        "\x00;",
+      'a data sub-block that consumes the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
+        "\x04\x44\x01\x00;"
+    }
+  }.each do |format, invalid_bodies|
+    invalid_bodies.each do |problem, body|
+      it "rejects #{format} with #{problem} and preserves the destination" do
+        expect_failed_download("Content-Type: image/#{format}\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+  end
+
+  it 'rejects a JPEG with truncated entropy data when the decoder is available' do
+    begin
+      require 'irasutoya/jpeg_decoder'
+    rescue LoadError
+      skip 'TurboJPEG is unavailable'
+    end
+
+    body = File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) + "\xff\xd9".b
+    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  {
+    'an undefined LZW code' => "\x01\x3c",
+    'a missing LZW end code' => "\x01\x04",
+    'too few decoded pixels' => "\x01\x2c",
+    'too many decoded pixels' => "\x02\x04\x0a"
+  }.each do |problem, data|
+    it "rejects a GIF with #{problem} and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68) + data.b + "\x00;"
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects a GIF pixel outside the global color table and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(69, 0x54) # Clear, color index 2, end.
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects a GIF pixel outside its local color table even when the global table contains that index' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0xf1)
+    body.setbyte(66, 0x80)
+    body.setbyte(69, 0x54)
+    body[67, 0] = "\0" * 6
+    body[19, 0] = "\0" * 6
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  it 'saves a GIF whose local color table contains a pixel index outside the global color table' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(66, 0x81)
+    body.setbyte(69, 0x54)
+    body[67, 0] = "\0" * 12
+
+    expect_successful_download(body)
+  end
+
+  it 'saves a GIF with only a local color table' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0)
+    body.setbyte(66, 0x80)
+    body[67, 0] = body.byteslice(13, 6)
+    body.slice!(13, 6)
+
+    expect_successful_download(body)
+  end
+
+  it 'rejects a GIF without a color table and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(10, 0)
+    body.slice!(13, 6)
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  { 'width' => 62, 'height' => 64 }.each do |dimension, offset|
+    it "rejects a GIF with zero image #{dimension} and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      body[offset, 2] = "\0\0"
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  alpha_header = 'VP8X' + [10].pack('V') + "\x10" + ("\0" * 9)
+  alpha_chunk = 'ALPH' + [2].pack('V') + "\x00\x40"
+  corrupt_alpha_chunk = 'ALPH' + [2].pack('V') + "\x01\x00"
+  vp8_without_tokens = 'VP8 ' + [24].pack('V') + vp8_chunk.byteslice(8, 24)
+  vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
+  truncated_vp8l = vp8l_chunk.byteslice(8...-2)
+  truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
+  animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
+
+  { 'paired image data' => '', 'an ancillary chunk before VP8' => 'TEST' + [1].pack('V') + "x\0" }.each do |kind, extra|
+    it "validates a lossy WebP with transparency and #{kind} before replacing the destination" do
+      chunks = alpha_header + alpha_chunk + extra + vp8_chunk
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(body.bytesize)
+          expect(File.binread(path)).to eq(body)
+        end
+      end
+    end
+  end
+
+  it 'validates a WebP animation with lossy alpha and lossless frames before replacing the destination' do
+    frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
+      frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
+      'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
+    end
+    chunks = animation_header.dup
+    chunks.setbyte(8, 0x12)
+    chunks.setbyte(12, 2)
+    chunks += frames.join
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects a WebP animation canvas of 2**32 pixels and preserves the destination' do
+    chunks = animation_header.dup
+    chunks[12, 6] = "\xff\xff\x00".b * 2
+    chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  {
+    'a horizontal offset outside the canvas' => [0, 1],
+    'a vertical offset outside the canvas' => [3, 1],
+    'a width outside the canvas' => [6, 2],
+    'a height outside the canvas' => [9, 2],
+    'a declared width larger than the encoded width' => [6, 1],
+    'a declared height larger than the encoded height' => [9, 1]
+  }.each do |problem, (offset, value)|
+    it "rejects an animation frame with #{problem} and preserves the destination" do
+      chunks = animation_header.dup
+      chunks.setbyte(12, 1)
+      chunks.setbyte(15, 1)
+      frame = "\0" * 16
+      frame.setbyte(offset, value)
+      chunks += 'ANMF' + [frame.bytesize + vp8l_chunk.bytesize].pack('V') + frame + vp8l_chunk
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  {
+    'two lossy bitstreams' => [animation_header, vp8_chunk * 2],
+    'two lossless bitstreams' => [animation_header, vp8l_chunk * 2],
+    'both a lossy bitstream with alpha and a lossless bitstream' =>
+      [animation_header.sub("\x02", "\x12"), alpha_chunk + vp8_chunk + vp8l_chunk]
+  }.each do |problem, (header, frame_chunks)|
+    it "rejects an animation frame with #{problem} and preserves the destination" do
+      frame = ("\0" * 16) + frame_chunks
+      chunks = header + 'ANMF' + [frame.bytesize].pack('V') + frame
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects corrupt compressed data in a large WebP and preserves the destination' do
+    begin
+      require 'irasutoya/webp_decoder'
+    rescue LoadError
+      skip 'libwebp is unavailable'
+    end
+
+    body = File.binread('spec/files/images/large-lossless.webp', 25) + "\0"
+    body[4, 4] = [body.bytesize - 8].pack('V')
+    body[16, 4] = [6].pack('V')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  { 'lossy' => vp8_chunk, 'lossless' => vp8l_chunk }.each do |format, chunks|
+    it "saves a structurally valid #{format} WebP when libwebp cannot be loaded" do
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_successful_download(body) do
+        expect(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+      end
+    end
+  end
+
+  it 'preserves the destination for a truncated WebP when libwebp cannot be loaded' do
+    body = File.binread('spec/files/images/pixel.webp').byteslice(0...-2)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      allow(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+    end
+  end
+
+  {
+    'a truncated chunk header' => 'VP8 ',
+    'an empty image chunk' => 'VP8L' + [0].pack('V'),
+    'a truncated image payload' => vp8_chunk.byteslice(0...-2),
+    'a VP8L payload that ends before its declared length' => vp8l_chunk.byteslice(0...-2),
+    'an invalid VP8 start code' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(11, 0) },
+    'a VP8 interframe' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) | 1) },
+    'an invalid VP8 profile' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) | 8) },
+    'an invisible VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) & ~0x10) },
+    'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
+    'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
+    'missing VP8 token data in a complete chunk' => vp8_without_tokens,
+    'corrupt compressed alpha in a lossy image' => alpha_header + corrupt_alpha_chunk + vp8_chunk,
+    'corrupt compressed alpha after a valid animation frame' => animation_header.sub("\x02", "\x12") +
+      'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
+      'ANMF' + [16 + corrupt_alpha_chunk.bytesize + vp8_chunk.bytesize].pack('V') + ("\0" * 16) +
+      corrupt_alpha_chunk + vp8_chunk,
+    'missing VP8 token data after a valid animation frame' => animation_header +
+      'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
+      'ANMF' + [16 + vp8_without_tokens.bytesize].pack('V') + ("\0" * 16) + vp8_without_tokens,
+    'truncated VP8L data in a complete chunk' => truncated_vp8l_chunk,
+    'truncated VP8L data in an animation frame' => animation_header +
+      'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,
+    'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
+    'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
+    'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
+    'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
+    'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
+  }.each do |problem, chunks|
+    it "rejects WebP with #{problem} and preserves the destination" do
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
     end
   end
 
@@ -53,7 +601,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'downloads the image at the given index' do
-    second = 'second-image'.b
+    second = png
     with_response("Content-Length: #{second.bytesize}", second) do |second_url|
       self.image_urls = ['http://unused.invalid/first.png', second_url]
       Tempfile.create('irasuto-image') do |file|
@@ -65,7 +613,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the access permissions of an existing image when replacing it' do
-    body = 'replacement image'.b
+    body = png
     with_destination do |path, _dir|
       File.chmod(0o640, path)
       with_response("Content-Length: #{body.bytesize}", body) do |url|
@@ -81,9 +629,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.unlink(path)
-      with_response('Content-Length: 5', 'image') do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(5)
+        expect(illustration.download_image(path)).to eq(png.bytesize)
         expect(File.stat(path).mode & 0o777).to eq(0o640)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
@@ -97,7 +645,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       File.chmod(0o444, path)
       skip 'Process can write to read-only files' if File.writable?(path)
 
-      with_response('Content-Length: 5', 'image') do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
         expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
         expect(File.binread(path)).to eq('existing image')
@@ -107,7 +655,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'updates the target of a relative symbolic link while preserving the link' do
-    body = 'replacement image'.b
+    body = png
     with_destination do |path, dir|
       link = File.join(dir, 'linked.png')
       File.symlink(File.basename(path), link)
@@ -123,7 +671,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'creates the missing target of a dangling symbolic link' do
-    body = 'new image'.b
+    body = png
     with_destination do |path, dir|
       File.unlink(path)
       link = File.join(dir, 'linked.png')
@@ -138,9 +686,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
-    half = ('a' * ((Irasutoya::Irasuto::MAX_IMAGE_BYTES - 2) / 2)).b
-    first = Zlib.gzip(half)
-    last = Zlib.gzip(half)
+    body = near_limit_png
+    midpoint = body.bytesize / 2
+    first = Zlib.gzip(body.byteslice(0, midpoint))
+    last = Zlib.gzip(body.byteslice(midpoint..))
     with_destination do |path, dir|
       between_members = lambda do |socket|
         temp_path = Dir.glob(File.join(dir, '.irasuto-image-*')).first
@@ -150,8 +699,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
       with_response(gzip_headers(first.bytesize + last.bytesize), first, after_write: between_members) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(half.bytesize * 2)
-        expect(File.binread(path)).to eq(half * 2)
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
     end
@@ -211,23 +760,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   it 'follows a redirect to a public CDN using its separately validated IP' do
     allow(TCPServer).to receive(:open).and_call_original
-    with_response('Content-Length: 3', 'img', host: 'cdn.example', ip: '2001:4860::1') do |cdn_url|
+    with_response("Content-Length: #{png.bytesize}", png, host: 'cdn.example', ip: '2001:4860::1') do |cdn_url|
       with_response("Location: #{cdn_url}", '', status: '302 Found') do |url|
         self.image_urls = [url]
         Tempfile.create('irasuto-image') do |file|
           illustration.download_image(file.path)
-          expect(File.binread(file.path)).to eq('img')
+          expect(File.binread(file.path)).to eq(png)
         end
       end
     end
   end
 
   it 'tries the next validated public IP when the first connection is refused' do
-    with_response('Content-Length: 3', 'img', unreachable_ip: '2001:4860::1') do |url|
+    with_response("Content-Length: #{png.bytesize}", png, unreachable_ip: '2001:4860::1') do |url|
       self.image_urls = [url]
       with_destination do |path, _dir|
-        expect(illustration.download_image(path)).to eq(3)
-        expect(File.binread(path)).to eq('img')
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(File.binread(path)).to eq(png)
       end
     end
   end
@@ -307,6 +856,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   attr_accessor :image_urls
 
+  def near_limit_png
+    text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
+    text = "Comment\0".b.ljust(text_size, 'a')
+    png.byteslice(0...-12) + png_chunk('tEXt', text) + png.byteslice(-12, 12)
+  end
+
+  def png_chunk(type, data)
+    chunk = type + data
+    [data.bytesize].pack('N') + chunk + [Zlib.crc32(chunk)].pack('N')
+  end
+
+  def deflate_scanlines(scanline, rows)
+    deflater = Zlib::Deflate.new
+    rows.times { deflater << scanline }
+    deflater.finish
+  ensure
+    deflater&.close
+  end
+
   def gzip_headers(length)
     "Content-Encoding: gzip\r\nContent-Length: #{length}"
   end
@@ -319,11 +887,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def expect_failed_download(headers, body, error, **options)
+  def expect_successful_download(body)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      yield if block_given?
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  def expect_failed_download(headers, body, error, message: nil, **options)
     with_destination do |path, dir|
       with_response(headers, body, **options) do |url|
         self.image_urls = [url]
-        expect { illustration.download_image(path) }.to raise_error(error)
+        yield if block_given?
+        expect { illustration.download_image(path) }.to raise_error(error, message)
         expect(File.binread(path)).to eq('existing image')
         expect(Dir.children(dir)).to eq(['image.png'])
       end

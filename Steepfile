@@ -4,7 +4,7 @@ target :lib do
   configure_code_diagnostics do |diagnostics|
     diagnostics[Steep::Diagnostic::Ruby::IncompatibleAssignment] = :error
   end
-  signature 'sig'
+  signature 'sig', 'spec/support'
   library 'cgi'
   library 'date'
   library 'ipaddr'
