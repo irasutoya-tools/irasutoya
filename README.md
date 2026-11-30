@@ -45,6 +45,10 @@ gem 'irasutoya', github: 'irasutoya-tools/irasutoya', branch: 'master'
 
 Run `bundle install`, then use `bundle exec ruby` to run scripts with that version.
 
+**Unreleased.** The development version depends on `webp-ffi`. The decoder provides prebuilt gems
+for x86-64 and ARM64 on Linux and macOS. Building it from source requires libwebp, libpng, libjpeg,
+and libtiff development headers. On Windows, install the development version through WSL.
+
 ## Quick start
 
 Save this example as `find_illustration.rb`:

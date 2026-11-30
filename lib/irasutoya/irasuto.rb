@@ -419,7 +419,7 @@ module Irasutoya
       WebP.decode_rgba(data, resize_w: 1, resize_h: 1)
       true
     rescue LoadError
-      raise IOError, 'Lossless WebP validation requires the optional webp-ffi gem'
+      raise IOError, 'Lossless WebP validation requires the webp-ffi gem'
     rescue WebP::DecoderError
       false
     end
