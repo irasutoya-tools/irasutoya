@@ -280,12 +280,18 @@ RSpec.describe 'Illustration HTTP connections' do
     let(:port) { listener.addr[1] }
     let(:primary_ip) { '8.8.8.8' }
     let(:fallback_ip) { '8.8.4.4' }
+    let(:image) { File.binread('spec/files/images/pixel.png') }
+    let(:image_response) do
+      "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: #{image.bytesize}\r\n\r\n#{image}"
+    end
     let(:illustration) do
       Irasutoya::Irasuto.new(url: "#{trusted_origin}/detail", title: 'Illustration', description: '',
                              image_urls: ["http://images.example:#{port}/image.png"])
     end
 
     before do
+      allow(self).to receive(:response_for).and_call_original
+      allow(self).to receive(:response_for).with('/image.png').and_return(image_response)
       expect(TCPSocket).to receive(:open).with(primary_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
       expect_local_image_connection(fallback_ip)
     end
@@ -320,11 +326,11 @@ RSpec.describe 'Illustration HTTP connections' do
       expect_local_image_connection(fallback_ip)
       expect_local_image_connection(primary_ip)
       socket = download_image_on_socket
-      allow(self).to receive(:response_for).with('/image.png').and_return(nil, nil, http_response('200 OK', 'image'))
+      allow(self).to receive(:response_for).with('/image.png').and_return(nil, nil, image_response)
 
       Tempfile.create('irasuto-image') do |file|
-        expect(illustration.download_image(file.path)).to eq(5)
-        expect(File.binread(file.path)).to eq('image')
+        expect(illustration.download_image(file.path)).to eq(image.bytesize)
+        expect(File.binread(file.path)).to eq(image)
       end
 
       attempted_sockets = Array.new(3) { requests.pop(true) }
@@ -358,7 +364,7 @@ RSpec.describe 'Illustration HTTP connections' do
 
     def download_image_on_socket
       Tempfile.create('irasuto-image') do |file|
-        expect(illustration.download_image(file.path)).to be_positive
+        expect(illustration.download_image(file.path)).to eq(image.bytesize)
       end
       requests.pop(true)
     end
