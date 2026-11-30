@@ -45,12 +45,10 @@ destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
-The original JPEG frame may contain at most 33,554,432 pixels.
 When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 (`libturbojpeg` on Ubuntu 24.04) also checks the JPEG scan data and rejects decode warnings.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
-fit within the canvas. A still image or individual animation frame may contain at most 33,554,432 pixels,
-which caps the RGBA output buffer at 128 MiB. When available, the libwebp shared library
+fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.

@@ -21,7 +21,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp',
-    '4097 by 4096 JPEG' => 'large.jpeg', '4097 by 4096 lossless WebP' => 'large-lossless.webp'
+    '8193 by 4096 progressive JPEG' => 'large.jpeg', '8193 by 4096 lossless WebP' => 'large-lossless.webp'
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
       body = File.binread("spec/files/images/#{filename}")
@@ -301,17 +301,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects an oversized progressive JPEG before loading TurboJPEG and preserves the destination' do
-    body = File.binread('spec/files/images/pixel.jpeg')
-    frame_offset = body.index("\xff\xc0".b)
-    body[frame_offset + 1] = "\xc2".b
-    body[frame_offset + 5, 4] = [8193, 4096].pack('nn')
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
-    end
-  end
-
   it 'rejects a JPEG with truncated entropy data when the decoder is available' do
     begin
       require 'irasutoya/jpeg_decoder'
@@ -482,12 +471,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a WebP above the decoded pixel limit before loading libwebp and preserves the destination' do
-    body = File.binread('spec/files/images/oversized-lossless.webp')
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
+  it 'rejects corrupt compressed data in a large WebP and preserves the destination' do
+    begin
+      require 'irasutoya/webp_decoder'
+    rescue LoadError
+      skip 'libwebp is unavailable'
     end
+
+    body = File.binread('spec/files/images/large-lossless.webp', 25) + "\0"
+    body[4, 4] = [body.bytesize - 8].pack('V')
+    body[16, 4] = [6].pack('V')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   { 'lossy' => vp8_chunk, 'lossless' => vp8l_chunk }.each do |format, chunks|
