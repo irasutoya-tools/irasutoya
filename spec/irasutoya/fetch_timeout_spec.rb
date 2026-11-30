@@ -101,6 +101,23 @@ RSpec.describe 'Illustration fetch deadlines' do
     expect(@requests.pop(true)).to start_with('GET /detail ')
   end
 
+  it 'follows an explicitly empty gzip-labeled redirect and parses the destination' do
+    serve(
+      response('302 Found', location: '/detail', encoding: 'gzip', delay: 0),
+      response('200 OK', body: File.read('spec/files/show.html'), delay: 0)
+    )
+
+    expect(fetch_illustration('/redirect').title).to eq('太った少年のイラスト（肥満）')
+    expect(@requests.pop(true)).to start_with('GET /redirect ')
+    expect(@requests.pop(true)).to start_with('GET /detail ')
+  end
+
+  it 'raises a decoding error for an invalid gzip body on a successful page response' do
+    serve(response('200 OK', body: 'invalid gzip', encoding: 'gzip', delay: 0))
+
+    expect { fetch_illustration('/detail') }.to raise_error(Zlib::DataError)
+  end
+
   it 'shares the deadline across search pages' do
     first_page = '<a class="blog-pager-older-link" href="/search?q=cat&amp;start=7">Next</a>'
     serve(
@@ -181,11 +198,12 @@ RSpec.describe 'Illustration fetch deadlines' do
     end
   end
 
-  def response(status, body: '', location: nil, delay:)
+  def response(status, body: '', location: nil, encoding: nil, delay:)
     lambda do |socket|
       sleep delay
       headers = ["HTTP/1.1 #{status}", 'Connection: close', "Content-Length: #{body.bytesize}"]
       headers << "Location: #{location}" if location
+      headers << "Content-Encoding: #{encoding}" if encoding
       socket.write(headers.join("\r\n") + "\r\n\r\n" + body)
     end
   end

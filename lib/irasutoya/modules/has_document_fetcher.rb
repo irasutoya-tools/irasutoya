@@ -86,6 +86,7 @@ module Irasutoya
 
             return reply if unread_redirect_body?(reply)
 
+            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
         end
