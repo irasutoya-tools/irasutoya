@@ -85,11 +85,11 @@ RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
       expect(categories.first.list_url).to eq 'https://www.irasutoya.com/search/label/C++?max-results=20'
     end
 
-    it 'keeps the first occurrence of each resolved listing URL in sidebar order' do
+    it 'keeps the first listing URL for each request URL in sidebar order' do
       expect(described_class.all.map(&:list_url)).to eq [
         'https://www.irasutoya.com/search/label/C++?max-results=20',
         'https://www.irasutoya.com/search/label/Art%20%2F%20Design',
-        'https://www.irasutoya.com/search/label/Cats?max-results=10',
+        'https://www.irasutoya.com/search/label/Cats?max-results=10#top',
         'https://www.irasutoya.com/search/label/Cats?max-results=20'
       ]
     end
