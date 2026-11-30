@@ -13,7 +13,8 @@
       {%- assign repository = "https://github.com/irasutoya-tools/irasutoya/blob/master" -%}
       {%- assign source_link = 'href="' | append: repository | append: '/lib/' -%}
       {%- assign contributing_link = 'href="' | append: repository | append: '/CONTRIBUTING.md"' -%}
-      {{ content | replace: 'href="../lib/', source_link | replace: 'href="../CONTRIBUTING.md"', contributing_link }}
+      {%- assign readme_section_link = 'href="' | append: repository | append: '/README.md#' -%}
+      {{ content | replace: 'href="../lib/', source_link | replace: 'href="../CONTRIBUTING.md"', contributing_link | replace: 'href="../README.md#', readme_section_link }}
     </main>
   </body>
 </html>
