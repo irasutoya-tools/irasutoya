@@ -34,15 +34,17 @@ module Irasutoya
     private def stream_image: (String url, File file) -> Integer
     private def supported_image?: (File file, Integer bytes) -> bool
     private def png_valid?: (File file, String header, Integer end_offset) -> bool
-    private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer]]
-    private def png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer]]
+    private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer, Integer]]
+    private def png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer, Integer]]
     private def png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
-    private def png_data_chunks_valid?: (File file, Integer end_offset, Integer expected_bytes, Array[[Integer, Integer]] passes, String ihdr) -> bool
-    private def png_rows_valid?: (String chunk, Integer total_out, Array[[Integer, Integer]] passes, Integer expected_bytes) -> bool
-    private def png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer]] passes) -> bool
+    private def png_data_chunks_valid?: (File file, Integer end_offset, Array[[Integer, Integer, Integer]] passes, String ihdr) -> bool
+    private def png_scanlines_valid?: (File file, Integer end_offset, String first_idat, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
+    private def png_inflate_valid?: (File file, Integer end_offset, String first_idat, Integer size) { (String, Integer) -> bool } -> bool
+    private def png_indexed_rows: (String ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
+    private def png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
     private def png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
-    private def read_png_data_chunks?: (File file, Integer end_offset, String ihdr) { (String) -> void } -> bool
-    private def read_png_first_idat: (File file, Integer end_offset, String ihdr) -> [String, bool]?
+    private def read_png_first_idat: (File file, Integer end_offset, String ihdr) -> [String, Integer?]?
+    private def read_png_data_chunks?: (File file, Integer end_offset, String first_idat) { (String) -> void } -> bool
     private def read_png_remaining_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
     private def png_palette_size_valid?: (Integer size, String ihdr) -> bool
     private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
@@ -108,6 +110,33 @@ module Irasutoya
     private def self.trusted_feed_url?: (untyped) -> bool
     private def self.random_entry: (?stale_count: Integer?) -> [Hash[String, untyped]?, Integer]
     private def self.fetch_feed_count: -> [Integer, Hash[String, untyped]]
+
+    class PngIndexedRows
+      @passes: Array[[Integer, Integer, Integer]]
+      @depth: Integer
+      @palette_entries: Integer
+      @samples_per_byte: Integer
+      @mask: Integer
+      @stride: Integer
+      @rows: Integer
+      @columns: Integer
+      @previous: String
+      @offset: Integer
+      @filter: Integer
+      @left: Integer
+      @upper_left: Integer
+
+      def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
+      def valid_chunk?: (String chunk) -> bool
+      private def start_pass: -> void
+      private def consume_byte?: (Integer byte) -> bool
+      private def start_row?: (Integer filter) -> bool
+      private def unfilter: (Integer byte, Integer position) -> Integer
+      private def samples_valid?: (Integer byte, Integer position) -> bool
+      private def next_row: -> void
+      private def predictor: (Integer above) -> Integer
+      private def paeth: (Integer above) -> Integer
+    end
 
     class GifLzwValidator
       @data: String

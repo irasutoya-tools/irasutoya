@@ -225,10 +225,9 @@ module Irasutoya
       return false unless ihdr
 
       passes = png_scanline_layout(ihdr)
-      expected_bytes = passes.sum { |stride, rows| stride * rows }
-      return false unless expected_bytes.positive?
+      return false if passes.empty?
 
-      png_data_chunks_valid?(file, end_offset, expected_bytes, passes, ihdr)
+      png_data_chunks_valid?(file, end_offset, passes, ihdr)
     end
 
     def png_scanline_layout(ihdr)
@@ -239,7 +238,7 @@ module Irasutoya
       return [] unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
 
       bits_per_pixel = depth * PNG_CHANNELS.fetch(color)
-      return [[png_scanline_stride(width, bits_per_pixel), height]] if interlace.zero?
+      return [[png_scanline_stride(width, bits_per_pixel), height, width]] if interlace.zero?
 
       png_adam7_layout(width, height, bits_per_pixel)
     end
@@ -248,7 +247,7 @@ module Irasutoya
       PNG_ADAM7_PASSES.filter_map do |x, y, dx, dy|
         columns = (width - x + dx - 1) / dx
         rows = (height - y + dy - 1) / dy
-        [png_scanline_stride(columns, bits_per_pixel), rows] if columns.positive? && rows.positive?
+        [png_scanline_stride(columns, bits_per_pixel), rows, columns] if columns.positive? && rows.positive?
       end
     end
 
@@ -256,12 +255,29 @@ module Irasutoya
       1 + (((columns * bits_per_pixel) + 7) / 8)
     end
 
-    def png_data_chunks_valid?(file, end_offset, size, passes, ihdr)
+    def png_data_chunks_valid?(file, end_offset, passes, ihdr)
+      first_idat, palette_entries = read_png_first_idat(file, end_offset, ihdr)
+      return false unless first_idat
+      return false if ihdr.getbyte(9) == 3 && !palette_entries
+
+      indexed_rows = png_indexed_rows(ihdr, passes, palette_entries)
+      png_scanlines_valid?(file, end_offset, first_idat, passes, indexed_rows)
+    end
+
+    def png_scanlines_valid?(file, end_offset, first_idat, passes, indexed_rows)
+      size = passes.sum { |stride, rows, _columns| stride * rows }
+      png_inflate_valid?(file, end_offset, first_idat, size) do |chunk, total_out|
+        total_out <= size && png_filters_valid?(chunk, total_out - chunk.bytesize, passes) &&
+          (!indexed_rows || indexed_rows.valid_chunk?(chunk))
+      end
+    end
+
+    def png_inflate_valid?(file, end_offset, first_idat, size)
       inflater = Zlib::Inflate.new
-      valid_chunks = read_png_data_chunks?(file, end_offset, ihdr) do |data|
+      valid_chunks = read_png_data_chunks?(file, end_offset, first_idat) do |data|
         next if inflater.finished?
 
-        inflater.inflate(data) { |chunk| return false unless png_rows_valid?(chunk, inflater.total_out, passes, size) }
+        inflater.inflate(data) { |chunk| return false unless yield(chunk, inflater.total_out) }
       end
       valid_chunks && inflater.finished? && inflater.total_out == size
     rescue Zlib::Error
@@ -270,13 +286,16 @@ module Irasutoya
       inflater&.close
     end
 
-    def png_rows_valid?(chunk, total_out, passes, expected_bytes)
-      total_out <= expected_bytes && png_filters_valid?(chunk, total_out - chunk.bytesize, passes)
+    def png_indexed_rows(ihdr, passes, palette_entries)
+      depth = ihdr.getbyte(8).to_i
+      return unless ihdr.getbyte(9) == 3 && palette_entries && palette_entries < (1 << depth)
+
+      PngIndexedRows.new(passes, depth, palette_entries)
     end
 
     def png_filters_valid?(decoded, offset, passes)
       pass_start = -offset
-      passes.all? do |stride, rows|
+      passes.all? do |stride, rows, _columns|
         pass_end = pass_start + (stride * rows)
         valid = png_pass_filters_valid?(decoded, pass_start, pass_end, stride)
         pass_start = pass_end
@@ -291,28 +310,25 @@ module Irasutoya
       first_filter.step(last_byte, stride).all? { |position| decoded.getbyte(position)&.between?(0, 4) }
     end
 
-    def read_png_data_chunks?(file, end_offset, ihdr, &)
-      first_idat, has_palette = read_png_first_idat(file, end_offset, ihdr)
-      return false unless first_idat
-      return false if ihdr.getbyte(9) == 3 && !has_palette
-
-      yield first_idat
-      read_png_remaining_data_chunks?(file, end_offset, &)
-    end
-
     def read_png_first_idat(file, end_offset, ihdr)
-      has_palette = false
+      palette_entries = nil # : Integer?
       while file.pos < end_offset
         type, data = read_png_data_chunk(file, end_offset)
         return unless data
-        return [data, has_palette] if type == 'IDAT'
+        return [data, palette_entries] if type == 'IDAT'
+
         next unless type == 'PLTE'
 
-        return if has_palette || !png_palette_size_valid?(data.bytesize, ihdr)
+        return if palette_entries || !png_palette_size_valid?(data.bytesize, ihdr)
 
-        has_palette = true
+        palette_entries = data.bytesize / 3
       end
       nil
+    end
+
+    def read_png_data_chunks?(file, end_offset, first_idat, &)
+      yield first_idat
+      read_png_remaining_data_chunks?(file, end_offset, &)
     end
 
     def read_png_remaining_data_chunks?(file, end_offset)
@@ -762,6 +778,85 @@ module Irasutoya
     rescue Errno::ENOENT
       nil
     end
+
+    class PngIndexedRows
+      def initialize(passes, depth, palette_entries)
+        @passes = passes.dup
+        @depth = depth
+        @palette_entries = palette_entries
+        @samples_per_byte = 8 / depth
+        @mask = (1 << depth) - 1
+        start_pass
+      end
+
+      def valid_chunk?(chunk)
+        chunk.each_byte.all? { |byte| consume_byte?(byte) }
+      end
+
+      private
+
+      def start_pass
+        @stride, @rows, @columns = @passes.shift || [0, 0, 0]
+        @previous = ''.b
+        @offset = 0
+      end
+
+      def consume_byte?(byte)
+        return start_row?(byte) if @offset.zero?
+
+        position = @offset - 1
+        decoded = unfilter(byte, position)
+        valid = samples_valid?(decoded, position)
+        @offset += 1
+        next_row if @offset == @stride
+        valid
+      end
+
+      def start_row?(filter)
+        @filter = filter
+        @left = @upper_left = 0
+        @offset = 1
+        true
+      end
+
+      def unfilter(byte, position)
+        above = @previous.getbyte(position).to_i
+        decoded = (byte + predictor(above)) & 255
+        # Reuse the previous row as it is consumed, retaining the original upper-left byte.
+        @previous.setbyte(position, decoded) if position < @previous.bytesize
+        @previous << decoded if position == @previous.bytesize
+        @left = decoded
+        @upper_left = above
+        decoded
+      end
+
+      def samples_valid?(byte, position)
+        count = [@samples_per_byte, @columns - (position * @samples_per_byte)].min.to_i
+        count.times.all? { |sample| ((byte >> (8 - ((sample + 1) * @depth))) & @mask) < @palette_entries }
+      end
+
+      def next_row
+        @offset = 0
+        @rows -= 1
+        start_pass if @rows.zero?
+      end
+
+      def predictor(above)
+        case @filter
+        when 1 then @left
+        when 2 then above
+        when 3 then (@left + above) / 2
+        when 4 then paeth(above)
+        else 0
+        end
+      end
+
+      def paeth(above)
+        estimate = @left + above - @upper_left
+        [@left, above, @upper_left].min_by { |candidate| (estimate - candidate).abs }.to_i
+      end
+    end
+    private_constant :PngIndexedRows
 
     class GifLzwValidator
       def initialize(data, minimum_width, pixel_count)
