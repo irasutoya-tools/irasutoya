@@ -20,6 +20,17 @@ jobs:
         uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
         with:
           source: ./docs
+      - name: Check development installation links
+        run: |
+          expected='href="https://github.com/irasutoya-tools/irasutoya/blob/master/README.md#install-the-development-version"'
+          for guide in usage getting-started troubleshooting; do
+            page="_site/${guide}.html"
+            links=$(grep -o 'href="[^"]*#install-the-development-version"' "$page" | sort -u)
+            if [ "$links" != "$expected" ]; then
+              echo "::error file=$page::Expected every development installation link to point to the repository README."
+              exit 1
+            fi
+          done
       - name: Upload Pages artifact
         if: github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
