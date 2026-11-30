@@ -2,6 +2,12 @@ module Irasutoya
   class Irasuto
     MAX_FEED_BYTES: Integer
     MAX_IMAGE_BYTES: Integer
+    MAX_PNG_SCANLINE_BYTES: Integer
+    MAX_NATIVE_DECODE_PIXELS: Integer
+    MAX_WEBP_CANVAS_PIXELS: Integer
+    PNG_CHANNELS: Hash[Integer, Integer]
+    PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
+    PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
     FEED_COUNT_TTL: Integer
     FEED_COUNT_CACHE: FeedCountCache
 
@@ -27,6 +33,67 @@ module Irasutoya
     def has_multiple_images: -> bool
     def download_image: (String path, ?index: Integer) -> Integer
     private def resolve_download_destination: (String path) -> String
+    private def stream_image: (String url, File file) -> Integer
+    private def supported_image?: (File file, Integer bytes) -> bool
+    private def png_valid?: (File file, String header, Integer end_offset) -> bool
+    private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer, Integer]]
+    private def png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer, Integer]]
+    private def png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
+    private def png_data_chunks_valid?: (File file, Integer end_offset, Array[[Integer, Integer, Integer]] passes, String ihdr) -> bool
+    private def png_scanlines_valid?: (File file, Integer end_offset, String first_idat, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
+    private def png_inflate_valid?: (File file, Integer end_offset, String first_idat, Integer size) { (String, Integer) -> bool } -> bool
+    private def png_indexed_rows: (String ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
+    private def png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
+    private def png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
+    private def read_png_first_idat: (File file, Integer end_offset, String ihdr) -> [String, Integer?]?
+    private def read_png_data_chunks?: (File file, Integer end_offset, String first_idat) { (String) -> void } -> bool
+    private def read_png_remaining_data_chunks?: (File file, Integer end_offset) { (String) -> void } -> bool
+    private def png_palette_size_valid?: (Integer size, String ihdr) -> bool
+    private def read_png_data_chunk: (File file, Integer end_offset) -> [String, String]?
+    private def read_png_chunk_payload: (File file, Integer length, String type) -> String?
+    private def webp_valid?: (File file, String header, Integer bytes) -> bool
+    private def webp_extended_valid?: (File file, Integer bytes) -> bool
+    private def webp_chunks_valid?: (File file, Integer end_offset, ?dimensions: [Integer, Integer]?) -> bool
+    private def webp_chunk_result: (File file, Integer end_offset, [Integer, Integer]? dimensions) -> bool?
+    private def webp_alpha_frame_valid?: (File file, Integer length, Integer end_offset, [Integer, Integer]? dimensions) -> bool
+    private def read_webp_reconstruction_chunk: (File file, Integer end_offset) -> [String, Integer, Integer]?
+    private def webp_image_chunk?: (File file, String type, Integer length, [Integer, Integer]? dimensions) -> bool?
+    private def webp_vp8_valid?: (File file, Integer length, ?alpha: String?, ?dimensions: [Integer, Integer]?) -> bool
+    private def webp_vp8_dimensions: (String payload) -> [Integer, Integer]
+    private def webp_vp8_frame_tag_valid?: (Integer frame_tag, Integer payload_size) -> bool
+    private def webp_vp8l_valid?: (File file, Integer length, [Integer, Integer]? dimensions) -> bool
+    private def webp_alpha_chunks: (Integer width, Integer height, String alpha) -> String
+    private def webp_chunk: (String type, String payload) -> String
+    private def webp_image_data_valid?: (String chunks, Integer width, Integer height) -> bool
+    private def load_webp_decoder: () -> bool
+    private def webp_vp8l_flags: (String payload) -> Integer?
+    private def read_webp_chunk: (File file, Integer end_offset) -> [String, Integer, Integer]?
+    private def webp_animation_valid?: (File file, Integer end_offset, [Integer, Integer] canvas) -> bool
+    private def webp_animation_chunk: (File file, Integer end_offset, [Integer, Integer] canvas, bool has_control) -> Symbol?
+    private def webp_animation_chunk_type: (File file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control) -> Symbol?
+    private def webp_frame_valid?: (File file, Integer length, Integer payload_end, [Integer, Integer] canvas) -> bool
+    private def webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
+    private def webp_uint24: (String data, Integer offset) -> Integer
+    private def jpeg_valid?: (File file) -> bool
+    private def jpeg_decode_valid?: (File file, Integer marker) -> bool
+    private def read_jpeg_frame: (File file) -> [Integer, Integer]?
+    private def jpeg_scans_valid?: (File file) -> bool
+    private def jpeg_segment_following_marker: (File file, Integer marker, String segment) -> Integer?
+    private def read_jpeg_marker: (File file) -> Integer?
+    private def jpeg_marker_code: (File file) -> Integer?
+    private def read_jpeg_segment: (File file, Integer marker) -> String?
+    private def jpeg_frame_marker?: (Integer marker) -> bool
+    private def jpeg_frame_valid?: (String segment) -> bool
+    private def jpeg_scan_header_valid?: (String segment) -> bool
+    private def read_jpeg_scan: (File file) -> Integer?
+    private def gif_valid?: (File file) -> bool
+    private def gif_blocks_valid?: (File file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
+    private def gif_extension_valid?: (File file) -> bool
+    private def gif_image_valid?: (File file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
+    private def gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
+    private def gif_image_data_valid?: (File file, Integer pixel_count, Integer palette_entries) -> bool
+    private def gif_color_table_entries: (File file, Integer flags) -> Integer?
+    private def gif_sub_blocks_valid?: (File file) ?{ (String) -> void } -> bool
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
     private def regular_download_destination?: (String path) -> bool
@@ -47,5 +114,55 @@ module Irasutoya
     private def self.trusted_feed_url?: (untyped) -> bool
     private def self.random_entry: (?stale_count: Integer?) -> [Hash[String, untyped]?, Integer]
     private def self.fetch_feed_count: -> [Integer, Hash[String, untyped]]
+
+    class PngIndexedRows
+      @passes: Array[[Integer, Integer, Integer]]
+      @depth: Integer
+      @palette_entries: Integer
+      @samples_per_byte: Integer
+      @mask: Integer
+      @stride: Integer
+      @rows: Integer
+      @columns: Integer
+      @previous: String
+      @offset: Integer
+      @filter: Integer
+      @left: Integer
+      @upper_left: Integer
+
+      def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
+      def valid_chunk?: (String chunk) -> bool
+      private def start_pass: -> void
+      private def consume_byte?: (Integer byte) -> bool
+      private def start_row?: (Integer filter) -> bool
+      private def unfilter: (Integer byte, Integer position) -> Integer
+      private def samples_valid?: (Integer byte, Integer position) -> bool
+      private def next_row: -> void
+      private def predictor: (Integer above) -> Integer
+      private def paeth: (Integer above) -> Integer
+    end
+
+    class GifLzwValidator
+      @data: String
+      @minimum_width: Integer
+      @remaining_pixels: Integer
+      @palette_entries: Integer
+      @clear_code: Integer
+      @end_code: Integer
+      @lengths: Array[Integer]
+      @bit_offset: Integer
+      @width: Integer
+      @next_code: Integer
+      @previous_length: Integer
+
+      def initialize: (String data, Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
+      def valid?: -> bool
+      private def reset_dictionary: -> void
+      private def read_code: -> Integer?
+      private def read_bits: (Integer byte) -> Integer
+      private def consume_code?: (Integer code) -> bool
+      private def code_length: (Integer code) -> Integer?
+      private def add_entry: -> void
+    end
   end
 end

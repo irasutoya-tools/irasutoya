@@ -43,6 +43,21 @@ or the destination path points to an existing non-regular file after resolving s
 The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
+The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
+PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+JPEG downloads check frame dimensions, scan structure, and the end marker.
+When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
+(`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
+and rejects decode warnings. Lossless JPEGs and other JPEG encoding modes use the structural checks.
+For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
+fit within the canvas. When available, the libwebp shared library
+(`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
+JPEG images, WebP still images, and individual WebP animation frames are limited to 41,943,040 pixels
+before decoding. The limit also applies when the shared libraries are unavailable.
+If a decoder cannot be loaded, the downloader uses the structural checks for that format.
+Those checks may accept corrupt compressed data inside an otherwise valid image structure.
+PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
+An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 
 ## Fetch behavior in the development version
 
