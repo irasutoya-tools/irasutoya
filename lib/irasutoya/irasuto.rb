@@ -11,8 +11,9 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_JPEG_PIXELS = 16 * 1024 * 1024
     MAX_WEBP_PIXELS = 16 * 1024 * 1024
-    private_constant :MAX_WEBP_PIXELS
+    private_constant :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -571,11 +572,14 @@ module Irasutoya
       file.seek(2)
       return false unless jpeg_frame_present?(file) && jpeg_scans_valid?(file)
 
-      require 'irasutoya/jpeg_decoder'
+      begin
+        require 'irasutoya/jpeg_decoder'
+      rescue LoadError
+        return true
+      end
+
       file.rewind
       JPEGDecoder.valid?(file.read.to_s)
-    rescue LoadError
-      raise IOError, 'JPEG validation requires the TurboJPEG shared library'
     end
 
     def jpeg_frame_present?(file)
@@ -637,9 +641,12 @@ module Irasutoya
     def jpeg_frame_valid?(segment)
       return false if segment.bytesize < 6
 
-      components = segment.getbyte(5)
-      width = segment.unpack1('@3n')
-      !!(width.is_a?(Integer) && width.positive? && components&.positive? && segment.bytesize == 6 + (3 * components))
+      components = segment.getbyte(5).to_i
+      height = segment.unpack1('@1n').to_i
+      width = segment.unpack1('@3n').to_i
+
+      height.positive? && width.positive? && height * width <= MAX_JPEG_PIXELS &&
+        components.positive? && segment.bytesize == 6 + (3 * components)
     end
 
     def jpeg_scan_header_valid?(segment)

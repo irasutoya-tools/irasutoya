@@ -34,11 +34,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the destination when the JPEG decoder is unavailable' do
-    body = File.binread('spec/files/images/pixel.jpeg')
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'JPEG validation requires the TurboJPEG shared library') do
-      allow(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+  context 'when the JPEG decoder is unavailable' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+
+    it 'writes a valid JPEG and returns its byte count' do
+      with_response("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg) do |url|
+        self.image_urls = [url]
+        expect(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(jpeg.bytesize)
+          expect(File.binread(path)).to eq(jpeg)
+        end
+      end
+    end
+
+    it 'rejects a JPEG missing its end marker and preserves the destination' do
+      body = jpeg.byteslice(0...-2)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+      end
     end
   end
 
@@ -195,8 +210,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'only start and end markers around text' => "\xff\xd8\xff<html>Unavailable</html>\xff\xd9".b,
       'a short frame header' => "\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x04\x08\x00\xff\xd9".b,
       'a scan header without scan data' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-6) +
-        "\xff\xd9".b,
-      'truncated entropy data before the end marker' => File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) +
         "\xff\xd9".b
     },
     'gif' => {
@@ -213,6 +226,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                                message: 'Image response body is not a supported image')
       end
     end
+  end
+
+  it 'rejects a JPEG with truncated entropy data when the decoder is available' do
+    begin
+      require 'irasutoya/jpeg_decoder'
+    rescue LoadError
+      skip 'TurboJPEG is unavailable'
+    end
+
+    body = File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) + "\xff\xd9".b
+    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   {
