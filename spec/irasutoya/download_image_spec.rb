@@ -23,6 +23,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
+      require_lossless_webp_decoder if format == 'lossless WebP'
+
       body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -249,6 +251,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
   it 'validates a WebP animation with a well-formed lossless frame before replacing the destination' do
+    require_lossless_webp_decoder
+
     frame_header = ("\0" * 12) + [100].pack('V')
     frames = [vp8_chunk, vp8l_chunk].map do |chunk|
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -285,6 +289,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
     it "rejects WebP with #{problem} and preserves the destination" do
+      require_lossless_webp_decoder if problem.start_with?('truncated VP8L data')
+
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
@@ -531,6 +537,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   attr_accessor :image_urls
+
+  def require_lossless_webp_decoder
+    require 'webp-ffi'
+  rescue LoadError
+    raise if ENV.fetch('BUNDLE_WITH', '').split(/[ :]/).include?('lossless_webp')
+
+    skip 'Enable the lossless_webp bundle group to test decoding'
+  end
 
   def near_limit_png
     text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
