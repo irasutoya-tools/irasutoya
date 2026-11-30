@@ -291,7 +291,7 @@ module Irasutoya
 
     def new_session
       if full?
-        entry = @idle_sessions.first
+        entry = @idle_sessions.find { |session, _| !session.reusable_connection? } || @idle_sessions.first
         return unless entry
 
         session, (key,) = entry

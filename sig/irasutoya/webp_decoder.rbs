@@ -1,0 +1,9 @@
+module Irasutoya
+  module WebPDecoder
+    extend FFI::Library
+
+    def self.valid?: (String data, Integer width, Integer height) -> bool
+
+    private def self.decode_rgba_into: (String data, Integer length, FFI::MemoryPointer output, Integer size, Integer stride) -> FFI::Pointer
+  end
+end
