@@ -675,17 +675,20 @@ module Irasutoya
     def gif_valid?(file)
       file.seek(6)
       screen = file.read(7).to_s
+      return false unless screen.bytesize == 7
+
+      width, height = screen.unpack('v2')
       flags = screen.getbyte(4)
-      !!(flags && gif_color_table_valid?(file, flags) && gif_blocks_valid?(file))
+      !!(flags && gif_color_table_valid?(file, flags) && gif_blocks_valid?(file, width.to_i, height.to_i))
     end
 
-    def gif_blocks_valid?(file) # rubocop:disable Metrics/MethodLength
+    def gif_blocks_valid?(file, screen_width, screen_height) # rubocop:disable Metrics/MethodLength
       has_image = false
       loop do
         case file.getbyte
         when 0x21 then return false unless gif_extension_valid?(file)
         when 0x2c
-          return false unless gif_image_valid?(file)
+          return false unless gif_image_valid?(file, screen_width, screen_height)
 
           has_image = true
         when 0x3b then return has_image && file.eof?
@@ -698,14 +701,26 @@ module Irasutoya
       !!(file.getbyte && gif_sub_blocks_valid?(file))
     end
 
-    def gif_image_valid?(file)
+    def gif_image_valid?(file, screen_width, screen_height)
       descriptor = file.read(9).to_s
       flags = descriptor.getbyte(8)
       return false unless flags && gif_color_table_valid?(file, flags)
 
-      pixel_count = descriptor.unpack('vv', offset: 4).reduce(1, :*)
-      return false if pixel_count.zero?
+      pixel_count = gif_frame_pixel_count(descriptor, screen_width, screen_height)
+      pixel_count.positive? && gif_image_data_valid?(file, pixel_count)
+    end
 
+    def gif_frame_pixel_count(descriptor, screen_width, screen_height)
+      left = descriptor.unpack1('v').to_i
+      top = descriptor.unpack1('@2v').to_i
+      width = descriptor.unpack1('@4v').to_i
+      height = descriptor.unpack1('@6v').to_i
+      return 0 if left + width > screen_width || top + height > screen_height
+
+      width * height
+    end
+
+    def gif_image_data_valid?(file, pixel_count)
       code_size = file.getbyte
       return false unless code_size && (2..8).cover?(code_size)
 

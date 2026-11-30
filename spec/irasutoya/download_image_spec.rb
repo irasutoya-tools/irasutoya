@@ -72,6 +72,35 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a GIF with a second frame touching the right and bottom edges of the logical screen' do
+    body = File.binread('spec/files/images/pixel.gif')
+    frame = body.byteslice(57...-1)
+    body[6, 4] = [2, 2].pack('v2')
+    frame[1, 4] = [1, 1].pack('v2')
+    body.insert(-2, frame)
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  { 'right' => [2, 1], 'bottom' => [1, 2] }.each do |edge, dimensions|
+    it "rejects a GIF whose second frame extends past the #{edge} edge and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      frame = body.byteslice(57...-1)
+      body[6, 4] = [2, 2].pack('v2')
+      frame[1, 8] = [1, 1, *dimensions].pack('v4')
+      frame[12, 2] = "\x04\x0a".b
+      body.insert(-2, frame)
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   %w[text/html image/png].each do |media_type|
     it "rejects HTML served as #{media_type} and preserves the destination" do
       body = '<html><body>Unavailable</body></html>'

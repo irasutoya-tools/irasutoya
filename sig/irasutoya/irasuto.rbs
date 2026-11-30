@@ -82,9 +82,11 @@ module Irasutoya
     private def jpeg_scan_header_valid?: (String segment) -> bool
     private def read_jpeg_scan: (File file) -> Integer?
     private def gif_valid?: (File file) -> bool
-    private def gif_blocks_valid?: (File file) -> bool
+    private def gif_blocks_valid?: (File file, Integer screen_width, Integer screen_height) -> bool
     private def gif_extension_valid?: (File file) -> bool
-    private def gif_image_valid?: (File file) -> bool
+    private def gif_image_valid?: (File file, Integer screen_width, Integer screen_height) -> bool
+    private def gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
+    private def gif_image_data_valid?: (File file, Integer pixel_count) -> bool
     private def gif_color_table_valid?: (File file, Integer flags) -> bool
     private def gif_sub_blocks_valid?: (File file) ?{ (String) -> void } -> bool
     private def replace_download: (String source, String destination) -> void
