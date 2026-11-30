@@ -44,7 +44,7 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 JPEG downloads require the [TurboJPEG shared library](https://libjpeg-turbo.org/) from libjpeg-turbo 2.1 or later
-(`libturbojpeg0` on Ubuntu). The downloader decodes JPEGs up to 16,777,216 pixels and rejects decode warnings.
+(`libturbojpeg` on Ubuntu 24.04). The downloader decodes JPEGs up to 16,777,216 pixels and rejects decode warnings.
 If the library is unavailable, JPEG downloads raise `IOError` and preserve the destination.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. Each WebP image or frame is limited to 16,777,216 pixels. When the system libwebp

@@ -36,7 +36,9 @@ jobs:
           rubygems: latest
           bundler-cache: true
       - name: Install the JPEG and WebP decoders
-        run: sudo apt-get install -y libturbojpeg0 libwebp7
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libturbojpeg libwebp7
       - name: Run test
         env:
           RAILS_ENV: test
