@@ -44,8 +44,8 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 For lossless WebP images and animation frames, the downloader checks RIFF chunk boundaries and VP8L headers,
-limits each image or frame to 16,777,216 pixels, and uses the optional `webp-ffi` decoder
-to verify the compressed image data. These downloads fail validation when the decoder is unavailable.
+limits each image or frame to 16,777,216 pixels, and uses the `webp-ffi` runtime dependency
+to verify the compressed image data.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

@@ -6,6 +6,7 @@ PATH
       net-http (>= 0.10.0)
       nokogiri
       uri (>= 0.12.0)
+      webp-ffi (~> 1.0)
 
 GEM
   remote: https://rubygems.org/
@@ -176,7 +177,6 @@ DEPENDENCIES
   rubocop
   simplecov
   steep
-  webp-ffi (~> 1.0)
 
 BUNDLED WITH
   4.1.0

@@ -37,6 +37,12 @@ gem install irasutoya
 
 ### Install the development version
 
+The development version installs `webp-ffi` to validate lossless WebP downloads.
+The decoder provides prebuilt gems for several Linux and macOS platforms. Source builds
+require native libraries, and Windows is unsupported. See the
+[decoder installation guide](https://github.com/le0pard/webp-ffi/blob/v1.0.0/README.md#installation)
+for the platform list and build requirements.
+
 Examples marked **Unreleased** require the current development version. To use it, replace the RubyGems entry in your Gemfile with:
 
 ```ruby
@@ -149,14 +155,6 @@ and pages that load successfully but do not contain an illustration post.
 ```ruby
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
-
-Lossless WebP downloads, including animations with lossless frames, require the optional
-`webp-ffi` decoder. On supported platforms, add `gem 'webp-ffi', '~> 1.0'` to your
-application's Gemfile and run `bundle install`, or run `gem install webp-ffi -v '~> 1.0'`
-if you use RubyGems directly. If the decoder is unavailable, these downloads raise
-`IOError` and preserve the destination file. See the
-[decoder installation guide](https://leopard.in.ua/webp-ffi/#installation) for platform
-support and installation requirements.
 
 ## Changelog
 

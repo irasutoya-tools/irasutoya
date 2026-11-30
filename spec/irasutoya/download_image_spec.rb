@@ -23,8 +23,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
-      skip 'Install the optional webp bundle group' if format == 'lossless WebP' && !Gem.loaded_specs.key?('webp-ffi')
-
       body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -56,8 +54,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image') do
         if decoder == :missing
-          next unless Gem.loaded_specs.key?('webp-ffi')
-
           allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
         else
           stub_const('WebP', Module.new)
@@ -253,8 +249,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
   it 'validates a WebP animation with a well-formed lossless frame before replacing the destination' do
-    skip 'Install the optional webp bundle group' unless Gem.loaded_specs.key?('webp-ffi')
-
     frame_header = ("\0" * 12) + [100].pack('V')
     frames = [vp8_chunk, vp8l_chunk].map do |chunk|
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
