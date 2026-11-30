@@ -85,10 +85,15 @@ RSpec.describe 'Illustration fetch deadlines' do
       )
 
       Tempfile.create('irasuto-image') do |file|
-        expect { illustration.download_image(file.path) }.to raise_error(Zlib::DataError)
-        expect(File.binread(file.path)).to be_empty
-
-        illustration.download_image(file.path, index: 1)
+        expect do
+          begin
+            illustration.download_image(file.path)
+          rescue Zlib::DataError
+            expect(File.binread(file.path)).to be_empty
+            illustration.download_image(file.path, index: 1)
+            raise
+          end
+        end.to raise_error(Zlib::DataError)
         expect(File.binread(file.path)).to eq('image')
       end
       expect(@worker.join(1)).to be(@worker)
