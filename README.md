@@ -150,6 +150,18 @@ and pages that load successfully but do not contain an illustration post.
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
+## Configuration
+
+**Unreleased.** For page and feed requests, the
+[development version](#install-the-development-version) reads proxy settings from the environment:
+
+- `https_proxy` sets the proxy for HTTPS requests. If it is unset, HTTPS requests fall back to `http_proxy`.
+- `http_proxy` sets the proxy for HTTP requests. Use an `http://` proxy URL for either variable.
+- `no_proxy` lists destinations that should connect directly. Use a host and port such as
+  `www.irasutoya.com:443` to bypass the proxy for that endpoint.
+
+Image downloads always connect directly.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes in each release.
