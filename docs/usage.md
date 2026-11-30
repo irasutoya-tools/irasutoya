@@ -43,10 +43,10 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-For WebP, the downloader checks RIFF chunk boundaries, verifies that animation frames fit within the canvas,
-and decodes every still image or frame with the system libwebp shared library. Install a maintained libwebp
-and make it available to the dynamic loader to download WebP images. If the library is unavailable, WebP
-downloads raise `IOError` and preserve the existing file. Each WebP image or frame is limited to 16,777,216 pixels.
+For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
+fit within the canvas. Each WebP image or frame is limited to 16,777,216 pixels. When the system libwebp
+shared library is available, the downloader also decodes each still image or frame to check for corruption
+in the compressed data. WebP downloads use the structural checks alone when libwebp is unavailable.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

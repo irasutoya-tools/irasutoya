@@ -451,7 +451,7 @@ module Irasutoya
     def webp_vp8_frame_tag_valid?(frame_tag, payload_size)
       return false unless (frame_tag & 0x11) == 0x10 && ((frame_tag >> 1) & 7) <= 3
 
-      ((frame_tag & 0xffffff) >> 5).between?(1, payload_size)
+      ((frame_tag & 0xffffff) >> 5).between?(1, payload_size - 1)
     end
 
     def webp_vp8l_valid?(file, length, dimensions)
@@ -481,8 +481,14 @@ module Irasutoya
     def webp_image_data_valid?(chunks, width, height)
       return false if width.zero? || height.zero? || width * height > MAX_WEBP_PIXELS
 
-      require 'irasutoya/webp_decoder'
+      return true unless load_webp_decoder
+
       WebPDecoder.valid?("RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}", width, height)
+    end
+
+    def load_webp_decoder
+      require 'irasutoya/webp_decoder'
+      true
     rescue LoadError
       false
     end
