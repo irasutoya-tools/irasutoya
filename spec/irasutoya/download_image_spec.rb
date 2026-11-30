@@ -191,10 +191,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
     stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
-    self.image_urls = ['http://images.example/image.png']
+    self.image_urls = ['https://images.example/image.png']
     allow(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 80, nil, :STREAM)
-      .and_return([Addrinfo.tcp('8.8.8.8', 80)])
+      .with('images.example', 443, nil, :STREAM)
+      .and_return([Addrinfo.tcp('8.8.8.8', 443)])
     expect(Net::HTTP).not_to receive(:new)
     held_origin = [Process.pid, 'https', 'example.com', 443, nil, nil]
 
