@@ -487,6 +487,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
+  it 'preserves the destination when the deadline expires waiting for another origin to release a session' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
+    stub_const('Irasutoya::HTTP_TRANSPORT', pool)
+    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    self.image_urls = ['http://images.example/image.png']
+    allow(Addrinfo).to receive(:getaddrinfo)
+      .with('images.example', 80, nil, :STREAM)
+      .and_return([Addrinfo.tcp('8.8.8.8', 80)])
+    expect(Net::HTTP).not_to receive(:new)
+    held_origin = [Process.pid, 'https', 'example.com', 443, nil, nil]
+
+    with_destination do |path, dir|
+      pool.send(:with_session, held_origin) do
+        expect { illustration.download_image(path) }.to raise_error(Timeout::Error)
+      end
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   it 'raises ArgumentError for an out-of-range index without making a request' do
     self.image_urls = ['http://127.0.0.1:1/unused']
 
