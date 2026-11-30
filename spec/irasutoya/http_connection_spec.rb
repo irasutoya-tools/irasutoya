@@ -233,6 +233,30 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(accepted_connections.size).to eq(2)
   end
 
+  it 'reclaims a disconnected idle session before evicting an older live connection' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1, max_total_connections: 2)
+    port = listener.addr[1]
+    allow(Net::HTTP).to receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
+                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) }
+    first, second, third = (1..3).map { |index| URI.parse("http://site-#{index}.example.com:#{port}/") }
+
+    pool.request(first) { |_, reply| reply.read_body }
+    first_socket = requests.pop
+    expect do
+      pool.request(second) { raise 'Stopped reading the response' }
+    end.to raise_error('Stopped reading the response')
+    expect(disconnections.pop).to equal(requests.pop)
+
+    pool.request(third) { |_, reply| reply.read_body }
+    third_socket = requests.pop
+    pool.request(first) { |_, reply| reply.read_body }
+    expect(requests.pop).to equal(first_socket)
+    pool.request(third) { |_, reply| reply.read_body }
+    expect(requests.pop).to equal(third_socket)
+    expect(accepted_connections.size).to eq(3)
+    expect(pool.instance_variable_get(:@sessions).values.map(&:size)).to eq([1, 1])
+  end
+
   it 'evicts a pooled connection when the same hostname is requested with a different pinned IP' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     port = listener.addr[1]
