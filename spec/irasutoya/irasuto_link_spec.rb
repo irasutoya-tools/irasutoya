@@ -56,6 +56,19 @@ RSpec.describe Irasutoya::IrasutoLink do # rubocop:disable Metrics/BlockLength
       end
     end
 
+    context 'when category links share a request URL' do
+      let(:page_http) { stub_page('show_category_links.html') }
+
+      it 'keeps the first title and listing URL for each request URL in post order' do
+        expected = [
+          have_attributes(title: 'Birds', list_url: 'https://www.irasutoya.com/search/label/Birds'),
+          have_attributes(title: 'Cats', list_url: 'https://www.irasutoya.com/search/label/Cats?max-results=10#top'),
+          have_attributes(title: 'More cats', list_url: 'https://www.irasutoya.com/search/label/Cats?max-results=20')
+        ]
+        expect(irasuto_link.fetch_irasuto.categories).to match(expected)
+      end
+    end
+
     context 'when there are multiple images on a page' do
       let(:page_http) { stub_page('show_multiple_images.html') }
 
