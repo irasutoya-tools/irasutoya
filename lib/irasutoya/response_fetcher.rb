@@ -74,18 +74,18 @@ module Irasutoya
     private_class_method :request
 
     def self.request_at(uri, follow_redirects, ip_address)
-      body = nil
+      body = Array.new(1) # $ Result?
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
           next complete_redirect(reply) { return redirect_location(reply) }
         end
 
         reply.value
-        body = yield http, reply
+        body[0] = yield http, reply
       end
       return redirect_location(response) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(response.code)
 
-      [body || raise(IOError, 'HTTP response body was not read'), response['content-type']]
+      [body.first || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
     private_class_method :request_at
 
