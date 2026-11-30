@@ -35,6 +35,8 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           rubygems: latest
           bundler-cache: true
+      - name: Install the WebP decoder
+        run: sudo apt-get install -y libwebp7
       - name: Run test
         env:
           RAILS_ENV: test

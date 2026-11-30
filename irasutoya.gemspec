@@ -31,10 +31,10 @@ Gem::Specification.new do |spec|
   spec.require_paths = ['lib']
 
   spec.add_dependency 'cgi'
+  spec.add_dependency 'ffi', '~> 1.17'
   spec.add_dependency 'net-http', '>= 0.10.0'
   spec.add_dependency 'nokogiri'
   spec.add_dependency 'uri', '>= 0.12.0'
-  spec.add_dependency 'webp-ffi', '~> 1.0'
 
   spec.add_development_dependency 'base64'
   spec.add_development_dependency 'bundler', '~> 4.0'

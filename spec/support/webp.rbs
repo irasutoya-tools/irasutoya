@@ -1,6 +1,0 @@
-module WebP
-  class DecoderError < StandardError
-  end
-
-  def self.decode_rgba: (String data, resize_w: Integer, resize_h: Integer) -> void
-end

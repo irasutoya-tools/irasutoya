@@ -14,6 +14,7 @@ bundle install --jobs 4
 
 ## Run the checks
 
+Install the libwebp shared library for the WebP download specs (the `libwebp7` package on Ubuntu).
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh

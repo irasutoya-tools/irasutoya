@@ -53,7 +53,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(WebP).not_to receive(:decode_rgba)
+      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
     end
   end
 
@@ -252,11 +252,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'validates a WebP animation with lossy alpha and lossless frames before replacing the destination' do
-    frame_header = ("\0" * 12) + [100].pack('V')
-    frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map do |chunk|
+    frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
+      frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
     end
-    chunks = animation_header.sub("\x02", "\x12") + frames.join
+    chunks = animation_header.dup
+    chunks.setbyte(8, 0x12)
+    chunks.setbyte(12, 2)
+    chunks += frames.join
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
@@ -264,6 +267,35 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
       end
+    end
+  end
+
+  {
+    'a horizontal offset outside the canvas' => [0, 1],
+    'a vertical offset outside the canvas' => [3, 1],
+    'a width outside the canvas' => [6, 2],
+    'a height outside the canvas' => [9, 2],
+    'a declared width larger than the encoded width' => [6, 1],
+    'a declared height larger than the encoded height' => [9, 1]
+  }.each do |problem, (offset, value)|
+    it "rejects an animation frame with #{problem} and preserves the destination" do
+      chunks = animation_header.dup
+      chunks.setbyte(12, 1)
+      chunks.setbyte(15, 1)
+      frame = "\0" * 16
+      frame.setbyte(offset, value)
+      chunks += 'ANMF' + [frame.bytesize + vp8l_chunk.bytesize].pack('V') + frame + vp8l_chunk
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'preserves the destination when libwebp cannot be loaded' do
+    body = File.binread('spec/files/images/pixel.webp')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      allow(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
     end
   end
 

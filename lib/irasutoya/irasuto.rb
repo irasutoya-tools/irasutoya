@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'tempfile'
-require 'webp-ffi'
 require 'zlib'
 
 module Irasutoya
@@ -12,8 +11,8 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
-    MAX_VP8L_PIXELS = 16 * 1024 * 1024
-    private_constant :MAX_VP8L_PIXELS
+    MAX_WEBP_PIXELS = 16 * 1024 * 1024
+    private_constant :MAX_WEBP_PIXELS
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -358,13 +357,26 @@ module Irasutoya
       return false unless header.byteslice(4, 4) == [bytes - 8].pack('V')
 
       file.seek(12)
-      webp_chunks_valid?(file, bytes, allow_frames: true)
+      return webp_chunks_valid?(file, bytes) unless header.end_with?('VP8X')
+
+      webp_extended_valid?(file, bytes)
     end
 
-    def webp_chunks_valid?(file, end_offset, allow_frames:)
+    def webp_extended_valid?(file, bytes)
+      chunk = read_webp_chunk(file, bytes)
+      return false unless chunk && chunk[1] == 10
+
+      extended = file.read(10).to_s
+      canvas = webp_dimensions(extended, 4)
+      return webp_animation_valid?(file, bytes, canvas) if extended.getbyte(0).to_i.anybits?(2)
+
+      webp_chunks_valid?(file, bytes, dimensions: canvas)
+    end
+
+    def webp_chunks_valid?(file, end_offset, dimensions: nil)
       has_image = false
       while file.pos < end_offset
-        image = webp_chunk_result(file, end_offset, allow_frames)
+        image = webp_chunk_result(file, end_offset, dimensions)
         return false if image == false
 
         has_image ||= image == true
@@ -372,19 +384,19 @@ module Irasutoya
       has_image
     end
 
-    def webp_chunk_result(file, end_offset, allow_frames)
+    def webp_chunk_result(file, end_offset, dimensions)
       chunk = read_webp_chunk(file, end_offset)
       return false unless chunk
 
       type, length, payload_end = chunk
-      return webp_alpha_frame_valid?(file, length, end_offset) if type == 'ALPH'
+      return webp_alpha_frame_valid?(file, length, end_offset, dimensions) if type == 'ALPH'
 
-      image = webp_image_chunk?(file, type, length, payload_end, allow_frames)
+      image = webp_image_chunk?(file, type, length, dimensions)
       file.seek(payload_end + (length % 2))
       image
     end
 
-    def webp_alpha_frame_valid?(file, length, end_offset)
+    def webp_alpha_frame_valid?(file, length, end_offset, dimensions)
       return false if length <= 1
 
       alpha = file.read(length).to_s
@@ -393,7 +405,7 @@ module Irasutoya
       return false unless frame && frame[0] == 'VP8 '
 
       _, frame_length, frame_end = frame
-      valid = webp_vp8_valid?(file, frame_length, alpha)
+      valid = webp_vp8_valid?(file, frame_length, alpha: alpha, dimensions: dimensions)
       file.seek(frame_end + (frame_length % 2))
       valid
     end
@@ -408,32 +420,32 @@ module Irasutoya
       nil
     end
 
-    def webp_image_chunk?(file, type, length, payload_end, allow_frames)
+    def webp_image_chunk?(file, type, length, dimensions)
       case type
-      when 'VP8 ' then webp_vp8_valid?(file, length)
-      when 'VP8L' then webp_vp8l_valid?(file, length)
-      when 'VP8X' then length == 10 ? nil : false
-      when 'ANMF' then allow_frames && webp_frame_valid?(file, length, payload_end)
+      when 'VP8 ' then webp_vp8_valid?(file, length, dimensions: dimensions)
+      when 'VP8L' then webp_vp8l_valid?(file, length, dimensions)
+      when 'VP8X', 'ANIM', 'ANMF' then false
       end
     end
 
-    def webp_vp8_valid?(file, length, alpha = nil)
+    def webp_vp8_valid?(file, length, alpha: nil, dimensions: nil)
       return false if length <= 10
 
       payload = file.read(length).to_s
       return false unless payload.byteslice(3, 3) == "\x9d\x01\x2a".b
 
-      frame_tag = payload.unpack1('V')
-      return false unless frame_tag.is_a?(Integer) && webp_vp8_frame_tag_valid?(frame_tag, length - 10)
-      return false unless webp_vp8_dimensions_valid?(payload)
+      return false unless webp_vp8_frame_tag_valid?(payload.unpack1('V').to_i, length - 10)
+
+      width, height = webp_vp8_dimensions(payload)
+      return false if dimensions && dimensions != [width, height]
 
       chunks = webp_chunk('VP8 ', payload)
-      chunks = webp_alpha_chunks(payload, alpha) + chunks if alpha
-      webp_image_data_valid?(chunks)
+      chunks = webp_alpha_chunks(width, height, alpha) + chunks if alpha
+      webp_image_data_valid?(chunks, width, height)
     end
 
-    def webp_vp8_dimensions_valid?(payload)
-      payload.unpack('vv', offset: 6).all? { |dimension| dimension.is_a?(Integer) && dimension.anybits?(0x3fff) }
+    def webp_vp8_dimensions(payload)
+      [payload.unpack1('v', offset: 6).to_i & 0x3fff, payload.unpack1('v', offset: 8).to_i & 0x3fff]
     end
 
     def webp_vp8_frame_tag_valid?(frame_tag, payload_size)
@@ -442,21 +454,22 @@ module Irasutoya
       ((frame_tag & 0xffffff) >> 5).between?(1, payload_size)
     end
 
-    def webp_vp8l_valid?(file, length)
+    def webp_vp8l_valid?(file, length, dimensions)
       return false if length <= 5
 
       payload = file.read(length).to_s
       flags = webp_vp8l_flags(payload)
       return false unless flags
-      return false if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
 
-      webp_image_data_valid?(webp_chunk('VP8L', payload))
+      width = (flags & 0x3fff) + 1
+      height = ((flags >> 14) & 0x3fff) + 1
+      return false if dimensions && dimensions != [width, height]
+
+      webp_image_data_valid?(webp_chunk('VP8L', payload), width, height)
     end
 
-    def webp_alpha_chunks(payload, alpha)
-      canvas = payload.unpack('vv', offset: 6).map do |dimension|
-        [(dimension.to_i & 0x3fff) - 1].pack('V').byteslice(0, 3)
-      end.join
+    def webp_alpha_chunks(width, height, alpha)
+      canvas = [width - 1, height - 1].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
       webp_chunk('VP8X', "\x10\0\0\0#{canvas}") + webp_chunk('ALPH', alpha)
     end
 
@@ -465,17 +478,13 @@ module Irasutoya
       "#{type}#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
     end
 
-    def webp_image_data_valid?(chunks)
-      WebP.decode_rgba("RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}", resize_w: 1, resize_h: 1)
-      true
-    rescue WebP::DecoderError
-      false
-    end
+    def webp_image_data_valid?(chunks, width, height)
+      return false if width.zero? || height.zero? || width * height > MAX_WEBP_PIXELS
 
-    def webp_vp8l_pixel_count(flags)
-      width = (flags & 0x3fff) + 1
-      height = ((flags >> 14) & 0x3fff) + 1
-      width * height
+      require 'irasutoya/webp_decoder'
+      WebPDecoder.valid?("RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}", width, height)
+    rescue LoadError
+      false
     end
 
     def webp_vp8l_flags(payload)
@@ -499,11 +508,57 @@ module Irasutoya
       [type, length, payload_end]
     end
 
-    def webp_frame_valid?(file, length, payload_end)
+    def webp_animation_valid?(file, end_offset, canvas)
+      has_control = false
+      has_frame = false
+      while file.pos < end_offset
+        result = webp_animation_chunk(file, end_offset, canvas, has_control)
+        return false unless result
+        return false if has_control && result == :control
+
+        has_control ||= result == :control
+        has_frame ||= result == :frame
+      end
+      has_frame
+    end
+
+    def webp_animation_chunk(file, end_offset, canvas, has_control)
+      chunk = read_webp_chunk(file, end_offset)
+      return unless chunk
+
+      _, length, payload_end = chunk
+      result = webp_animation_chunk_type(file, chunk, canvas, has_control)
+      file.seek(payload_end + (length % 2))
+      result
+    end
+
+    def webp_animation_chunk_type(file, chunk, canvas, has_control)
+      type, length, payload_end = chunk
+      return :control if type == 'ANIM' && length == 6
+      return :frame if type == 'ANMF' && has_control && webp_frame_valid?(file, length, payload_end, canvas)
+      return if ['ANIM', 'ANMF', 'VP8X', 'ALPH', 'VP8 ', 'VP8L'].include?(type)
+
+      :metadata
+    end
+
+    def webp_frame_valid?(file, length, payload_end, canvas)
       return false if length <= 16
 
-      file.seek(16, IO::SEEK_CUR)
-      webp_chunks_valid?(file, payload_end, allow_frames: false)
+      frame = file.read(16).to_s
+      x = webp_uint24(frame, 0) * 2
+      y = webp_uint24(frame, 3) * 2
+      width, height = webp_dimensions(frame, 6)
+      return false if x + width > canvas[0] || y + height > canvas[1]
+
+      webp_chunks_valid?(file, payload_end, dimensions: [width, height])
+    end
+
+    def webp_dimensions(data, offset)
+      [webp_uint24(data, offset) + 1, webp_uint24(data, offset + 3) + 1]
+    end
+
+    def webp_uint24(data, offset)
+      data.byteslice(offset, 3).to_s.ljust(4, "\0").unpack1('V').to_i
     end
 
     def jpeg_valid?(file)
