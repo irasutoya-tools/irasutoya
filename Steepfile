@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 target :lib do
-  signature 'sig'
+  signature 'sig', 'spec/support'
   library 'cgi'
   library 'date'
   library 'ipaddr'
@@ -11,7 +11,6 @@ target :lib do
   library 'socket'
   library 'tempfile'
   library 'timeout'
-  library 'webp-ffi'
   library 'zlib'
   check 'lib'
 end

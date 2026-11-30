@@ -14,14 +14,14 @@ RSpec.describe 'Irasutoya gem metadata' do
     expect([specification.summary, specification.description].join(' ')).not_to match(/\b(?:CLI|command[- ]line)\b/i)
   end
 
-  it 'declares the lossless WebP decoder as a runtime dependency in the built gem' do
+  it 'keeps the optional lossless WebP decoder out of the built gem runtime dependencies' do
     Dir.mktmpdir do |dir|
       package_path = File.join(dir, 'irasutoya.gem')
       Gem::DefaultUserInteraction.use_ui(Gem::SilentUI.new) do
         Gem::Package.build(specification, false, false, package_path)
       end
       dependencies = Gem::Package.new(package_path).spec.runtime_dependencies
-      expect(dependencies).to include(Gem::Dependency.new('webp-ffi', '~> 1.0'))
+      expect(dependencies.map(&:name)).not_to include('webp-ffi')
     end
   end
 end
