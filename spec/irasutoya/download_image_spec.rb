@@ -352,6 +352,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a WebP above the decoded pixel limit before loading libwebp and preserves the destination' do
+    body = File.binread('spec/files/images/oversized-lossless.webp')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
+    end
+  end
+
   %w[pixel.webp pixel-lossless.webp].each do |filename|
     it "saves #{filename} when libwebp cannot be loaded" do
       body = File.binread("spec/files/images/#{filename}")

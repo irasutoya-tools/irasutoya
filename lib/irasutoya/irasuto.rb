@@ -11,6 +11,7 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_WEBP_PIXELS = 32 * 1024 * 1024
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -21,7 +22,7 @@ module Irasutoya
       [0, 0, 8, 8].freeze, [4, 0, 8, 8].freeze, [0, 4, 4, 8].freeze, [2, 0, 4, 4].freeze,
       [0, 2, 2, 4].freeze, [1, 0, 2, 2].freeze, [0, 1, 1, 2].freeze
     ].freeze
-    private_constant :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+    private_constant :MAX_WEBP_PIXELS, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
     # cache instance, so a count refresh and its TTL are shared across the whole class
@@ -478,6 +479,7 @@ module Irasutoya
 
     def webp_image_data_valid?(chunks, width, height)
       return false if width.zero? || height.zero?
+      return false if width * height > MAX_WEBP_PIXELS
 
       return true unless load_webp_decoder
 

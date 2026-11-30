@@ -47,7 +47,8 @@ JPEG downloads check frame dimensions, scan structure, and the end marker.
 When the [TurboJPEG shared library](https://libjpeg-turbo.org/) from libjpeg-turbo 2.1 or later is available
 (`libturbojpeg` on Ubuntu 24.04), the downloader also decodes the image and rejects decode warnings.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
-fit within the canvas. When the system libwebp
+fit within the canvas. A still image or individual animation frame may contain at most 33,554,432 pixels,
+which caps the RGBA output buffer at 128 MiB. When the system libwebp
 shared library is available, the downloader also decodes each still image or frame to check for corruption
 in the compressed data. WebP downloads use the structural checks alone when libwebp is unavailable.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
