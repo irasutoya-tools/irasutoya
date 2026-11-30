@@ -24,6 +24,8 @@ jobs:
         run: bundle exec rubocop --only Layout
   test:
     runs-on: ubuntu-24.04
+    env:
+      BUNDLE_WITH: webp
     strategy:
       matrix:
         ruby: ['4.0.10', '3.4.13', '3.3.14']

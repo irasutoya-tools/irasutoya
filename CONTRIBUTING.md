@@ -26,6 +26,9 @@ gem build irasutoya.gemspec
 
 Run `bundle exec rubocop --fix-layout` to apply Ruby formatting corrections.
 
+On platforms supported by `webp-ffi`, run `BUNDLE_WITH=webp bundle install` and
+`BUNDLE_WITH=webp bundle exec rspec` to include the lossless WebP decoding examples.
+
 The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/files/). When changing a parser, update or add a fixture and a spec if needed to cover the behavior.
 
 ## Open a pull request

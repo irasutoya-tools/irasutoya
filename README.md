@@ -150,9 +150,13 @@ and pages that load successfully but do not contain an illustration post.
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
-The development version installs `webp-ffi` to validate lossless WebP downloads.
-See the [decoder installation guide](https://leopard.in.ua/webp-ffi/#installation) for prebuilt platforms
-and source build requirements. The decoder does not support Windows.
+Lossless WebP downloads, including animations with lossless frames, require the optional
+`webp-ffi` decoder. On supported platforms, add `gem 'webp-ffi', '~> 1.0'` to your
+application's Gemfile and run `bundle install`, or run `gem install webp-ffi -v '~> 1.0'`
+if you use RubyGems directly. If the decoder is unavailable, these downloads raise
+`IOError` and preserve the destination file. See the
+[decoder installation guide](https://leopard.in.ua/webp-ffi/#installation) for platform
+support and installation requirements.
 
 ## Changelog
 
