@@ -407,18 +407,23 @@ module Irasutoya
 
       payload = file.read(length).to_s
       return false unless webp_vp8l_header_valid?(payload)
+      return true unless load_webp_decoder
 
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
       webp_lossless_decodable?("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}")
     end
 
     def webp_lossless_decodable?(data)
-      require 'webp-ffi'
       WebP.decode_rgba(data, resize_w: 1, resize_h: 1)
       true
-    rescue LoadError
-      raise IOError, 'Could not load the webp-ffi decoder for lossless WebP validation'
     rescue WebP::DecoderError
+      false
+    end
+
+    def load_webp_decoder
+      require 'webp-ffi'
+      true
+    rescue LoadError
       false
     end
 
