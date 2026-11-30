@@ -573,21 +573,23 @@ module Irasutoya
     end
 
     def gif_extension_valid?(file)
-      !!(file.getbyte && read_gif_sub_blocks(file))
+      !!(file.getbyte && gif_sub_blocks_valid?(file))
     end
 
     def gif_image_valid?(file)
       descriptor = file.read(9).to_s
       flags = descriptor.getbyte(8)
-      return false unless flags
-      return false if descriptor.unpack('vv', offset: 4).include?(0)
-      return false unless gif_color_table_valid?(file, flags)
+      return false unless flags && gif_color_table_valid?(file, flags)
+
+      pixel_count = descriptor.unpack('vv', offset: 4).reduce(1, :*)
+      return false if pixel_count.zero?
 
       code_size = file.getbyte
       return false unless code_size && (2..8).cover?(code_size)
 
-      data_size = read_gif_sub_blocks(file)
-      data_size ? data_size.positive? : false
+      data = ''.b
+      gif_sub_blocks_valid?(file) { |block| data << block } &&
+        GifLzwValidator.new(data, code_size, pixel_count).valid?
     end
 
     def gif_color_table_valid?(file, flags)
@@ -597,15 +599,16 @@ module Irasutoya
       file.read(size).to_s.bytesize == size
     end
 
-    def read_gif_sub_blocks(file)
-      total = 0
+    def gif_sub_blocks_valid?(file)
       while (size = file.getbyte)
-        return total if size.zero?
-        return unless file.read(size).to_s.bytesize == size
+        return true if size.zero?
 
-        total += size
+        block = file.read(size).to_s
+        return false unless block.bytesize == size
+
+        yield block if block_given?
       end
-      nil
+      false
     end
 
     def replace_download(source, destination)
@@ -622,5 +625,77 @@ module Irasutoya
     rescue Errno::ENOENT
       nil
     end
+
+    class GifLzwValidator
+      def initialize(data, minimum_width, pixel_count)
+        @data = data
+        @minimum_width = minimum_width
+        @remaining_pixels = pixel_count
+        @clear_code = 1 << minimum_width
+        @end_code = @clear_code + 1
+        @lengths = Array.new(@end_code + 1, 1)
+        @bit_offset = 0
+        reset_dictionary
+      end
+
+      def valid?
+        while (code = read_code)
+          return @remaining_pixels.zero? if code == @end_code
+
+          if code == @clear_code
+            reset_dictionary
+          else
+            return false unless consume_code?(code)
+          end
+        end
+        false
+      end
+
+      private
+
+      def reset_dictionary
+        @width = @minimum_width + 1
+        @next_code = @end_code + 1
+        @previous_length = 0
+      end
+
+      def read_code
+        end_offset = @bit_offset + @width
+        return if end_offset > @data.bytesize * 8
+
+        byte, shift = @bit_offset.divmod(8)
+        @bit_offset = end_offset
+        (read_bits(byte) >> shift) & ((1 << @width) - 1)
+      end
+
+      def read_bits(byte)
+        @data.getbyte(byte).to_i | (@data.getbyte(byte + 1).to_i << 8) | (@data.getbyte(byte + 2).to_i << 16)
+      end
+
+      def consume_code?(code)
+        length = code_length(code)
+        return false unless length && length <= @remaining_pixels
+
+        @remaining_pixels -= length
+        add_entry if @previous_length.positive? && @next_code < 4096
+        @previous_length = length
+        true
+      end
+
+      # Decoded lengths suffice to check the stream without expanding its pixels.
+      def code_length(code)
+        return @lengths.fetch(code) if code < @next_code
+        return @previous_length + 1 if code == @next_code && @previous_length.positive?
+
+        nil
+      end
+
+      def add_entry
+        @lengths[@next_code] = @previous_length + 1
+        @next_code += 1
+        @width += 1 if @width < 12 && @next_code == 1 << @width
+      end
+    end
+    private_constant :GifLzwValidator
   end
 end

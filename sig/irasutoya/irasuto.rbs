@@ -74,7 +74,7 @@ module Irasutoya
     private def gif_extension_valid?: (File file) -> bool
     private def gif_image_valid?: (File file) -> bool
     private def gif_color_table_valid?: (File file, Integer flags) -> bool
-    private def read_gif_sub_blocks: (File file) -> Integer?
+    private def gif_sub_blocks_valid?: (File file) ?{ (String) -> void } -> bool
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
 
@@ -94,5 +94,27 @@ module Irasutoya
     private def self.trusted_feed_url?: (untyped) -> bool
     private def self.random_entry: (?stale_count: Integer?) -> [Hash[String, untyped]?, Integer]
     private def self.fetch_feed_count: -> [Integer, Hash[String, untyped]]
+
+    class GifLzwValidator
+      @data: String
+      @minimum_width: Integer
+      @remaining_pixels: Integer
+      @clear_code: Integer
+      @end_code: Integer
+      @lengths: Array[Integer]
+      @bit_offset: Integer
+      @width: Integer
+      @next_code: Integer
+      @previous_length: Integer
+
+      def initialize: (String data, Integer minimum_width, Integer pixel_count) -> void
+      def valid?: -> bool
+      private def reset_dictionary: -> void
+      private def read_code: -> Integer?
+      private def read_bits: (Integer byte) -> Integer
+      private def consume_code?: (Integer code) -> bool
+      private def code_length: (Integer code) -> Integer?
+      private def add_entry: -> void
+    end
   end
 end

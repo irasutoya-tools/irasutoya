@@ -35,6 +35,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
+    body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68)
+    body[6, 2] = body[62, 2] = [6].pack('v')
+    body << "\x01\x84\x01\x5f\x00;".b
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   it 'saves a valid lossless WebP when the optional decoder cannot load' do
     body = File.binread('spec/files/images/pixel-lossless.webp')
 
@@ -207,6 +221,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect_failed_download("Content-Type: image/#{format}\r\nContent-Length: #{body.bytesize}", body, IOError,
                                message: 'Image response body is not a supported image')
       end
+    end
+  end
+
+  {
+    'an undefined LZW code' => "\x01\x3c",
+    'a missing LZW end code' => "\x01\x04",
+    'too few decoded pixels' => "\x01\x2c",
+    'too many decoded pixels' => "\x02\x04\x0a"
+  }.each do |problem, data|
+    it "rejects a GIF with #{problem} and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68) + data.b + "\x00;"
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
     end
   end
 
