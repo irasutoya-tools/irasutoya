@@ -70,7 +70,7 @@ See [Getting started](docs/getting-started.md) for a walkthrough from search res
 See the [Ruby API reference](docs/usage.md) for pagination, return values, and fetch behavior.
 See [Troubleshooting](docs/troubleshooting.md) for empty results and fetch errors.
 
-In the [development version](#install-the-development-version), fetch operations raise `Timeout::Error` if they exceed 10 seconds in total. Redirects share this limit, as do all feed and detail requests made by `Irasutoya::Irasuto.random`.
+**Unreleased.** In the [development version](#install-the-development-version), fetches raise `Timeout::Error` when they exceed a 10-second deadline. Each call to `Irasutoya::Irasuto.search` or `Irasutoya::Irasuto.random` shares one deadline across its requests, including redirects. Lazy browsing gives each listing page its own deadline.
 **Unreleased.** In the [development version](#install-the-development-version), fetch operations limit HTML responses to 4 MiB, feed responses to 1 MiB, and image downloads to 10 MiB.
 They raise `Irasutoya::ResponseTooLargeError` when a response exceeds its limit after decompression.
 
