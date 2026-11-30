@@ -17,12 +17,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
+  let(:webp_decoder_available) { Gem.loaded_specs.key?('webp-ffi') }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
   }.each do |format, filename|
     it "saves a valid #{format} and returns the number of bytes written" do
+      skip 'Enable the optional webp Bundler group' if format == 'lossless WebP' && !webp_decoder_available
+
       body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -39,7 +42,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
-      allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
+      allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError) if webp_decoder_available
       with_destination do |path, dir|
         expect { illustration.download_image(path) }
           .to raise_error(IOError, 'Could not load the webp-ffi decoder for lossless WebP validation')
@@ -213,6 +216,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
   it 'downloads a WebP animation with a valid lossless frame' do
+    skip 'Enable the optional webp Bundler group' unless webp_decoder_available
+
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + frame
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -245,6 +250,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
     it "rejects WebP with #{problem} and preserves the destination" do
+      skip 'Enable the optional webp Bundler group' if problem.start_with?('truncated VP8L') && !webp_decoder_available
+
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
