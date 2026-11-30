@@ -6,6 +6,7 @@ PATH
       net-http (>= 0.10.0)
       nokogiri
       uri (>= 0.12.0)
+      webp-ffi (~> 1.0)
 
 GEM
   remote: https://rubygems.org/
@@ -19,6 +20,9 @@ GEM
     diff-lcs (1.6.2)
     ffi (1.17.4)
     ffi (1.17.4-x86_64-linux-gnu)
+    ffi-compiler (1.4.3)
+      ffi (>= 1.15.5)
+      rake
     fileutils (1.8.1)
     formatador (1.2.3)
       reline
@@ -148,6 +152,13 @@ GEM
       unicode-emoji (~> 4.3)
     unicode-emoji (4.3.0)
     uri (1.1.2)
+    webp-ffi (1.0.0)
+      ffi (>= 1.9.0)
+      ffi-compiler (>= 0.1.2)
+      rake
+    webp-ffi (1.0.0-x86_64-linux-gnu)
+      ffi (>= 1.9.0)
+      ffi-compiler (>= 0.1.2)
 
 PLATFORMS
   ruby

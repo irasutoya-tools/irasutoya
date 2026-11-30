@@ -11,6 +11,7 @@ target :lib do
   library 'socket'
   library 'tempfile'
   library 'timeout'
+  library 'webp-ffi'
   library 'zlib'
   check 'lib'
 end

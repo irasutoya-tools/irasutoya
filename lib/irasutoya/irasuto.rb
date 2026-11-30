@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'tempfile'
+require 'webp-ffi'
 require 'zlib'
 
 module Irasutoya
@@ -11,6 +12,8 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_VP8L_PIXELS = 16 * 1024 * 1024
+    private_constant :MAX_VP8L_PIXELS
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -403,8 +406,23 @@ module Irasutoya
     def webp_vp8l_valid?(file, length)
       return false if length <= 5
 
-      signature, version_byte = file.read(5).to_s.unpack('CxxxC')
-      signature == 0x2f && version_byte.is_a?(Integer) && (version_byte >> 5).zero?
+      payload = file.read(length).to_s
+      return false unless webp_vp8l_header_valid?(payload)
+
+      chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
+      WebP.decode_rgba("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}", resize_w: 1, resize_h: 1)
+      true
+    rescue WebP::DecoderError
+      false
+    end
+
+    def webp_vp8l_header_valid?(payload)
+      signature, flags = payload.unpack('CV')
+      return false unless signature == 0x2f && flags.is_a?(Integer) && (flags >> 29).zero?
+
+      width = (flags & 0x3fff) + 1
+      height = ((flags >> 14) & 0x3fff) + 1
+      width * height <= MAX_VP8L_PIXELS
     end
 
     def read_webp_chunk(file, end_offset)

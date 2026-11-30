@@ -2,6 +2,7 @@ module Irasutoya
   class Irasuto
     MAX_FEED_BYTES: Integer
     MAX_IMAGE_BYTES: Integer
+    MAX_VP8L_PIXELS: Integer
     PNG_CHANNELS: Hash[Integer, Integer]
     PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
     PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
@@ -51,6 +52,7 @@ module Irasutoya
     private def webp_vp8_valid?: (File file, Integer length) -> bool
     private def webp_vp8_frame_tag_valid?: (Integer frame_tag, Integer payload_size) -> bool
     private def webp_vp8l_valid?: (File file, Integer length) -> bool
+    private def webp_vp8l_header_valid?: (String payload) -> bool
     private def read_webp_chunk: (File file, Integer end_offset) -> [String, Integer, Integer]?
     private def webp_frame_valid?: (File file, Integer length, Integer payload_end) -> bool
     private def jpeg_valid?: (File file) -> bool

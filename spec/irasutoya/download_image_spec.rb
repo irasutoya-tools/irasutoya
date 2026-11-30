@@ -193,6 +193,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
   vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
+  truncated_vp8l = vp8l_chunk.byteslice(8...-2)
+  truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
+  animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
+
+  it 'downloads a WebP animation with a valid lossless frame' do
+    frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    chunks = animation_header + frame
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   {
     'a truncated chunk header' => 'VP8 ',
     'an empty image chunk' => 'VP8L' + [0].pack('V'),
@@ -203,12 +220,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an invisible VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) & ~0x10) },
     'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
     'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
+    'truncated VP8L data in a complete chunk' => truncated_vp8l_chunk,
+    'truncated VP8L data in an animation frame' => animation_header +
+      'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,
     'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
     'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
-    'an animation frame without image data' => 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) +
-      'ANIM' + [6].pack('V') + ("\0" * 6) + 'ANMF' + [16].pack('V') + ("\0" * 16)
+    'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
     it "rejects WebP with #{problem} and preserves the destination" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
