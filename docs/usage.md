@@ -44,6 +44,7 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
+The original JPEG frame may contain at most 33,554,432 pixels.
 When the [TurboJPEG shared library](https://libjpeg-turbo.org/) from libjpeg-turbo 2.1 or later is available
 (`libturbojpeg` on Ubuntu 24.04), the downloader also decodes the image and rejects decode warnings.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames

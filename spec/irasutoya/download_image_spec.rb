@@ -239,6 +239,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects an oversized progressive JPEG before loading TurboJPEG and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.jpeg')
+    frame_offset = body.index("\xff\xc0".b)
+    body[frame_offset + 1] = "\xc2".b
+    body[frame_offset + 5, 4] = [8193, 4096].pack('nn')
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+    end
+  end
+
   it 'rejects a JPEG with truncated entropy data when the decoder is available' do
     begin
       require 'irasutoya/jpeg_decoder'

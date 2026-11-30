@@ -11,6 +11,7 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_JPEG_PIXELS = 32 * 1024 * 1024
     MAX_WEBP_PIXELS = 32 * 1024 * 1024
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
@@ -22,7 +23,7 @@ module Irasutoya
       [0, 0, 8, 8].freeze, [4, 0, 8, 8].freeze, [0, 4, 4, 8].freeze, [2, 0, 4, 4].freeze,
       [0, 2, 2, 4].freeze, [1, 0, 2, 2].freeze, [0, 1, 1, 2].freeze
     ].freeze
-    private_constant :MAX_WEBP_PIXELS, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+    private_constant :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
     # cache instance, so a count refresh and its TTL are shared across the whole class
@@ -645,7 +646,7 @@ module Irasutoya
       height = segment.unpack1('@1n').to_i
       width = segment.unpack1('@3n').to_i
 
-      height.positive? && width.positive? &&
+      height.positive? && width.positive? && width * height <= MAX_JPEG_PIXELS &&
         components.positive? && segment.bytesize == 6 + (3 * components)
     end
 
