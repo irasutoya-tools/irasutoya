@@ -29,6 +29,27 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects oversized progressive JPEG dimensions before native decoding and preserves the destination' do
+    body = File.binread('spec/files/images/large.jpeg')
+    frame = body.index("\xff\xc2".b)
+    body[frame + 5, 2] = [8192].pack('n')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+    end
+  end
+
+  it 'rejects oversized lossless WebP dimensions before native decoding and preserves the destination' do
+    body = File.binread('spec/files/images/large-lossless.webp')
+    body[21, 4] = [8192 | (8191 << 14)].pack('V')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
+    end
+  end
+
   context 'when the JPEG decoder is unavailable' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
 

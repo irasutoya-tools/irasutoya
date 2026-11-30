@@ -50,6 +50,8 @@ When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
+JPEG images, WebP still images, and individual WebP animation frames are limited to 41,943,040 pixels
+before decoding. The limit also applies when the shared libraries are unavailable.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.

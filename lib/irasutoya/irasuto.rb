@@ -12,6 +12,7 @@ module Irasutoya
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
     MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
+    MAX_NATIVE_DECODE_PIXELS = 40 * 1024 * 1024
     MAX_WEBP_CANVAS_PIXELS = 0xffff_ffff
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
@@ -25,7 +26,7 @@ module Irasutoya
       [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
     ]
     PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
-    private_constant :MAX_PNG_SCANLINE_BYTES, :MAX_WEBP_CANVAS_PIXELS,
+    private_constant :MAX_PNG_SCANLINE_BYTES, :MAX_NATIVE_DECODE_PIXELS, :MAX_WEBP_CANVAS_PIXELS,
                      :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -502,7 +503,7 @@ module Irasutoya
     end
 
     def webp_image_data_valid?(chunks, width, height)
-      return false if width.zero? || height.zero?
+      return false unless (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS)
 
       return true unless load_webp_decoder
 
@@ -670,7 +671,7 @@ module Irasutoya
       height = segment.unpack1('@1n').to_i
       width = segment.unpack1('@3n').to_i
 
-      height.positive? && width.positive? &&
+      (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
         components.positive? && segment.bytesize == 6 + (3 * components)
     end
 
