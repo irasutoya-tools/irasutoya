@@ -35,6 +35,8 @@ Run `bundle install` to install the gem from RubyGems. To install it directly wi
 gem install irasutoya
 ```
 
+**Unreleased.** The development version requires a [platform supported by the WebP decoder](docs/usage.md#read-illustration-details).
+
 ### Install the development version
 
 Examples marked **Unreleased** require the current development version. To use it, replace the RubyGems entry in your Gemfile with:

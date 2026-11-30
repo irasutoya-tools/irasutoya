@@ -44,10 +44,9 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 Lossless WebP image data is decoded for validation, with a limit of 16,777,216 pixels per lossless image or animation frame.
-To download lossless WebP images or animations with lossless frames, add `gem 'webp-ffi', '~> 1.0'` to your application's Gemfile or run `gem install webp-ffi -v '~> 1.0'` if you use RubyGems directly.
-Irasutoya loads the optional decoder on demand. If it cannot be loaded, the download raises `IOError` and preserves the destination.
+Irasutoya installs the decoder as a runtime dependency and loads it on demand. If it fails to load, the download raises `IOError` and preserves the destination.
 The decoder provides prebuilt gems for Linux and macOS on x86-64 and ARM64. Building it from source requires libwebp, libpng, libjpeg, and libtiff development headers.
-Windows users can install Irasutoya and use its other features. Lossless WebP downloads require a platform supported by the decoder.
+The decoder does not support native Windows installations.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

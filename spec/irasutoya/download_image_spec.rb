@@ -16,17 +16,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     )
   end
 
-  before(:example, :lossless_webp) do
-    skip 'The decoder is only bundled for MRI outside Windows' if Gem.win_platform? || RUBY_ENGINE != 'ruby'
-  end
-
   let(:png) { File.binread('spec/files/images/pixel.png') }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
   }.each do |format, filename|
-    it "saves a valid #{format} and returns the number of bytes written", lossless_webp: format == 'lossless WebP' do
+    it "saves a valid #{format} and returns the number of bytes written" do
       body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -43,9 +39,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
-      if Gem.loaded_specs.key?('webp-ffi')
-        allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
-      end
+      allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
       with_destination do |path, dir|
         expect { illustration.download_image(path) }
           .to raise_error(IOError, 'Could not load the webp-ffi decoder for lossless WebP validation')
@@ -218,7 +212,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
-  it 'downloads a WebP animation with a valid lossless frame', :lossless_webp do
+  it 'downloads a WebP animation with a valid lossless frame' do
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + frame
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -250,8 +244,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
-    needs_decoder = problem.start_with?('truncated VP8L')
-    it "rejects WebP with #{problem} and preserves the destination", lossless_webp: needs_decoder do
+    it "rejects WebP with #{problem} and preserves the destination" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
