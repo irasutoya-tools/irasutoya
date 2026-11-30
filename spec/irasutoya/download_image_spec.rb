@@ -233,6 +233,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a PNG whose scanlines exceed the decompressed size limit and preserves the destination' do
+    ihdr = [4096, 5120, 8, 6, 0, 0, 0].pack('NNCCCCC')
+    idat = png_chunk('IDAT', deflate_scanlines("\0" * (1 + (4096 * 4)), 5120))
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
+    expect(body.bytesize).to be < Irasutoya::Irasuto::MAX_IMAGE_BYTES
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'accepts packed scanlines from all seven Adam7 passes' do
     ihdr = [5, 5, 1, 0, 0, 0, 1].pack('NNCCCCC')
     scanlines = [1, 1, 1, 2, 1, 3, 2].map { |rows| "\x00\x00" * rows }.join

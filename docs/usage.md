@@ -43,6 +43,7 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
+PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 The original JPEG frame may contain at most 33,554,432 pixels.
 When the [TurboJPEG shared library](https://libjpeg-turbo.org/) from libjpeg-turbo 2.1 or later is available

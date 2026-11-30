@@ -11,6 +11,7 @@ module Irasutoya
 
     MAX_FEED_BYTES = 1024 * 1024
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
+    MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
     MAX_JPEG_PIXELS = 32 * 1024 * 1024
     MAX_WEBP_PIXELS = 32 * 1024 * 1024
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
@@ -25,7 +26,8 @@ module Irasutoya
       [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
     ]
     PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
-    private_constant :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+    private_constant :MAX_PNG_SCANLINE_BYTES, :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS,
+                     :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
     # cache instance, so a count refresh and its TTL are shared across the whole class
@@ -266,6 +268,8 @@ module Irasutoya
 
     def png_scanlines_valid?(file, end_offset, first_idat, passes, indexed_rows)
       size = passes.sum { |stride, rows, _columns| stride * rows }
+      return false if size > MAX_PNG_SCANLINE_BYTES
+
       png_inflate_valid?(file, end_offset, first_idat, size) do |chunk, total_out|
         total_out <= size && png_filters_valid?(chunk, total_out - chunk.bytesize, passes) &&
           (!indexed_rows || indexed_rows.valid_chunk?(chunk))
