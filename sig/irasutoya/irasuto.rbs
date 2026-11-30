@@ -5,6 +5,7 @@ module Irasutoya
     MAX_PNG_SCANLINE_BYTES: Integer
     MAX_JPEG_PIXELS: Integer
     MAX_WEBP_PIXELS: Integer
+    MAX_WEBP_CANVAS_PIXELS: Integer
     PNG_CHANNELS: Hash[Integer, Integer]
     PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
     PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]

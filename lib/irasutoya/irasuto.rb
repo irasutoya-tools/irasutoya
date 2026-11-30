@@ -14,6 +14,7 @@ module Irasutoya
     MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
     MAX_JPEG_PIXELS = 32 * 1024 * 1024
     MAX_WEBP_PIXELS = 32 * 1024 * 1024
+    MAX_WEBP_CANVAS_PIXELS = 0xffff_ffff
     PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
     PNG_BIT_DEPTHS = {
       0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -26,7 +27,7 @@ module Irasutoya
       [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
     ]
     PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
-    private_constant :MAX_PNG_SCANLINE_BYTES, :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS,
+    private_constant :MAX_PNG_SCANLINE_BYTES, :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS, :MAX_WEBP_CANVAS_PIXELS,
                      :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -390,6 +391,8 @@ module Irasutoya
 
       extended = file.read(10).to_s
       canvas = webp_dimensions(extended, 4)
+      return false if canvas[0] * canvas[1] > MAX_WEBP_CANVAS_PIXELS
+
       return webp_animation_valid?(file, bytes, canvas) if extended.getbyte(0).to_i.anybits?(2)
 
       webp_chunks_valid?(file, bytes, dimensions: canvas)

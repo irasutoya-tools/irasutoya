@@ -389,6 +389,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a WebP animation canvas of 2**32 pixels and preserves the destination' do
+    chunks = animation_header.dup
+    chunks[12, 6] = "\xff\xff\x00".b * 2
+    chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   {
     'a horizontal offset outside the canvas' => [0, 1],
     'a vertical offset outside the canvas' => [3, 1],
