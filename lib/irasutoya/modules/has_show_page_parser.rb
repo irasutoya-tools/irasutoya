@@ -26,9 +26,10 @@ module Irasutoya
       module PrivateMethods
         class << self
           def categories_from(post:, url:)
-            post.css('.category a[rel~="tag"][href]').filter_map do |anchor|
+            categories = post.css('.category a[rel~="tag"][href]').filter_map do |anchor|
               category_from(anchor.text.strip, anchor['href'].strip, url)
-            end.uniq(&:list_url)
+            end
+            categories.uniq { |category| HasDocumentFetcher.trusted_request_url(category.list_url) }
           end
 
           def image_urls_from(post:, url:)
