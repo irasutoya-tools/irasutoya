@@ -53,7 +53,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:webp_lossless_data_valid?)
+      expect(WebP).not_to receive(:decode_rgba)
     end
   end
 
@@ -228,12 +228,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  vp8_without_tokens = 'VP8 ' + [24].pack('V') + vp8_chunk.byteslice(8, 24)
   vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
   truncated_vp8l = vp8l_chunk.byteslice(8...-2)
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
-  it 'validates a WebP animation with a well-formed lossless frame before replacing the destination' do
+  it 'validates a WebP animation with well-formed lossy and lossless frames before replacing the destination' do
     frame_header = ("\0" * 12) + [100].pack('V')
     frames = [vp8_chunk, vp8l_chunk].map do |chunk|
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -260,6 +261,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an invisible VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(8, chunk.getbyte(8) & ~0x10) },
     'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
     'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
+    'missing VP8 token data in a complete chunk' => vp8_without_tokens,
+    'missing VP8 token data after a valid animation frame' => animation_header +
+      'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
+      'ANMF' + [16 + vp8_without_tokens.bytesize].pack('V') + ("\0" * 16) + vp8_without_tokens,
     'truncated VP8L data in a complete chunk' => truncated_vp8l_chunk,
     'truncated VP8L data in an animation frame' => animation_header +
       'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,

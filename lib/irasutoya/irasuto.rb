@@ -388,13 +388,18 @@ module Irasutoya
     def webp_vp8_valid?(file, length)
       return false if length <= 10
 
-      header = file.read(10).to_s
-      return false unless header.byteslice(3, 3) == "\x9d\x01\x2a".b
+      payload = file.read(length).to_s
+      return false unless payload.byteslice(3, 3) == "\x9d\x01\x2a".b
 
-      frame_tag = header.unpack1('V')
+      frame_tag = payload.unpack1('V')
       return false unless frame_tag.is_a?(Integer) && webp_vp8_frame_tag_valid?(frame_tag, length - 10)
+      return false unless webp_vp8_dimensions_valid?(payload)
 
-      header.unpack('vv', offset: 6).all? { |dimension| dimension.is_a?(Integer) && dimension.anybits?(0x3fff) }
+      webp_image_data_valid?('VP8 ', payload)
+    end
+
+    def webp_vp8_dimensions_valid?(payload)
+      payload.unpack('vv', offset: 6).all? { |dimension| dimension.is_a?(Integer) && dimension.anybits?(0x3fff) }
     end
 
     def webp_vp8_frame_tag_valid?(frame_tag, payload_size)
@@ -411,12 +416,12 @@ module Irasutoya
       return false unless flags
       return false if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
 
-      webp_lossless_data_valid?(payload)
+      webp_image_data_valid?('VP8L', payload)
     end
 
-    def webp_lossless_data_valid?(payload)
+    def webp_image_data_valid?(type, payload)
       length = payload.bytesize
-      chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
+      chunk = "#{type}#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
       WebP.decode_rgba("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}", resize_w: 1, resize_h: 1)
       true
     rescue WebP::DecoderError
