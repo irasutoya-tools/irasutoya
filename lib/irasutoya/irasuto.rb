@@ -406,7 +406,9 @@ module Irasutoya
       return false if length <= 5
 
       payload = file.read(length).to_s
-      return false unless webp_vp8l_header_valid?(payload)
+      flags = webp_vp8l_flags(payload)
+      return false unless flags
+      return true if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
       return true unless load_webp_decoder
 
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
@@ -427,13 +429,17 @@ module Irasutoya
       false
     end
 
-    def webp_vp8l_header_valid?(payload)
-      signature, flags = payload.unpack('CV')
-      return false unless signature == 0x2f && flags.is_a?(Integer) && (flags >> 29).zero?
-
+    def webp_vp8l_pixel_count(flags)
       width = (flags & 0x3fff) + 1
       height = ((flags >> 14) & 0x3fff) + 1
-      width * height <= MAX_VP8L_PIXELS
+      width * height
+    end
+
+    def webp_vp8l_flags(payload)
+      signature, flags = payload.unpack('CV')
+      return unless signature == 0x2f && flags.is_a?(Integer) && (flags >> 29).zero?
+
+      flags
     end
 
     def read_webp_chunk(file, end_offset)

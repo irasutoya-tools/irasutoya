@@ -49,6 +49,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a 4097 by 4096 lossless WebP without invoking the optional decoder' do
+    body = File.binread('spec/files/images/large-lossless.webp')
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      expect(illustration).not_to receive(:load_webp_decoder)
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   %w[text/html image/png].each do |media_type|
     it "rejects HTML served as #{media_type} and preserves the destination" do
       body = '<html><body>Unavailable</body></html>'
