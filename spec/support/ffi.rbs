@@ -1,0 +1,16 @@
+module FFI
+  module Library
+    def ffi_lib: (Array[String]) -> void
+    def attach_function: (Symbol name, Symbol native_name, Array[Symbol] arguments, Symbol result, blocking: bool) -> void
+  end
+
+  class Pointer
+    def null?: () -> bool
+    def read_int: () -> Integer
+  end
+
+  class MemoryPointer < Pointer
+    def self.new: (Symbol, Integer, bool) { (MemoryPointer) -> void } -> MemoryPointer
+    def []: (Integer) -> Pointer
+  end
+end

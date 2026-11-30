@@ -3,6 +3,7 @@ PATH
   specs:
     irasutoya (2.0.4)
       cgi
+      ffi (~> 1.17)
       net-http (>= 0.10.0)
       nokogiri
       uri (>= 0.12.0)
