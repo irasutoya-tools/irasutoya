@@ -116,6 +116,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { 'before IDAT' => 48, 'after IDAT' => 70 }.each do |position, offset|
+    it "rejects an unknown critical PNG chunk #{position} and preserves the destination" do
+      body = png.dup.insert(offset, png_chunk('VpAG', 'unknown'))
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'accepts a PNG with an unknown ancillary chunk' do
+    body = png.dup.insert(48, png_chunk('vpAG', 'unknown'))
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
   it 'rejects a PNG whose IDAT chunk extends into the IEND chunk' do
     body = png.dup
     body[48, 4] = [11].pack('N')

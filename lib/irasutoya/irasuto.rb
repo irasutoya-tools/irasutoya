@@ -340,8 +340,8 @@ module Irasutoya
       header = file.read(8).to_s
       length = header.unpack1('N')
       type = header.byteslice(4, 4)
-      return unless length.is_a?(Integer) && type&.match?(/\A[A-Za-z]{4}\z/n)
-      return if %w[IHDR IEND].include?(type)
+      return unless length.is_a?(Integer)
+      return unless type&.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
       return if file.pos + length + 4 > end_offset
 
       data = read_png_chunk_payload(file, length, type)
