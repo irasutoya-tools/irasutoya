@@ -378,7 +378,7 @@ module Irasutoya
       has_image = false
       while file.pos < end_offset
         image = webp_chunk_result(file, end_offset, dimensions)
-        return false if image == false
+        return false if image == false || (has_image && image == true)
 
         has_image ||= image == true
       end

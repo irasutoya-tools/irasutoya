@@ -345,6 +345,21 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'two lossy bitstreams' => [animation_header, vp8_chunk * 2],
+    'two lossless bitstreams' => [animation_header, vp8l_chunk * 2],
+    'both a lossy bitstream with alpha and a lossless bitstream' =>
+      [animation_header.sub("\x02", "\x12"), alpha_chunk + vp8_chunk + vp8l_chunk]
+  }.each do |problem, (header, frame_chunks)|
+    it "rejects an animation frame with #{problem} and preserves the destination" do
+      frame = ("\0" * 16) + frame_chunks
+      chunks = header + 'ANMF' + [frame.bytesize].pack('V') + frame
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   %w[pixel.webp pixel-lossless.webp].each do |filename|
     it "saves #{filename} when libwebp cannot be loaded" do
       body = File.binread("spec/files/images/#{filename}")
