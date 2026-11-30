@@ -150,7 +150,9 @@ and pages that load successfully but do not contain an illustration post.
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
-Lossless WebP downloads are supported with the standard installation.
+The development version installs `webp-ffi` to validate lossless WebP downloads.
+See the [decoder installation guide](https://leopard.in.ua/webp-ffi/#installation) for prebuilt platforms
+and source build requirements. The decoder does not support Windows.
 
 ## Changelog
 

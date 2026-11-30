@@ -43,9 +43,8 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-Lossless WebP images and animation frames are checked for RIFF chunk boundaries and valid VP8L headers,
-with a limit of 16,777,216 pixels each. If `webp-ffi` version 1.x is available, the downloader also
-checks that the compressed image data can be decoded.
+For lossless WebP images and animation frames, the downloader checks RIFF chunk boundaries and VP8L headers,
+limits each image or frame to 16,777,216 pixels, and verifies that the compressed image data can be decoded.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

@@ -18,10 +18,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
 
-  before(:each, :webp_decoder) do
-    skip 'Enable the webp Bundler group to test lossless decoding' unless Gem.loaded_specs.key?('webp-ffi')
-  end
-
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
@@ -53,20 +49,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   %i[missing incompatible].each do |decoder|
-    it "saves a lossless WebP and returns its byte count when the decoder is #{decoder}" do
+    it "preserves the destination when the lossless WebP decoder is #{decoder}" do
       body = File.binread('spec/files/images/pixel-lossless.webp')
-      with_response("Content-Length: #{body.bytesize}", body) do |url|
-        self.image_urls = [url]
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
         if decoder == :missing
           allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
         else
           stub_const('WebP', Module.new)
           allow(illustration).to receive(:require).with('webp-ffi').and_return(false)
-        end
-
-        with_destination do |path, _dir|
-          expect(illustration.download_image(path)).to eq(body.bytesize)
-          expect(File.binread(path)).to eq(body)
         end
       end
     end
@@ -293,8 +284,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
-    needs_decoder = problem.start_with?('truncated VP8L')
-    it "rejects WebP with #{problem} and preserves the destination", webp_decoder: needs_decoder do
+    it "rejects WebP with #{problem} and preserves the destination" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_failed_download("Content-Type: image/webp\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')

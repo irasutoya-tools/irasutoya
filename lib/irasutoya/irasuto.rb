@@ -415,15 +415,13 @@ module Irasutoya
 
     def webp_lossless_data_valid?(payload)
       require 'webp-ffi'
-      return true unless WebP.respond_to?(:decode_rgba)
+      return false unless WebP.respond_to?(:decode_rgba)
 
       length = payload.bytesize
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
       WebP.decode_rgba("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}", resize_w: 1, resize_h: 1)
       true
-    rescue LoadError
-      true
-    rescue WebP::DecoderError
+    rescue LoadError, WebP::DecoderError
       false
     end
 
