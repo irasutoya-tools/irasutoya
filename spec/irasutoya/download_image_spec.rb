@@ -228,18 +228,35 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  alpha_header = 'VP8X' + [10].pack('V') + "\x10" + ("\0" * 9)
+  alpha_chunk = 'ALPH' + [2].pack('V') + "\x00\x40"
+  corrupt_alpha_chunk = 'ALPH' + [2].pack('V') + "\x01\x00"
   vp8_without_tokens = 'VP8 ' + [24].pack('V') + vp8_chunk.byteslice(8, 24)
   vp8l_chunk = File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..)
   truncated_vp8l = vp8l_chunk.byteslice(8...-2)
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
-  it 'validates a WebP animation with well-formed lossy and lossless frames before replacing the destination' do
+  { 'paired image data' => '', 'an ancillary chunk before VP8' => 'TEST' + [1].pack('V') + "x\0" }.each do |kind, extra|
+    it "validates a lossy WebP with transparency and #{kind} before replacing the destination" do
+      chunks = alpha_header + alpha_chunk + extra + vp8_chunk
+      body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(body.bytesize)
+          expect(File.binread(path)).to eq(body)
+        end
+      end
+    end
+  end
+
+  it 'validates a WebP animation with lossy alpha and lossless frames before replacing the destination' do
     frame_header = ("\0" * 12) + [100].pack('V')
-    frames = [vp8_chunk, vp8l_chunk].map do |chunk|
+    frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map do |chunk|
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
     end
-    chunks = animation_header + frames.join
+    chunks = animation_header.sub("\x02", "\x12") + frames.join
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
@@ -262,6 +279,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
     'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
     'missing VP8 token data in a complete chunk' => vp8_without_tokens,
+    'corrupt compressed alpha in a lossy image' => alpha_header + corrupt_alpha_chunk + vp8_chunk,
+    'corrupt compressed alpha after a valid animation frame' => animation_header.sub("\x02", "\x12") +
+      'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
+      'ANMF' + [16 + corrupt_alpha_chunk.bytesize + vp8_chunk.bytesize].pack('V') + ("\0" * 16) +
+      corrupt_alpha_chunk + vp8_chunk,
     'missing VP8 token data after a valid animation frame' => animation_header +
       'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
       'ANMF' + [16 + vp8_without_tokens.bytesize].pack('V') + ("\0" * 16) + vp8_without_tokens,
