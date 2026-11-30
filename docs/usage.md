@@ -43,10 +43,9 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-For each lossless WebP image or animation frame, the downloader also verifies that `webp-ffi` can decode the compressed image data.
-Lossless images and frames are limited to 16,777,216 pixels each. Install `webp-ffi` version 1.x
-separately to enable lossless WebP downloads. If the decoder cannot be loaded, a lossless WebP
-download raises `IOError` and preserves the existing file.
+Lossless WebP images and animation frames are checked for RIFF chunk boundaries and valid VP8L headers,
+with a limit of 16,777,216 pixels each. If `webp-ffi` version 1.x is available, the downloader also
+checks that the compressed image data can be decoded.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 

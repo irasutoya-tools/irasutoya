@@ -26,7 +26,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp'
   }.each do |format, filename|
-    it "validates well-formed #{format} before replacing the destination", webp_decoder: format == 'lossless WebP' do
+    it "validates well-formed #{format} before replacing the destination" do
       body = File.binread("spec/files/images/#{filename}")
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -52,22 +52,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the destination when the lossless WebP decoder cannot load' do
-    body = File.binread('spec/files/images/pixel-lossless.webp')
+  %i[missing incompatible].each do |decoder|
+    it "saves a lossless WebP and returns its byte count when the decoder is #{decoder}" do
+      body = File.binread('spec/files/images/pixel-lossless.webp')
+      with_response("Content-Length: #{body.bytesize}", body) do |url|
+        self.image_urls = [url]
+        if decoder == :missing
+          allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
+        else
+          stub_const('WebP', Module.new)
+          allow(illustration).to receive(:require).with('webp-ffi').and_return(false)
+        end
 
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Lossless WebP validation requires webp-ffi 1.x') do
-      allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
-    end
-  end
-
-  it 'preserves the destination when webp-ffi lacks the lossless decoding API' do
-    body = File.binread('spec/files/images/pixel-lossless.webp')
-
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Lossless WebP validation requires webp-ffi 1.x') do
-      stub_const('WebP', Module.new)
-      allow(illustration).to receive(:require).with('webp-ffi').and_return(false)
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(body.bytesize)
+          expect(File.binread(path)).to eq(body)
+        end
+      end
     end
   end
 
@@ -76,7 +77,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:webp_lossless_decodable?)
+      expect(illustration).not_to receive(:webp_lossless_data_valid?)
     end
   end
 
@@ -256,7 +257,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
-  it 'validates a WebP animation with a well-formed lossless frame before replacing the destination', :webp_decoder do
+  it 'validates a WebP animation with a well-formed lossless frame before replacing the destination' do
     frame_header = ("\0" * 12) + [100].pack('V')
     frames = [vp8_chunk, vp8l_chunk].map do |chunk|
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk

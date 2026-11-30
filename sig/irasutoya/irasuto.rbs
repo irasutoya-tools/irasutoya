@@ -52,7 +52,7 @@ module Irasutoya
     private def webp_vp8_valid?: (File file, Integer length) -> bool
     private def webp_vp8_frame_tag_valid?: (Integer frame_tag, Integer payload_size) -> bool
     private def webp_vp8l_valid?: (File file, Integer length) -> bool
-    private def webp_lossless_decodable?: (String data) -> bool
+    private def webp_lossless_data_valid?: (String payload) -> bool
     private def webp_vp8l_pixel_count: (Integer flags) -> Integer
     private def webp_vp8l_flags: (String payload) -> Integer?
     private def read_webp_chunk: (File file, Integer end_offset) -> [String, Integer, Integer]?

@@ -150,9 +150,7 @@ and pages that load successfully but do not contain an illustration post.
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
-To download lossless WebP images, add `gem 'webp-ffi', '~> 1.0'` to your application's Gemfile
-and run `bundle install`, or run `gem install webp-ffi -v '~> 1.0'` when using RubyGems directly.
-The decoder supports Linux and macOS. On Windows, use WSL for lossless WebP downloads.
+Lossless WebP downloads are supported with the standard installation.
 
 ## Changelog
 

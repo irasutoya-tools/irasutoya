@@ -410,18 +410,19 @@ module Irasutoya
       return false unless flags
       return false if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
 
-      chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
-      webp_lossless_decodable?("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}")
+      webp_lossless_data_valid?(payload)
     end
 
-    def webp_lossless_decodable?(data)
+    def webp_lossless_data_valid?(payload)
       require 'webp-ffi'
-      raise LoadError unless WebP.respond_to?(:decode_rgba)
+      return true unless WebP.respond_to?(:decode_rgba)
 
-      WebP.decode_rgba(data, resize_w: 1, resize_h: 1)
+      length = payload.bytesize
+      chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
+      WebP.decode_rgba("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}", resize_w: 1, resize_h: 1)
       true
     rescue LoadError
-      raise IOError, 'Lossless WebP validation requires webp-ffi 1.x'
+      true
     rescue WebP::DecoderError
       false
     end
