@@ -37,6 +37,8 @@ gem install irasutoya
 
 ### Install the development version
 
+The development version requires `webp-ffi`. On Windows, install the development version in WSL.
+
 Examples marked **Unreleased** require the current development version. To use it, replace the RubyGems entry in your Gemfile with:
 
 ```ruby

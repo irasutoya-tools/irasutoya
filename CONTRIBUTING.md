@@ -12,9 +12,6 @@ Fork the repository on GitHub and clone your fork. Use the Ruby version in [`.ru
 bundle install --jobs 4
 ```
 
-To include the lossless WebP decoder and run its integration specs on supported platforms, run
-`bundle config set --local with webp` before installing the development dependencies.
-
 ## Run the checks
 
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).

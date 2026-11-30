@@ -409,23 +409,16 @@ module Irasutoya
       flags = webp_vp8l_flags(payload)
       return false unless flags
       return false if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
-      return false unless load_webp_decoder
 
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
       webp_lossless_decodable?("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}")
     end
 
     def webp_lossless_decodable?(data)
+      require 'webp-ffi'
       WebP.decode_rgba(data, resize_w: 1, resize_h: 1)
       true
     rescue WebP::DecoderError
-      false
-    end
-
-    def load_webp_decoder
-      require 'webp-ffi'
-      true
-    rescue LoadError
       false
     end
 

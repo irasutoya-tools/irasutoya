@@ -17,7 +17,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
-  let(:webp_decoder_available) { Gem.loaded_specs.key?('webp-ffi') }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
@@ -25,12 +24,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
       body = File.binread("spec/files/images/#{filename}")
-      if format == 'lossless WebP' && !webp_decoder_available
-        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                               message: 'Image response body is not a supported image')
-        next
-      end
-
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
         with_destination do |path, _dir|
@@ -55,21 +48,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the destination when the optional lossless WebP decoder cannot load' do
-    body = File.binread('spec/files/images/pixel-lossless.webp')
-
-    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image') do
-      allow(illustration).to receive(:require).with('webp-ffi').and_raise(LoadError)
-    end
-  end
-
   it 'rejects a 4097 by 4096 lossless WebP before attempting to decode it' do
     body = File.binread('spec/files/images/large-lossless.webp')
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:load_webp_decoder)
+      expect(illustration).not_to receive(:webp_lossless_decodable?)
     end
   end
 
@@ -250,15 +234,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
 
   it 'validates a WebP animation with a well-formed lossless frame before replacing the destination' do
-    frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
-    chunks = animation_header + frame
-    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
-    unless webp_decoder_available
-      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
-      next
+    frame_header = ("\0" * 12) + [100].pack('V')
+    frames = [vp8_chunk, vp8l_chunk].map do |chunk|
+      'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
     end
-
+    chunks = animation_header + frames.join
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
       with_destination do |path, _dir|
