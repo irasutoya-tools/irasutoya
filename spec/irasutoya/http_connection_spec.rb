@@ -152,6 +152,14 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   %w[https_proxy http_proxy].each do |proxy_setting|
+    it "redacts a malformed #{proxy_setting} URL and discards its cause" do
+      ENV[proxy_setting] = 'http://proxy-user:proxy-password@[proxy.example:8080'
+
+      expect { fetch_feed }.to raise_error(RuntimeError, "Invalid #{proxy_setting} configuration") do |error|
+        expect(error.cause).to be_nil
+      end
+    end
+
     context "with only #{proxy_setting} configured" do
       before { ENV[proxy_setting] = origin }
 
