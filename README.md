@@ -21,8 +21,7 @@
 
 ## Installation
 
-Irasutoya requires Ruby 3.3 or later. The development version uses `webp-ffi` to validate lossless WebP downloads.
-It provides prebuilt gems for Linux and macOS on x86-64 and ARM64. Installing from source requires libwebp, libpng, libjpeg, and libtiff development headers. Windows is unsupported by `webp-ffi`.
+Irasutoya requires Ruby 3.3 or later.
 
 Add this line to your application's Gemfile:
 

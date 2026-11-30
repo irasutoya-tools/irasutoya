@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require 'tempfile'
-require 'webp-ffi'
 require 'zlib'
 
 module Irasutoya
@@ -410,8 +409,15 @@ module Irasutoya
       return false unless webp_vp8l_header_valid?(payload)
 
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
-      WebP.decode_rgba("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}", resize_w: 1, resize_h: 1)
+      webp_lossless_decodable?("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}")
+    end
+
+    def webp_lossless_decodable?(data)
+      require 'webp-ffi'
+      WebP.decode_rgba(data, resize_w: 1, resize_h: 1)
       true
+    rescue LoadError
+      raise IOError, 'Lossless WebP validation requires the optional webp-ffi gem'
     rescue WebP::DecoderError
       false
     end
