@@ -408,8 +408,8 @@ module Irasutoya
       payload = file.read(length).to_s
       flags = webp_vp8l_flags(payload)
       return false unless flags
-      return true if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
-      return true unless load_webp_decoder
+      return false if webp_vp8l_pixel_count(flags) > MAX_VP8L_PIXELS
+      return false unless load_webp_decoder
 
       chunk = "VP8L#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
       webp_lossless_decodable?("RIFF#{[4 + chunk.bytesize].pack('V')}WEBP#{chunk}")

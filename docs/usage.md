@@ -43,8 +43,8 @@ The initial URL and every redirect must resolve to public IP addresses. Image do
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-For lossless WebP, the downloader checks chunk boundaries and image headers.
-If the optional `webp-ffi` decoder is available, the downloader also checks whether the compressed image data can be decoded for each lossless image or animation frame of up to 16,777,216 pixels. Larger images and frames use structural validation.
+For each lossless WebP image or animation frame, the downloader also verifies that `webp-ffi` can decode the compressed image data.
+Lossless images and frames require the optional decoder and are limited to 16,777,216 pixels each.
 To enable decoding, add `gem 'webp-ffi', '~> 1.0'` to your application's Gemfile and run `bundle install`, or run `gem install webp-ffi -v '~> 1.0'` when using RubyGems directly.
 The decoder provides prebuilt gems for Linux and macOS on x86-64 and ARM64. Building it from source requires libwebp, libpng, libjpeg, and libtiff development headers.
 The decoder does not support native Windows installations.
