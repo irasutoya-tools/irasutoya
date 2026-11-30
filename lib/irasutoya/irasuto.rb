@@ -19,10 +19,12 @@ module Irasutoya
       4 => [8, 16].freeze, 6 => [8, 16].freeze
     }.freeze
     # Each Adam7 pass specifies the starting column and row, then the column and row strides.
-    PNG_ADAM7_PASSES = [
-      [0, 0, 8, 8].freeze, [4, 0, 8, 8].freeze, [0, 4, 4, 8].freeze, [2, 0, 4, 4].freeze,
-      [0, 2, 2, 4].freeze, [1, 0, 2, 2].freeze, [0, 1, 1, 2].freeze
-    ].freeze
+    # @type var adam7_passes: Array[[Integer, Integer, Integer, Integer]]
+    adam7_passes = [
+      [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+      [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
+    ]
+    PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
     private_constant :MAX_JPEG_PIXELS, :MAX_WEBP_PIXELS, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -595,6 +597,7 @@ module Irasutoya
     end
 
     def jpeg_scans_valid?(file)
+      # @type var marker: Integer?
       marker = read_jpeg_marker(file)
       has_scan = false
       while marker && marker != 0xd9
@@ -619,6 +622,7 @@ module Irasutoya
     end
 
     def jpeg_marker_code(file)
+      # @type var marker: Integer?
       marker = file.getbyte
       marker = file.getbyte while marker == 0xff
       marker

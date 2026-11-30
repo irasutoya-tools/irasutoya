@@ -38,6 +38,7 @@ module Irasutoya
     end
 
     def self.image_header(decoder, data)
+      # @type var header: [Integer, Integer, Integer]?
       header = nil
       FFI::MemoryPointer.new(:int, 4, false) do |fields|
         width = fields[0]

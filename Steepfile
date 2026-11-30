@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 target :lib do
+  configure_code_diagnostics do |diagnostics|
+    diagnostics[Steep::Diagnostic::Ruby::IncompatibleAssignment] = :error
+  end
   signature 'sig', 'spec/support'
   library 'cgi'
   library 'date'
