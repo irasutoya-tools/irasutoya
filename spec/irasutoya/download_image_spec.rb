@@ -264,6 +264,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_blocked_download
   end
 
+  it 'rejects a hostname with no DNS answers before creating an HTTP session' do
+    self.image_urls = ['https://images.example/image.png']
+    expect(Addrinfo).to receive(:getaddrinfo).with('images.example', 443, nil, :STREAM).and_return([])
+    expect(Net::HTTP).not_to receive(:new)
+    expect_blocked_download
+  end
+
+  it 'propagates DNS resolution errors and preserves the destination' do
+    self.image_urls = ['https://images.example/image.png']
+    expect(Addrinfo).to receive(:getaddrinfo)
+      .with('images.example', 443, nil, :STREAM)
+      .and_raise(SocketError, 'Name or service not known')
+    expect(Net::HTTP).not_to receive(:new)
+    with_destination do |path, dir|
+      expect { illustration.download_image(path) }.to raise_error(SocketError, 'Name or service not known')
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   it 'rejects a redirect to a private address before connecting to it' do
     allow(Addrinfo).to receive(:getaddrinfo).with('127.0.0.1', 1, nil, :STREAM).and_call_original
     with_response('Location: http://127.0.0.1:1/internal', '', status: '302 Found') do |url|
