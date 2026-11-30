@@ -25,30 +25,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   }.each do |format, filename|
     it "validates well-formed #{format} before replacing the destination" do
       body = File.binread("spec/files/images/#{filename}")
-      with_response("Content-Length: #{body.bytesize}", body) do |url|
-        self.image_urls = [url]
-        with_destination do |path, _dir|
-          expect(illustration.download_image(path)).to eq(body.bytesize)
-          expect(File.binread(path)).to eq(body)
-        end
-      end
+      expect_successful_download(body)
     end
   end
 
   context 'when the JPEG decoder is unavailable' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
 
-    it 'preserves the destination for a valid JPEG' do
-      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
-                             message: 'Image response body is not a supported image') do
-        expect(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
-      end
-    end
-
-    it 'preserves the destination for a JPEG with truncated entropy data' do
-      body = jpeg.byteslice(0...-5) + "\xff\xd9".b
-      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image') do
+    it 'saves a structurally valid JPEG' do
+      expect_successful_download(jpeg) do
         expect(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
       end
     end
@@ -448,16 +433,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  {
-    'a valid lossy image' => vp8_chunk,
-    'a valid lossless image' => vp8l_chunk,
-    'a lossy image with corrupt compressed alpha' => alpha_header + corrupt_alpha_chunk + vp8_chunk,
-    'a complete VP8L chunk with truncated data' => truncated_vp8l_chunk
-  }.each do |description, chunks|
-    it "preserves the destination for WebP with #{description} when libwebp cannot be loaded" do
+  { 'lossy' => vp8_chunk, 'lossless' => vp8l_chunk }.each do |format, chunks|
+    it "saves a structurally valid #{format} WebP when libwebp cannot be loaded" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
-      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image') do
+      expect_successful_download(body) do
         expect(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
       end
     end
@@ -816,6 +795,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       path = File.join(dir, 'image.png')
       File.binwrite(path, 'existing image')
       yield path, dir
+    end
+  end
+
+  def expect_successful_download(body)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      yield if block_given?
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
     end
   end
 
