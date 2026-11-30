@@ -150,8 +150,6 @@ and pages that load successfully but do not contain an illustration post.
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
-Lossless WebP downloads require the optional decoder described in the [Ruby API reference](docs/usage.md#read-illustration-details).
-
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for notable changes in each release.
