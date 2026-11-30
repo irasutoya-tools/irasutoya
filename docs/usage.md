@@ -44,9 +44,12 @@ IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `
 destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 For each lossless WebP image or animation frame, the downloader also verifies that `webp-ffi` can decode the compressed image data.
-Lossless images and frames are limited to 16,777,216 pixels each. The gem installs the decoder as a runtime dependency.
+Lossless images and frames are limited to 16,777,216 pixels each. To download them, add
+`gem 'webp-ffi', '~> 1.0'` to your application's Gemfile, or run `gem install webp-ffi -v '~> 1.0'`
+when running without Bundler. If the optional decoder cannot be loaded, the download raises
+`IOError` and preserves the existing file. All other library operations work without the decoder.
 The decoder provides prebuilt gems for Linux and macOS on x86-64 and ARM64. Building it from source requires libwebp, libpng, libjpeg, and libtiff development headers.
-Install the development gem in WSL when using Windows.
+On Windows, use WSL for lossless WebP downloads.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 
