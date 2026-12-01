@@ -176,6 +176,24 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'accepts out-of-range padding bits' => "\x01\x12\x1d".b,
+    'rejects an out-of-range second sample in a full byte' => "\x01\x13\x1c".b,
+    'rejects an out-of-range sample in the final byte' => "\x01\x12\x2d".b
+  }.each do |behavior, scanline|
+    it "#{behavior} in an ordinary packed PNG row" do
+      ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate(scanline))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat + png.byteslice(-12, 12)
+      if behavior.start_with?('accepts')
+        expect_successful_download(body)
+      else
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+  end
+
   [false, true].each do |invalid|
     it "#{invalid ? 'rejects invalid indices' : 'ignores unused padding bits'} in packed Adam7 rows" do
       ihdr = [2, 2, 2, 3, 0, 0, 1].pack('NNCCCCC')

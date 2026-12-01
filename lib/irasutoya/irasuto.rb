@@ -803,10 +803,9 @@ module Irasutoya
     class PngIndexedRows
       def initialize(passes, depth, palette_entries)
         @passes = passes.dup
-        @depth = depth
-        @palette_entries = palette_entries
         @samples_per_byte = 8 / depth
-        @mask = (1 << depth) - 1
+        @sample_tables = build_sample_tables(depth, palette_entries)
+        @full_byte_table = @sample_tables.fetch(@samples_per_byte - 1)
         start_pass
       end
 
@@ -816,8 +815,19 @@ module Irasutoya
 
       private
 
+      def build_sample_tables(depth, palette_entries)
+        mask = (1 << depth) - 1
+        Array.new(@samples_per_byte) do |index|
+          Array.new(256) do |byte|
+            (0..index).all? { |sample| ((byte >> (8 - ((sample + 1) * depth))) & mask) < palette_entries }
+          end
+        end
+      end
+
       def start_pass
-        @stride, @rows, @columns = @passes.shift || [0, 0, 0]
+        @stride, @rows, columns = @passes.shift || [0, 0, 0]
+        trailing_samples = columns % @samples_per_byte
+        @last_byte_table = trailing_samples.zero? ? @full_byte_table : @sample_tables.fetch(trailing_samples - 1)
         @previous = ''.b
         @offset = 0
       end
@@ -827,9 +837,11 @@ module Irasutoya
 
         position = @offset - 1
         decoded = unfilter(byte, position)
-        valid = samples_valid?(decoded, position)
         @offset += 1
-        next_row if @offset == @stride
+        return @full_byte_table.fetch(decoded) unless @offset == @stride
+
+        valid = @last_byte_table.fetch(decoded)
+        next_row
         valid
       end
 
@@ -849,11 +861,6 @@ module Irasutoya
         @left = decoded
         @upper_left = above
         decoded
-      end
-
-      def samples_valid?(byte, position)
-        count = [@samples_per_byte, @columns - (position * @samples_per_byte)].min.to_i
-        count.times.all? { |sample| ((byte >> (8 - ((sample + 1) * @depth))) & @mask) < @palette_entries }
       end
 
       def next_row
