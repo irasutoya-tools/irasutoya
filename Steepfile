@@ -13,6 +13,7 @@ target :lib do
   library 'net-http'
   library 'open-uri'
   library 'socket'
+  library 'stringio'
   library 'tempfile'
   library 'timeout'
   library 'zlib'
