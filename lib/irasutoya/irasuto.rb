@@ -390,9 +390,11 @@ module Irasutoya
 
       extended = file.read(10).to_s
       canvas = webp_dimensions(extended, 4)
-      return false if canvas[0] * canvas[1] > MAX_WEBP_CANVAS_PIXELS
+      animated = extended.getbyte(0).to_i.anybits?(2)
+      pixel_limit = animated ? MAX_NATIVE_DECODE_PIXELS : MAX_WEBP_CANVAS_PIXELS
+      return false if canvas[0] * canvas[1] > pixel_limit
 
-      return webp_animation_valid?(file, bytes, canvas) if extended.getbyte(0).to_i.anybits?(2)
+      return webp_animation_valid?(file, bytes, canvas) if animated
 
       webp_chunks_valid?(file, bytes, dimensions: canvas)
     end
@@ -706,6 +708,8 @@ module Irasutoya
       return false unless screen.bytesize == 7
 
       width, height = screen.unpack('v2')
+      return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
+
       flags = screen.getbyte(4)
       global_entries = gif_color_table_entries(file, flags.to_i)
       return false unless global_entries

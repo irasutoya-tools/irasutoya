@@ -84,6 +84,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a GIF above the decoded pixel budget before validating frames and preserves the destination' do
+    stub_const('Irasutoya::Irasuto::MAX_NATIVE_DECODE_PIXELS', 3)
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [2, 2].pack('v2')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:gif_blocks_valid?)
+    end
+  end
+
+  it 'saves a GIF whose logical screen is exactly at the decoded pixel budget' do
+    stub_const('Irasutoya::Irasuto::MAX_NATIVE_DECODE_PIXELS', 4)
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [2, 2].pack('v2')
+
+    expect_successful_download(body)
+  end
+
   it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
     body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68)
     body[6, 2] = body[62, 2] = [6].pack('v')
@@ -445,6 +464,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'validates a WebP animation with lossy alpha and lossless frames before replacing the destination' do
+    stub_const('Irasutoya::Irasuto::MAX_NATIVE_DECODE_PIXELS', 3)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -460,6 +480,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
       end
+    end
+  end
+
+  it 'rejects a WebP animation above the decoded pixel budget before validating frames and preserves the destination' do
+    stub_const('Irasutoya::Irasuto::MAX_NATIVE_DECODE_PIXELS', 3)
+    chunks = animation_header.dup
+    chunks.setbyte(12, 1)
+    chunks.setbyte(15, 1)
+    chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(illustration).not_to receive(:webp_animation_chunk)
     end
   end
 
