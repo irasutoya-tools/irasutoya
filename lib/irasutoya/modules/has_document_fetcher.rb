@@ -27,8 +27,9 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout(&)
-        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &)
+      def self.with_fetch_timeout
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FETCH_TIMEOUT
+        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) { yield deadline }
       rescue FetchDeadlineExceeded => e
         raise Timeout::Error, e.message
       end

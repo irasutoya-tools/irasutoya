@@ -727,6 +727,45 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
+  context 'with an empty connection pool and a stalled first address' do
+    before do
+      stub_const('Irasutoya::HTTP_TRANSPORT', Irasutoya.const_get(:HttpSessionPool).new)
+      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+    end
+
+    it 'downloads from the next validated address within the fetch deadline' do
+      with_response("Content-Length: #{png.bytesize}", png,
+                    unreachable_ip: '2001:4860::1', stall_connection: true) do |url|
+        self.image_urls = [url]
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.binread(path)).to eq(png)
+        end
+      end
+    end
+
+    it 'tries both addresses and keeps the destination when the fetch deadline expires' do
+      self.image_urls = ['http://images.example/image.png']
+      addresses = ['2001:4860::1', '8.8.8.8']
+      allow(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 80, nil, :STREAM)
+        .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 80) })
+      addresses.each do |ip|
+        expect(TCPSocket).to receive(:open).with(ip, 80, any_args).ordered { sleep }
+      end
+
+      with_destination do |path, dir|
+        Timeout.timeout(2, RuntimeError) do
+          expect { illustration.download_image(path) }.to raise_error(Timeout::Error) do |error|
+            expect(error).to be_an_instance_of(Timeout::Error)
+          end
+        end
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'preserves the destination when the deadline expires waiting for another origin to release a session' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
@@ -918,9 +957,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def stub_public_connection(host, port, ip, unreachable_ip)
+  def stub_public_connection(host, port, ip, unreachable_ip, stall_connection:)
     if unreachable_ip
-      expect(TCPSocket).to receive(:open).with(unreachable_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+      expect(TCPSocket).to receive(:open).with(unreachable_ip, port, any_args).ordered do
+        sleep if stall_connection
+        raise Errno::ECONNREFUSED
+      end
     end
     expect(Addrinfo).to receive(:getaddrinfo)
       .with(host, port, nil, :STREAM)
@@ -933,10 +975,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
-                    host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil)
+                    host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil, stall_connection: false)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
-      stub_public_connection(host, port, ip, unreachable_ip)
+      stub_public_connection(host, port, ip, unreachable_ip, stall_connection: stall_connection)
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")

@@ -11,14 +11,14 @@ module Irasutoya
 
       def self.trusted_request_url: (String) -> String?
 
-      def self.with_fetch_timeout: [A] () { (Numeric) -> A } -> A
+      def self.with_fetch_timeout: [A] () { (Float) -> A } -> A
 
       module Methods
         def fetch_page_and_parse: (String, ?uri: URI::Generic?) -> untyped
 
         private
 
-        def with_fetch_timeout: [A] () { (Numeric) -> A } -> A
+        def with_fetch_timeout: [A] () { (Float) -> A } -> A
       end
 
       class HttpDocument

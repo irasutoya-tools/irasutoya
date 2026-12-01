@@ -87,7 +87,7 @@ module Irasutoya
     @cleanup_thread: Thread?
     @proxy_decisions: ProxyDecisions
 
-    def request: (URI::HTTP, ?ip_address: String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, ?ip_address: String?, ?connect_deadline: Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def initialize: (?max_connections: Integer, ?max_total_connections: Integer) -> void
     def close_inherited_connections: () -> void
 
@@ -110,13 +110,14 @@ module Irasutoya
     @http: untyped
 
     def reusable_connection?: () -> bool
-    def request: (URI::HTTP, URI::Generic?, String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, URI::Generic?, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def close: () -> void
     def close_inherited_connection: () -> void
 
     private
 
-    def session_for: (untyped, untyped, String?) -> untyped
+    def session_for: (untyped, untyped, String?, Float?) -> untyped
+    def start_http: (Float?) -> Net::HTTP
     def build_http: (untyped, untyped) -> Net::HTTP
   end
 

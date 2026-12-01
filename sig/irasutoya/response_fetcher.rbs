@@ -14,10 +14,11 @@ module Irasutoya
     MAX_REDIRECTS: Integer
 
     def self.get: (String, max_bytes: Integer, ?follow_redirects: bool) -> [String, String?]
-    def self.stream: (String, max_bytes: Integer) { (String) -> void } -> Integer
-    private def self.fetch: [Result] (String, bool, public_only: bool) { (Net::HTTP, Net::HTTPResponse) -> Result } -> [Result, String?]
-    private def self.request: [Result] (URI::HTTP, bool, Array[String]?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
-    private def self.request_at: [Result] (URI::HTTP, bool, String?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
+    def self.stream: (String, max_bytes: Integer, ?deadline: Float?) { (String) -> void } -> Integer
+    private def self.fetch: [Result] (String, bool, public_only: bool, ?deadline: Float?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> [Result, String?]
+    private def self.request: [Result] (URI::HTTP, bool, Array[String]?, Float?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
+    private def self.connection_deadline: (Float?, Integer) -> Float?
+    private def self.request_at: [Result] (URI::HTTP, bool, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
     private def self.complete_redirect: (Net::HTTPResponse) { () -> bot } -> void
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP

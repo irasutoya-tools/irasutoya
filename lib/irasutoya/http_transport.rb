@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'English'
+require 'timeout'
 require 'zlib'
 
 module Irasutoya
@@ -199,7 +200,7 @@ module Irasutoya
     MAX_CONNECTIONS_PER_ORIGIN = 4
     MAX_TOTAL_CONNECTIONS = 16
 
-    def request(uri, ip_address: nil, &)
+    def request(uri, ip_address: nil, connect_deadline: nil, &)
       raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
 
       # A proxy could resolve the hostname independently of the validated address.
@@ -208,7 +209,7 @@ module Irasutoya
 
       # @type var key: origin
       key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address]
-      with_session(key) { |session| session.request(uri, proxy, ip_address, &) }
+      with_session(key) { |session| session.request(uri, proxy, ip_address, connect_deadline, &) }
     end
 
     def close_inherited_connections
@@ -329,8 +330,8 @@ module Irasutoya
       !socket.nil? && !socket.closed?
     end
 
-    def request(uri, proxy, ip_address)
-      http = session_for(uri, proxy, ip_address)
+    def request(uri, proxy, ip_address, connect_deadline = nil)
+      http = session_for(uri, proxy, ip_address, connect_deadline)
       response = http.request_get(uri.request_uri) { |reply| yield http, reply }
       completed = true
       response
@@ -352,16 +353,25 @@ module Irasutoya
 
     private
 
-    def session_for(uri, proxy, ip_address)
+    def session_for(uri, proxy, ip_address, connect_deadline)
       return @http if @http&.started?
 
       @http = build_http(uri, proxy)
       @http.ipaddr = ip_address if ip_address
-      @http.start
+      start_http(connect_deadline)
     rescue SystemCallError, Net::OpenTimeout => e
       raise unless ip_address
 
       raise PinnedConnectionError, e.message
+    end
+
+    def start_http(connect_deadline)
+      return @http.start unless connect_deadline
+
+      remaining = connect_deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
+
+      Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { @http.start }
     end
 
     def build_http(uri, proxy)

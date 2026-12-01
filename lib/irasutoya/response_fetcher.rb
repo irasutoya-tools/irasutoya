@@ -36,8 +36,8 @@ module Irasutoya
       fetch(url, follow_redirects, public_only: false) { |http, reply| read_body(http, reply, max_bytes) }
     end
 
-    def self.stream(url, max_bytes:, &)
-      bytes, = fetch(url, true, public_only: true) do |http, reply|
+    def self.stream(url, max_bytes:, deadline: nil, &)
+      bytes, = fetch(url, true, public_only: true, deadline: deadline) do |http, reply|
         raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
 
         HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
@@ -49,23 +49,24 @@ module Irasutoya
       HTTP_TRANSPORT.read_body(http, response, max_bytes)
     end
 
-    def self.fetch(url, follow_redirects, public_only:, &)
+    def self.fetch(url, follow_redirects, public_only:, deadline: nil, &)
       uri = URI.parse(url)
       raise ArgumentError, 'Expected an HTTP or HTTPS URL' unless uri.is_a?(URI::HTTP)
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
         ip_addresses = ImageDestination.resolve(current) if public_only
-        result = request(current, follow_redirects, ip_addresses, &)
+        result = request(current, follow_redirects, ip_addresses, deadline, &)
         result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
       end
     end
     private_class_method :fetch
 
-    def self.request(uri, follow_redirects, ip_addresses, &)
+    def self.request(uri, follow_redirects, ip_addresses, deadline, &)
       return request_at(uri, follow_redirects, nil, &) unless ip_addresses
 
-      ip_addresses.each do |ip_address|
-        return request_at(uri, follow_redirects, ip_address, &)
+      ip_addresses.each_with_index do |ip_address, index|
+        connect_deadline = connection_deadline(deadline, ip_addresses.size - index)
+        return request_at(uri, follow_redirects, ip_address, connect_deadline, &)
       rescue PinnedConnectionError => e
         raise(e.cause || e) if ip_address == ip_addresses.last
       end
@@ -73,9 +74,17 @@ module Irasutoya
     end
     private_class_method :request
 
-    def self.request_at(uri, follow_redirects, ip_address)
+    def self.connection_deadline(deadline, remaining_addresses)
+      return unless deadline && remaining_addresses > 1
+
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      now + ((deadline - now) / remaining_addresses)
+    end
+    private_class_method :connection_deadline
+
+    def self.request_at(uri, follow_redirects, ip_address, deadline = nil)
       body = Array.new(1) # $ Result?
-      response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
+      response = HTTP_TRANSPORT.request(uri, ip_address: ip_address, connect_deadline: deadline) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
           next complete_redirect(reply) { return redirect_location(reply) }
         end

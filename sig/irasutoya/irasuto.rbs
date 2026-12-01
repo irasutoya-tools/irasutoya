@@ -32,7 +32,7 @@ module Irasutoya
     def postthumb_image_url: -> String?
     def has_multiple_images: -> bool
     def download_image: (String path, ?index: Integer) -> Integer
-    private def stream_image: (String url, File file) -> Integer
+    private def stream_image: (String url, File file, Float deadline) -> Integer
     private def supported_image?: (File file, Integer bytes) -> bool
     private def png_valid?: (File file, String header, Integer end_offset) -> bool
     private def png_scanline_layout: (String ihdr) -> Array[[Integer, Integer, Integer]]
