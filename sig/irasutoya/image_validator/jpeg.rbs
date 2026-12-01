@@ -1,0 +1,19 @@
+module Irasutoya
+  module ImageValidator
+    module Jpeg
+      def self.matches?: (String header) -> bool
+      def self.valid?: (image_io file) -> bool
+      private def self.jpeg_decode_valid?: (image_io file, Integer marker) -> bool
+      private def self.read_jpeg_frame: (image_io file) -> [Integer, Integer]?
+      private def self.jpeg_scans_valid?: (image_io file) -> bool
+      private def self.jpeg_segment_following_marker: (image_io file, Integer marker, String segment) -> Integer?
+      private def self.read_jpeg_marker: (image_io file) -> Integer?
+      private def self.jpeg_marker_code: (image_io file) -> Integer?
+      private def self.read_jpeg_segment: (image_io file, Integer marker) -> String?
+      private def self.jpeg_frame_marker?: (Integer marker) -> bool
+      private def self.jpeg_frame_valid?: (String segment) -> bool
+      private def self.jpeg_scan_header_valid?: (String segment) -> bool
+      private def self.read_jpeg_scan: (image_io file) -> Integer?
+    end
+  end
+end
