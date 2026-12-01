@@ -4,6 +4,7 @@ module Irasutoya
     MAX_IMAGE_BYTES: Integer
     MAX_PNG_SCANLINE_BYTES: Integer
     MAX_NATIVE_DECODE_PIXELS: Integer
+    MAX_WEBP_ANIMATION_PIXELS: Integer
     MAX_WEBP_CANVAS_PIXELS: Integer
     PNG_CHANNELS: Hash[Integer, Integer]
     PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
@@ -68,9 +69,9 @@ module Irasutoya
     private def webp_vp8l_flags: (String payload) -> Integer?
     private def read_webp_chunk: (File file, Integer end_offset) -> [String, Integer, Integer]?
     private def webp_animation_valid?: (File file, Integer end_offset, [Integer, Integer] canvas) -> bool
-    private def webp_animation_chunk: (File file, Integer end_offset, [Integer, Integer] canvas, bool has_control) -> Symbol?
-    private def webp_animation_chunk_type: (File file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control) -> Symbol?
-    private def webp_frame_valid?: (File file, Integer length, Integer payload_end, [Integer, Integer] canvas) -> bool
+    private def webp_animation_chunk: (File file, Integer end_offset, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer | nil)
+    private def webp_animation_chunk_result: (File file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer | nil)
+    private def webp_frame_pixels: (File file, Integer payload_end, [Integer, Integer] canvas, Integer remaining_pixels) -> Integer?
     private def webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
     private def webp_uint24: (String data, Integer offset) -> Integer
     private def jpeg_valid?: (File file) -> bool
