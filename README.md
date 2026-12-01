@@ -64,6 +64,8 @@ end
 
 From the directory where you saved the script, run `bundle exec ruby find_illustration.rb` if you installed with Bundler, or `ruby find_illustration.rb` if you installed with `gem install`. The script searches Irasutoya and prints the title and image URL of the first match.
 
+![Terminal output from ruby find_illustration.rb showing the first match's Japanese title and image URL](.github/images/quick-start.png)
+
 ## Usage
 
 See [Getting started](docs/getting-started.md) for a walkthrough from search results to illustration details.
