@@ -1,0 +1,9 @@
+module Irasutoya
+  module ImageValidator
+    type image_io = IO | StringIO
+
+    MAX_NATIVE_DECODE_PIXELS: Integer
+
+    def self.valid?: (image_io file, Integer bytes) -> bool
+  end
+end
