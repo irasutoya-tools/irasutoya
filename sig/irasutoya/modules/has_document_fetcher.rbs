@@ -23,6 +23,11 @@ module Irasutoya
 
       class HttpDocument
         MAX_REDIRECTS: Integer
+        MAX_DIAGNOSTIC_BYTES: Integer
+        DIAGNOSTIC_TIMEOUT: Float
+
+        class DiagnosticDeadlineExceeded < FetchDeadlineExceeded
+        end
 
         def open: [Result] (untyped) { (untyped) -> Result } -> Result
 
@@ -30,6 +35,8 @@ module Irasutoya
 
         def fetch_page: [Result] (untyped, Set[String]) { (untyped) -> Result } -> (Result | RedirectFollower::Redirect)
         def request: (untyped) -> untyped
+        def http_error: (untyped, untyped, untyped) -> OpenURI::HTTPError
+        def diagnostic_body: (untyped, untyped) -> String?
         def unread_redirect_body?: (untyped) -> bool
         def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
