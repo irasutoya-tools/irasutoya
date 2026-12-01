@@ -1,12 +1,16 @@
 # frozen_string_literal: true
 
 require 'open3'
-require 'tempfile'
+require 'tmpdir'
 require 'yaml'
 
 RSpec.describe 'Release workflow' do
   let(:project) { File.expand_path('..', __dir__) }
   let(:workflow) { YAML.safe_load_file(File.join(project, '.github/workflows/release.yaml')) }
+  let(:ci) { YAML.safe_load_file(File.join(project, '.github/workflows/test.yml')) }
+  let(:changelog_step) do
+    ci.dig('jobs', 'lint', 'steps').find { |step| step['name'] == 'Validate release changelog' }
+  end
   let(:notes_step) do
     workflow.dig('jobs', 'push', 'steps').find { |step| step['name'] == 'Write release notes to the job summary' }
   end
@@ -31,7 +35,6 @@ RSpec.describe 'Release workflow' do
 
   it 'uses the repository Ruby version and tests it in CI' do
     ruby_version = File.read(File.join(project, '.ruby-version')).strip
-    ci = YAML.safe_load_file(File.join(project, '.github/workflows/test.yml'))
     steps = workflow.fetch('jobs').fetch('push').fetch('steps')
     setup = steps.find { |step| step['uses']&.start_with?('ruby/setup-ruby@') }
     tested_versions = ci.dig('jobs', 'test', 'strategy', 'matrix', 'ruby')
@@ -45,21 +48,27 @@ RSpec.describe 'Release workflow' do
     publish = steps.find { |step| step['uses']&.start_with?('rubygems/release-gem@') }
     expect(steps.index(notes_step)).to be < steps.index(publish)
 
-    Tempfile.create do |summary|
-      output, status = run_release_notes('v2.0.3', summary.path)
-      expect(status).to be_success, output
-      notes = summary.read
-      expect(notes).to start_with('## [2.0.3] - 2026-02-03').and include('### Fixed', 'description_from')
-      expect(notes).not_to include('## [2.0.4]', '## [2.0.2]')
+    entry = "## [2.0.5] - 2026-12-01\n\n### Fixed\n\n- Sample release note."
+    with_release_changelog(entry) do |checkout, summary|
+      expect(run_step(changelog_step, checkout, summary)).to be_success
+      expect(File.read(summary)).to eq("Previous summary\n")
+      expect(run_step(notes_step, checkout, summary)).to be_success
+      expect(File.read(summary)).to eq("Previous summary\n#{entry}\n")
     end
   end
 
-  it 'rejects a version without a changelog entry' do
-    Tempfile.create do |summary|
-      output, status = run_release_notes('v0.0.0', summary.path)
-      expect(status).not_to be_success
-      expect(output).to include('CHANGELOG.md must contain release notes for 0.0.0.')
-      expect(summary.read).to be_empty
+  {
+    missing: '',
+    empty: "## [2.0.5] - 2026-12-01\n  ",
+    malformed: "## [2.0.5] - 2026/12/01\n\n- Sample release note."
+  }.each do |kind, entry|
+    it "rejects the changelog in both workflows when the entry is #{kind}" do
+      with_release_changelog(entry) do |checkout, summary|
+        [changelog_step, notes_step].each do |step|
+          expect(run_step(step, checkout, summary)).not_to be_success
+        end
+        expect(File.read(summary)).to eq("Previous summary\n")
+      end
     end
   end
 
@@ -75,8 +84,21 @@ RSpec.describe 'Release workflow' do
     Open3.capture2e({ 'GITHUB_REF_NAME' => tag }, 'bash', '-e', '-c', step.fetch('run'), chdir: project).last
   end
 
-  def run_release_notes(tag, summary_path)
-    env = { 'GITHUB_REF_NAME' => tag, 'GITHUB_STEP_SUMMARY' => summary_path }
-    Open3.capture2e(env, 'bash', '-e', '-c', notes_step.fetch('run'), chdir: project)
+  def with_release_changelog(entry)
+    Dir.mktmpdir do |checkout|
+      File.symlink(File.join(project, 'script'), File.join(checkout, 'script'))
+      File.write(File.join(checkout, 'irasutoya.gemspec'), "Gem::Specification.new { |spec| spec.version = '2.0.5' }")
+      File.write(File.join(checkout, 'CHANGELOG.md'), "#{entry}\n\n## [2.0.4] - 2026-11-14\n\n- Older notes.\n")
+      summary = File.join(checkout, 'summary')
+      File.write(summary, "Previous summary\n")
+      yield checkout, summary
+    end
+  end
+
+  def run_step(step, checkout, summary)
+    env = { 'GITHUB_STEP_SUMMARY' => summary }
+    output, status = Open3.capture2e(env, 'bash', '-e', '-c', step.fetch('run'), chdir: checkout)
+    expect(output).to include('CHANGELOG.md must contain release notes for 2.0.5.') unless status.success?
+    status
   end
 end

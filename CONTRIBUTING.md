@@ -19,6 +19,7 @@ Install the TurboJPEG and libwebp shared libraries to run the decoder specs
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh
+ruby script/release_notes.rb
 bundle exec rspec
 bundle exec rubocop lib
 bundle exec rubocop --only Layout
@@ -40,5 +41,7 @@ The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/fil
 ## Release a new version
 
 Update `lib/irasutoya/version.rb` and `CHANGELOG.md`, then run `bundle lock` to update the version in `Gemfile.lock`. Submit those changes in a pull request.
+
+Use the heading `## [MAJOR.MINOR.PATCH] - YYYY-MM-DD` for the new version in `CHANGELOG.md`. Include release notes with at least one non-whitespace character before the next level-two heading or the end of the file. Pull request CI and the tag workflow run the same validation against the gemspec version.
 
 Once the release commit is on `master` and CI has passed, push a matching tag in the form `vMAJOR.MINOR.PATCH` to the upstream repository. The [release workflow](.github/workflows/release.yaml) validates the tag against the gem version, writes the matching dated changelog entry to the job summary, builds the gem, and publishes it to RubyGems.org.
