@@ -3,6 +3,7 @@
 target :lib do
   configure_code_diagnostics do |diagnostics|
     diagnostics[Steep::Diagnostic::Ruby::IncompatibleAssignment] = :error
+    diagnostics[Steep::Diagnostic::Ruby::UnknownConstant] = :error
   end
   signature 'sig', 'spec/support'
   library 'cgi'
