@@ -29,7 +29,7 @@ module Irasutoya
 
     def self.load_detail(url, fetch:, parse:)
       document = fetch_document(url, fetch: fetch)
-      parsed = parse_detail(parse, document, url)
+      parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
       raise ArgumentError, 'URL does not point to an Irasutoya illustration post' if title.empty? || !image_urls.first
@@ -42,16 +42,6 @@ module Irasutoya
       page_url = document.url if document.respond_to?(:url)
       page_url || requested_url
     end
-
-    def self.parse_detail(parser, document, url)
-      accepts_url = parser.parameters.any? do |kind, name|
-        kind == :keyrest || (%i[key keyreq].include?(kind) && name == :url)
-      end
-      return parser.call(document: document) unless accepts_url
-
-      parser.call(document: document, url: effective_url(document, url))
-    end
-    private_class_method :parse_detail
 
     def self.each_page_link(document, page_url, parse)
       parse.call(document: document).each do |parsed|
