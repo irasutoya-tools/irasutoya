@@ -236,6 +236,39 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  {
+    'acTL' => [1, 0].pack('NN'),
+    'fcTL' => [0, 1, 1, 0, 0, 1, 10, 0, 0].pack('N5n2C2'),
+    'fdAT' => [1].pack('N') + Zlib.deflate("\x00\x00")
+  }.each do |type, data|
+    it "rejects a PNG containing #{type} and preserves the destination" do
+      offset = type == 'fdAT' ? png.bytesize - 12 : 33
+      body = png.byteslice(0, offset) + png_chunk(type, data) + png.byteslice(offset..)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  it 'rejects an APNG whose animation frames exceed the decoded scanline budget and preserves the destination' do
+    width = 4096
+    height = 3072
+    scanline = "\0" * (1 + (width * 4))
+    frame_data = deflate_scanlines(scanline, height)
+    ihdr = [width, height, 8, 6, 0, 0, 0].pack('NNCCCCC')
+    frames = [0, 2].map do |sequence|
+      control = [sequence, width, height, 0, 0, 1, 10, 0, 0].pack('N5n2C2')
+      png_chunk('fcTL', control) + png_chunk('fdAT', [sequence + 1].pack('N') + frame_data)
+    end
+
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('acTL', [frames.size, 0].pack('NN'))
+    body << png_chunk('IDAT', frame_data) << frames.join << png_chunk('IEND', '')
+    expect(scanline.bytesize * height).to be <= 80 * 1024 * 1024
+    expect(scanline.bytesize * height * frames.size).to be > 80 * 1024 * 1024
+    expect(body.bytesize).to be < Irasutoya::Irasuto::MAX_IMAGE_BYTES
+    expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'accepts packed scanlines from all seven Adam7 passes' do
     ihdr = [5, 5, 1, 0, 0, 0, 1].pack('NNCCCCC')
     scanlines = [1, 1, 1, 2, 1, 3, 2].map { |rows| "\x00\x00" * rows }.join

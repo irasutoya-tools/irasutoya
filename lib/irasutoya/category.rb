@@ -31,12 +31,18 @@ module Irasutoya
         label = url.path.to_s[%r{\A/search/label/([^/]+)\z}, 1]
         return unless label
 
-        new(title: title || URI.decode_uri_component(label), list_url: url.to_s)
+        title ||= decode_label(label)
+        new(title: title, list_url: url.to_s) if title
       rescue URI::Error
         nil
       end
 
       private
+
+      def decode_label(label)
+        title = URI.decode_uri_component(label, Encoding::UTF_8)
+        title if title.valid_encoding?
+      end
 
       def category_hrefs(document)
         widget = document.css('#sidebar-wrapper .widget').find { |item| item.search('h2').text == '詳細カテゴリー' }
