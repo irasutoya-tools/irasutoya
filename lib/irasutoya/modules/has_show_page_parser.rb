@@ -8,8 +8,21 @@ module Irasutoya
     module HasShowPageParser
       include Irasutoya::Modules::DualLevel
 
+      def self.parse_detail(parser, document, url)
+        previous_context = Thread.current[:irasutoya_detail_page]
+        Thread.current[:irasutoya_detail_page] = [document, url]
+        accepts_url = parser.parameters.any? do |kind, name|
+          kind == :keyrest || (%i[key keyreq].include?(kind) && name == :url)
+        end
+        return parser.call(document: document) unless accepts_url
+
+        parser.call(document: document, url: url)
+      ensure
+        Thread.current[:irasutoya_detail_page] = previous_context
+      end
+
       module Methods
-        def parse_show_page(document:, url: (document.url if document.respond_to?(:url)))
+        def parse_show_page(document:, url: PrivateMethods.base_url(document))
           post = document.at_css('.post')
           return { title: '', description: '', image_urls: [], categories: [], published_on: nil } unless post
 
@@ -25,6 +38,13 @@ module Irasutoya
 
       module PrivateMethods
         class << self
+          def base_url(document)
+            context = Thread.current[:irasutoya_detail_page]
+            return context[1] if context && context[0].equal?(document)
+
+            document.url if document.respond_to?(:url)
+          end
+
           def categories_from(post:, url:)
             categories = post.css('.category a[rel~="tag"][href]').filter_map do |anchor|
               category_from(anchor.text.strip, anchor['href'].strip, url)
