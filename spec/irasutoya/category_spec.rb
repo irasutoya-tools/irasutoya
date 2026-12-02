@@ -75,6 +75,27 @@ RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
     end
   end
 
+  describe '.all with an invalid UTF-8 sidebar label' do
+    before do
+      stub_html(stub_page_http, <<~HTML)
+        <div id="sidebar-wrapper">
+          <div class="widget">
+            <h2>詳細カテゴリー</h2>
+            <a href="/search/label/%E7%8C%AB">Cats</a>
+            <a href="/search/label/%FF">Invalid label</a>
+            <a href="/search/label/C++">C++</a>
+          </div>
+        </div>
+      HTML
+    end
+
+    it 'returns serializable titles for the valid labels' do
+      titles = described_class.all.map(&:title)
+
+      expect(JSON.parse(JSON.generate(titles))).to eq(['猫', 'C++'])
+    end
+  end
+
   describe '.all with sidebar links containing queries' do
     before { stub_page('index_category_links.html') }
 
