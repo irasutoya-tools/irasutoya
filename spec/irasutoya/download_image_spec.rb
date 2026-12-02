@@ -236,6 +236,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  {
+    'acTL' => [1, 0].pack('NN'),
+    'fcTL' => [0, 1, 1, 0, 0, 1, 10, 0, 0].pack('N5n2C2'),
+    'fdAT' => [1].pack('N') + Zlib.deflate("\x00\x00")
+  }.each do |type, data|
+    it "rejects a PNG containing #{type} and preserves the destination" do
+      offset = type == 'fdAT' ? png.bytesize - 12 : 33
+      body = png.byteslice(0, offset) + png_chunk(type, data) + png.byteslice(offset..)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'accepts packed scanlines from all seven Adam7 passes' do
     ihdr = [5, 5, 1, 0, 0, 0, 1].pack('NNCCCCC')
     scanlines = [1, 1, 1, 2, 1, 3, 2].map { |rows| "\x00\x00" * rows }.join
