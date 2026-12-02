@@ -1,6 +1,9 @@
 module Irasutoya
   module ImageValidator
     module Jpeg
+      SCAN_MARKER: Regexp
+      RESTART_MARKERS: Regexp
+
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_decode_valid?: (image_io file, Integer marker) -> bool
