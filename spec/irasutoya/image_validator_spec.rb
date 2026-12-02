@@ -19,6 +19,46 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  describe 'JPEG scan boundaries' do
+    let(:jpeg) { described_class.const_get(:Jpeg) }
+    let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
+
+    it 'counts a stuffed byte split across chunks as scan data' do
+      restarts = "\xff\xd0".b * (8 * 1024 - 1)
+      scan = StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan).to be_eof
+    end
+
+    it 'skips a restart marker with fill bytes spanning the chunk boundary' do
+      scan = StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan).to be_eof
+    end
+
+    it 'leaves the stream after a split marker and before the next segment' do
+      scan = StringIO.new(padding + "\xff\xff\xda\x00\x08".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read).to eq("\x00\x08".b)
+    end
+
+    it 'leaves the stream after a marker found inside the chunk' do
+      scan = StringIO.new("\x43\xff\xda\x00\x08".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read).to eq("\x00\x08".b)
+    end
+
+    it 'rejects a scan with only restart markers' do
+      scan = StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+    end
+
+    it 'rejects a scan truncated after a marker prefix' do
+      scan = StringIO.new(padding + "\xff\xff".b)
+      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+    end
+  end
+
   {
     'None' => "\x00\x01\x02", 'Sub' => "\x01\x01\x01", 'Up' => "\x02\x00\x01",
     'Average' => "\x03\x01\x01", 'Paeth' => "\x04\x00\x01"
