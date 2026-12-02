@@ -75,7 +75,7 @@ module Irasutoya
     private_class_method :request
 
     def self.request_at(uri, follow_redirects, ip_address)
-      body = Array.new(1) # $ Result?
+      body = Array.new(1)
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
           next complete_redirect(reply) { return redirect_location(reply) }
