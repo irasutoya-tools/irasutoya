@@ -69,13 +69,18 @@ module Irasutoya
 
     def find_proxy(uri, settings)
       # Use the case-insensitive environment lookup on Windows.
-      # @type var env: untyped
       env = File::ALT_SEPARATOR ? ENV : settings
-      proxy = uri.find_proxy(env)
+      proxy = parse_proxy(uri, env)
       return proxy unless uri.scheme == 'https' && proxy.nil?
 
       # Preserve the HTTP fallback for TLS while keeping the destination port for no_proxy.
-      URI::HTTP.new('http', nil, uri.host, uri.port, nil, nil, nil, nil, nil).find_proxy(env)
+      parse_proxy(URI::HTTP.new('http', nil, uri.host, uri.port, nil, nil, nil, nil, nil), env)
+    end
+
+    def parse_proxy(uri, env)
+      uri.find_proxy(env)
+    rescue URI::Error
+      raise "Invalid #{uri.scheme}_proxy configuration", cause: nil
     end
   end
 
