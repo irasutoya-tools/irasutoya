@@ -308,6 +308,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'a one-byte payload' => "\x21\xf9\x01\x00\x00",
+    'an extra sub-block before the terminator' => "\x21\xf9\x04\x00\x00\x00\x00\x01\x00\x00"
+  }.each do |problem, extension|
+    it "rejects a GIF with #{problem} in its graphic control extension and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      body[19, 8] = extension.b
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects a JPEG with truncated entropy data when the decoder is available' do
     begin
       require 'irasutoya/jpeg_decoder'
