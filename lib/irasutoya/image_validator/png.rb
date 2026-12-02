@@ -175,6 +175,7 @@ module Irasutoya
           type = header.byteslice(4, 4)
           return unless length.is_a?(Integer)
           return unless type&.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
+          return if %w[acTL fcTL fdAT].include?(type)
           return if file.pos + length + 4 > end_offset
 
           data = read_png_chunk_payload(file, length, type)
