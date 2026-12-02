@@ -51,8 +51,34 @@ RSpec.describe 'Release workflow' do
     expect(steps.index(notes_step)).to be < steps.index(publish)
 
     Tempfile.create do |summary|
-      expected_notes = "## [2.0.5] - 2026-12-01\n\n- Release note.\n"
-      changelog = "## [Unreleased]\n\n- Future note.\n\n#{expected_notes}\n## [2.0.4] - 2026-11-14\n- Older note.\n"
+      expected_notes = <<~MARKDOWN
+        ## [2.0.5] - 2026-12-01
+
+        ```markdown
+        ## Example heading
+        ```
+
+          ~~~~markdown
+        ~~~
+        ````
+        ~~~~text
+        ## Another example heading
+          ~~~~~
+
+        - Release note.
+      MARKDOWN
+      changelog = <<~MARKDOWN
+        ## [Unreleased]
+
+        ```markdown
+        ## [2.0.5] - 2026-12-01
+        - Example note.
+        ```
+
+        #{expected_notes}
+        ## [2.0.4] - 2026-11-14
+        - Older note.
+      MARKDOWN
 
       with_proposed_release(changelog) do |directory|
         output, status = run_step(notes_step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
@@ -74,7 +100,8 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
-    'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n"
+    'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
+    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n"
   }.each do |kind, entry|
     it "rejects #{kind} changelog entries in CI and before publishing" do
       with_proposed_release("#{entry}## [2.0.4] - 2026-11-14\n- Older note.\n") do |directory|
