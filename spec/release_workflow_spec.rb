@@ -1,12 +1,18 @@
 # frozen_string_literal: true
 
+require 'fileutils'
 require 'open3'
 require 'tempfile'
+require 'tmpdir'
 require 'yaml'
 
 RSpec.describe 'Release workflow' do
   let(:project) { File.expand_path('..', __dir__) }
   let(:workflow) { YAML.safe_load_file(File.join(project, '.github/workflows/release.yaml')) }
+  let(:ci) { YAML.safe_load_file(File.join(project, '.github/workflows/test.yml')) }
+  let(:validation_step) do
+    ci.dig('jobs', 'lint', 'steps').find { |step| step['name'] == 'Validate release changelog' }
+  end
   let(:notes_step) do
     workflow.dig('jobs', 'push', 'steps').find { |step| step['name'] == 'Write release notes to the job summary' }
   end
@@ -31,7 +37,6 @@ RSpec.describe 'Release workflow' do
 
   it 'uses the repository Ruby version and tests it in CI' do
     ruby_version = File.read(File.join(project, '.ruby-version')).strip
-    ci = YAML.safe_load_file(File.join(project, '.github/workflows/test.yml'))
     steps = workflow.fetch('jobs').fetch('push').fetch('steps')
     setup = steps.find { |step| step['uses']&.start_with?('ruby/setup-ruby@') }
     tested_versions = ci.dig('jobs', 'test', 'strategy', 'matrix', 'ruby')
@@ -46,20 +51,69 @@ RSpec.describe 'Release workflow' do
     expect(steps.index(notes_step)).to be < steps.index(publish)
 
     Tempfile.create do |summary|
-      output, status = run_release_notes('v2.0.3', summary.path)
-      expect(status).to be_success, output
-      notes = summary.read
-      expect(notes).to start_with('## [2.0.3] - 2026-02-03').and include('### Fixed', 'description_from')
-      expect(notes).not_to include('## [2.0.4]', '## [2.0.2]')
+      expected_notes = <<~MARKDOWN
+        ## [2.0.5] - 2026-12-01
+
+        ```markdown
+        ## Example heading
+        ```
+
+          ~~~~markdown
+        ~~~
+        ````
+        ~~~~text
+        ## Another example heading
+          ~~~~~
+
+        - Release note.
+      MARKDOWN
+      changelog = <<~MARKDOWN
+        ## [Unreleased]
+
+        ```markdown
+        ## [2.0.5] - 2026-12-01
+        - Example note.
+        ```
+
+        #{expected_notes}
+        ## [2.0.4] - 2026-11-14
+        - Older note.
+      MARKDOWN
+
+      with_proposed_release(changelog) do |directory|
+        output, status = run_step(notes_step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+        expect(status).to be_success, output
+        expect(summary.read).to eq(expected_notes)
+
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
     end
   end
 
-  it 'rejects a version without a changelog entry' do
-    Tempfile.create do |summary|
-      output, status = run_release_notes('v0.0.0', summary.path)
-      expect(status).not_to be_success
-      expect(output).to include('CHANGELOG.md must contain release notes for 0.0.0.')
-      expect(summary.read).to be_empty
+  it 'validates the current gemspec version in CI' do
+    output, status = run_step(validation_step, project)
+    expect(status).to be_success, output
+  end
+
+  {
+    'missing' => '',
+    'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
+    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n"
+  }.each do |kind, entry|
+    it "rejects #{kind} changelog entries in CI and before publishing" do
+      with_proposed_release("#{entry}## [2.0.4] - 2026-11-14\n- Older note.\n") do |directory|
+        Tempfile.create do |summary|
+          [validation_step, notes_step].each do |step|
+            output, status = run_step(step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+            expect(status).not_to be_success
+            expect(output).to include('CHANGELOG.md must contain release notes for 2.0.5.')
+          end
+          expect(summary.read).to be_empty
+        end
+      end
     end
   end
 
@@ -72,11 +126,22 @@ RSpec.describe 'Release workflow' do
   end
 
   def run_tag_check(step, tag)
-    Open3.capture2e({ 'GITHUB_REF_NAME' => tag }, 'bash', '-e', '-c', step.fetch('run'), chdir: project).last
+    run_step(step, project, 'GITHUB_REF_NAME' => tag).last
   end
 
-  def run_release_notes(tag, summary_path)
-    env = { 'GITHUB_REF_NAME' => tag, 'GITHUB_STEP_SUMMARY' => summary_path }
-    Open3.capture2e(env, 'bash', '-e', '-c', notes_step.fetch('run'), chdir: project)
+  def run_step(step, directory, env = {})
+    Open3.capture2e(env, 'bash', '-e', '-c', step.fetch('run'), chdir: directory)
+  end
+
+  def with_proposed_release(changelog)
+    Dir.mktmpdir do |directory|
+      script = '.github/scripts/release_notes.rb'
+      FileUtils.mkdir_p(File.join(directory, File.dirname(script)))
+      FileUtils.cp(File.join(project, script), File.join(directory, script))
+      gemspec = "Gem::Specification.new { |spec| spec.version = '2.0.5' }\n"
+      File.write(File.join(directory, 'irasutoya.gemspec'), gemspec)
+      File.write(File.join(directory, 'CHANGELOG.md'), changelog)
+      yield directory
+    end
   end
 end
