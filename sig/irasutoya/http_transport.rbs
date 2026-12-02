@@ -13,7 +13,10 @@ module Irasutoya
   end
 
   module ChunkedReadGuard : _ChunkSocket
+    @chunk_read_error: (ResponseTooLargeError | Zlib::Error)?
+
     def read: (Integer, ?untyped, ?bool) -> untyped
+    private def abort_chunk_cleanup: () -> void
   end
 
   class ProxyDecisions

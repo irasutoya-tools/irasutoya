@@ -1,0 +1,38 @@
+module Irasutoya
+  module ImageValidator
+    module Gif
+      def self.matches?: (String header) -> bool
+      def self.valid?: (image_io file) -> bool
+      private def self.gif_blocks_valid?: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
+      private def self.gif_extension_valid?: (image_io file) -> bool
+      private def self.gif_image_valid?: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
+      private def self.gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
+      private def self.gif_image_data_valid?: (image_io file, Integer pixel_count, Integer palette_entries) -> bool
+      private def self.gif_color_table_entries: (image_io file, Integer flags) -> Integer?
+      private def self.gif_sub_blocks_valid?: (image_io file) ?{ (String) -> void } -> bool
+
+      class GifLzwValidator
+        @data: String
+        @minimum_width: Integer
+        @remaining_pixels: Integer
+        @palette_entries: Integer
+        @clear_code: Integer
+        @end_code: Integer
+        @lengths: Array[Integer]
+        @bit_offset: Integer
+        @width: Integer
+        @next_code: Integer
+        @previous_length: Integer
+
+        def initialize: (String data, Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
+        def valid?: -> bool
+        private def reset_dictionary: -> void
+        private def read_code: -> Integer?
+        private def read_bits: (Integer byte) -> Integer
+        private def consume_code?: (Integer code) -> bool
+        private def code_length: (Integer code) -> Integer?
+        private def add_entry: -> void
+      end
+    end
+  end
+end
