@@ -11,12 +11,26 @@ module Irasutoya
 
   module ChunkedReadGuard
     def read(...)
+      abort_chunk_cleanup
+      begin
+        super
+      rescue Zlib::Error => e
+        @chunk_decode_error = e
+        raise
+      end
+    end
+
+    private
+
+    def abort_chunk_cleanup
       # Net::HTTP reads the chunk terminator in an ensure block.
       error = $ERROR_INFO
-      close if error.is_a?(FetchDeadlineExceeded)
-      raise error if error.is_a?(FetchDeadlineExceeded) || (error.is_a?(Zlib::Error) && closed?)
+      decode_error = @chunk_decode_error
+      @chunk_decode_error = nil
+      return unless error && (error.is_a?(FetchDeadlineExceeded) || decode_error.equal?(error))
 
-      super
+      close unless closed?
+      raise error
     end
   end
 

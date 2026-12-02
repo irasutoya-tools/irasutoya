@@ -83,7 +83,7 @@ module Irasutoya
     private_class_method :connection_deadline
 
     def self.request_at(uri, follow_redirects, ip_address, deadline = nil)
-      body = Array.new(1) # $ Result?
+      body = Array.new(1)
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address, connect_deadline: deadline) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
           next complete_redirect(reply) { return redirect_location(reply) }

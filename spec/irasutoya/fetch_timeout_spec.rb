@@ -57,38 +57,50 @@ RSpec.describe 'Illustration fetch deadlines' do
     expect(@worker.join(1)).to be(@worker)
   end
 
-  it 'preserves a gzip decoding error when the chunk terminator never arrives' do
-    public_ip = '8.8.8.8'
-    allow(Addrinfo).to receive(:getaddrinfo)
-      .with('www.irasutoya.com', 443, nil, :STREAM)
-      .and_return([Addrinfo.tcp(public_ip, 443)])
-    allow(TCPSocket).to receive(:open).and_call_original
-    allow(TCPSocket).to receive(:open)
-      .with(public_ip, server.addr[1], any_args).and_wrap_original do |open, _, *args, **kwargs|
-      open.call('127.0.0.1', *args, **kwargs)
-    end
+  { 'gzip' => Zlib.method(:gzip), 'deflate' => Zlib.method(:deflate) }.each do |encoding, compressor|
+    it "preserves a #{encoding} decoding error when the chunk terminator never arrives" do
+      public_ip = '8.8.8.8'
+      allow(Addrinfo).to receive(:getaddrinfo)
+        .with('www.irasutoya.com', 443, nil, :STREAM)
+        .and_return([Addrinfo.tcp(public_ip, 443)])
+      allow(TCPSocket).to receive(:open).and_call_original
+      allow(TCPSocket).to receive(:open)
+        .with(public_ip, server.addr[1], any_args).and_wrap_original do |open, _, *args, **kwargs|
+        open.call('127.0.0.1', *args, **kwargs)
+      end
 
-    malformed = lambda do |socket|
-      socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
-      expect(socket.read).to eq('')
-    end
-    image = File.binread('spec/files/images/pixel.png')
-    serve(malformed, response('200 OK', body: image, delay: 0))
-    illustration = Irasutoya::Irasuto.new(
-      url: trusted_url, title: '', description: '',
-      image_urls: ["#{trusted_url}/broken.png", "#{trusted_url}/next.png"]
-    )
+      malformed = lambda do |socket|
+        socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nTransfer-Encoding: chunked\r\n\r\n4\r\noops")
+        expect(socket.read).to eq('')
+      end
+      image = File.binread('spec/files/images/pixel.png')
+      valid = lambda do |socket|
+        compressed = compressor.call(image)
+        socket.write("HTTP/1.1 200 OK\r\nContent-Encoding: #{encoding}\r\nTransfer-Encoding: chunked\r\n\r\n",
+                     "#{compressed.bytesize.to_s(16)}\r\n", compressed, "\r\n0\r\n\r\n")
+      end
+      serve(malformed, valid)
+      illustration = Irasutoya::Irasuto.new(
+        url: trusted_url, title: '', description: '',
+        image_urls: ["#{trusted_url}/broken.png", "#{trusted_url}/next.png"]
+      )
 
-    Tempfile.create('irasuto-image') do |file|
-      expect { illustration.download_image(file.path) }.to raise_error(Zlib::DataError)
-      expect(File.binread(file.path)).to be_empty
-
-      illustration.download_image(file.path, index: 1)
-      expect(File.binread(file.path)).to eq(image)
+      Tempfile.create('irasuto-image') do |file|
+        expect do
+          begin
+            illustration.download_image(file.path)
+          rescue Zlib::DataError
+            expect(File.binread(file.path)).to be_empty
+            illustration.download_image(file.path, index: 1)
+            raise
+          end
+        end.to raise_error(Zlib::DataError)
+        expect(File.binread(file.path)).to eq(image)
+      end
+      expect(@worker.join(1)).to be(@worker)
+      expect(@requests.pop(true)).to start_with('GET /broken.png ')
+      expect(@requests.pop(true)).to start_with('GET /next.png ')
     end
-    expect(@worker.join(1)).to be(@worker)
-    expect(@requests.pop(true)).to start_with('GET /broken.png ')
-    expect(@requests.pop(true)).to start_with('GET /next.png ')
   end
 
   it 'shares the deadline across redirects' do
