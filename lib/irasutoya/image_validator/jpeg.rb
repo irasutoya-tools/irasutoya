@@ -3,6 +3,11 @@
 module Irasutoya
   module ImageValidator
     module Jpeg
+      # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
+      SCAN_MARKER = /\A(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
+      RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      private_constant :SCAN_MARKER, :RESTART_MARKERS
+
       class << self
         def matches?(header)
           header.start_with?("\xff\xd8\xff".b)
@@ -106,15 +111,20 @@ module Irasutoya
           !!(components&.positive? && segment.bytesize == 4 + (2 * components))
         end
 
-        def read_jpeg_scan(file)
+        def read_jpeg_scan(file) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
           has_data = false
-          while (byte = file.getbyte)
-            if byte == 0xff
-              marker = jpeg_marker_code(file)
-              next if (0xd0..0xd7).cover?(marker)
-              return has_data ? marker : nil unless marker&.zero?
+          while (chunk = file.read(16 * 1024))
+            match = SCAN_MARKER.match(chunk)
+            has_data ||= !RESTART_MARKERS.match?(match ? match.pre_match : chunk)
+            next unless match
+
+            # Resume just after the first prefix byte so fill bytes can extend past this chunk.
+            file.seek(match.begin(0).to_i + 1 - chunk.bytesize, IO::SEEK_CUR)
+            case (marker = jpeg_marker_code(file))
+            when 0 then has_data = true
+            when 0xd0..0xd7 then next
+            else return has_data ? marker : nil
             end
-            has_data = true
           end
           nil
         end
