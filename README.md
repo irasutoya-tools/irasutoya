@@ -1,5 +1,7 @@
 # Irasutoya
 
+Irasutoya is a gem for Ruby developers who want to find [いらすとや](https://www.irasutoya.com) illustrations and fetch their details from code.
+
 [![test](https://github.com/irasutoya-tools/irasutoya/actions/workflows/test.yml/badge.svg)](https://github.com/irasutoya-tools/irasutoya/actions/workflows/test.yml)
 [![Gem Version](https://badge.fury.io/rb/irasutoya.svg)](https://badge.fury.io/rb/irasutoya)
 [![Code Climate](https://codeclimate.com/github/irasutoya-tools/irasutoya/badges/gpa.svg)](https://codeclimate.com/github/irasutoya-tools/irasutoya)
@@ -10,8 +12,6 @@
 <p align="center">
   <img src="https://1.bp.blogspot.com/-QU1PrEXerMg/XWS5ZxD-tsI/AAAAAAABUR4/1EuTP776BowewKdMAgnAUpUB5m3O7ve-ACLcBGAs/s1600/computer_screen_programming.png" width="400"/>
 </p>
-
-`Irasutoya` is ruby library for [いらすとや](https://www.irasutoya.com)
 
 ## Features
 
