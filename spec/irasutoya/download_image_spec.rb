@@ -341,16 +341,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a JPEG with truncated entropy data when the decoder is available' do
-    begin
+  it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
+    jpeg = File.binread('spec/files/images/pixel.jpeg')
+    body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))
+
+    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  context 'when the JPEG decoder is available' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+
+    before do
       require 'irasutoya/jpeg_decoder'
     rescue LoadError
       skip 'TurboJPEG is unavailable'
     end
 
-    body = File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) + "\xff\xd9".b
-    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image')
+    it 'rejects a JPEG with truncated entropy data' do
+      body = jpeg.byteslice(0...-5) + "\xff\xd9".b
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
+    it 'rejects a JPEG with an invalid frame sampling factor and preserves the destination' do
+      frame = jpeg.index("\xff\xc0".b)
+      jpeg.setbyte(frame + 11, 0)
+
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
   end
 
   {
