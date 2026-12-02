@@ -71,6 +71,19 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  {
+    'accepts out-of-range padding bits' => ["\x01\x12\x1d".b, true],
+    'rejects an out-of-range second sample in a full byte' => ["\x01\x13\x1c".b, false],
+    'rejects an out-of-range sample in the final byte' => ["\x01\x12\x2d".b, false]
+  }.each do |behavior, (scanline, valid)|
+    it "#{behavior} in an ordinary packed PNG row" do
+      ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate(scanline))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat + png.byteslice(-12, 12)
+      expect(valid_image?(body)).to eq(valid)
+    end
+  end
+
   [false, true].each do |invalid|
     it "#{invalid ? 'rejects invalid indices' : 'ignores unused padding bits'} in packed Adam7 rows" do
       ihdr = [2, 2, 2, 3, 0, 0, 1].pack('NNCCCCC')

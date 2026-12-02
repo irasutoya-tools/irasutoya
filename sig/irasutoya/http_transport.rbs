@@ -91,11 +91,13 @@ module Irasutoya
     @proxy_decisions: ProxyDecisions
 
     def request: (URI::HTTP, ?ip_address: String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def preferred_pinned_address: (URI::HTTP, Array[String]) -> String?
     def initialize: (?max_connections: Integer, ?max_total_connections: Integer) -> void
     def close_inherited_connections: () -> void
 
     private
 
+    def connection_key: (URI::HTTP, URI::Generic?, String?) -> origin
     def connection_limit: (Integer) -> Integer
     def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
     def acquire_session: (origin) -> HttpSession
