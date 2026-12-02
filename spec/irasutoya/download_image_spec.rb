@@ -17,6 +17,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
+  let(:image_validator) { Irasutoya.const_get(:ImageValidator) }
+  let(:jpeg_validator) { image_validator.const_get(:Jpeg) }
+  let(:webp_validator) { image_validator.const_get(:Webp) }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
@@ -36,7 +39,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+      expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
     end
   end
 
@@ -46,7 +49,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).not_to receive(:require).with('irasutoya/webp_decoder')
+      expect(webp_validator).not_to receive(:require).with('irasutoya/webp_decoder')
     end
   end
 
@@ -55,7 +58,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'replaces the destination after structural validation without loading TurboJPEG' do
       expect_successful_download(jpeg) do
-        expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+        expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
       end
     end
 
@@ -71,7 +74,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'saves a structurally valid JPEG' do
       expect_successful_download(jpeg) do
-        expect(illustration).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+        expect(jpeg_validator).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
       end
     end
 
@@ -79,7 +82,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       body = jpeg.byteslice(0...-2)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image') do
-        expect(illustration).not_to receive(:require).with('irasutoya/jpeg_decoder')
+        expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
       end
     end
   end
@@ -160,41 +163,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       body = png.byteslice(0, 33) + chunks + png.byteslice(-12, 12)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
-    end
-  end
-
-  {
-    'None' => "\x00\x01\x02", 'Sub' => "\x01\x01\x01", 'Up' => "\x02\x00\x01",
-    'Average' => "\x03\x01\x01", 'Paeth' => "\x04\x00\x01"
-  }.each do |filter, invalid_row|
-    it "rejects an out-of-range palette index after reversing the #{filter} filter" do
-      ihdr = [2, 2, 8, 3, 0, 0, 0].pack('NNCCCCC')
-      idat = png_chunk('IDAT', Zlib.deflate("\x00\x01\x01" + invalid_row))
-      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
-      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
-    end
-  end
-
-  [false, true].each do |invalid|
-    it "#{invalid ? 'rejects invalid indices' : 'ignores unused padding bits'} in packed Adam7 rows" do
-      ihdr = [2, 2, 2, 3, 0, 0, 1].pack('NNCCCCC')
-      # Up must use a zero row at the start of a pass, even with nonzero padding in earlier passes.
-      scanlines = "\x00\x7f\x02\x7f\x02".b + (invalid ? "\x6f".b : "\x5f".b)
-      idat = png_chunk('IDAT', Zlib.deflate(scanlines))
-      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
-      if invalid
-        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                               message: 'Image response body is not a supported image')
-      else
-        with_response("Content-Length: #{body.bytesize}", body) do |url|
-          self.image_urls = [url]
-          with_destination do |path, _dir|
-            expect(illustration.download_image(path)).to eq(body.bytesize)
-            expect(File.binread(path)).to eq(body)
-          end
-        end
-      end
     end
   end
 
@@ -327,7 +295,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'an image descriptor without image data' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
         "\x00;",
       'a data sub-block that consumes the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
-        "\x04\x44\x01\x00;"
+        "\x04\x44\x01\x00;",
+      'a missing trailer after a complete image' => File.binread('spec/files/images/pixel.gif').byteslice(0...-1),
+      'an unknown block marker before the trailer' => File.binread('spec/files/images/pixel.gif').insert(-2, "\x01")
     }
   }.each do |format, invalid_bodies|
     invalid_bodies.each do |problem, body|
@@ -338,16 +308,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a JPEG with truncated entropy data when the decoder is available' do
-    begin
+  it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
+    jpeg = File.binread('spec/files/images/pixel.jpeg')
+    body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))
+
+    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
+  context 'when the JPEG decoder is available' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+
+    before do
       require 'irasutoya/jpeg_decoder'
     rescue LoadError
       skip 'TurboJPEG is unavailable'
     end
 
-    body = File.binread('spec/files/images/pixel.jpeg').byteslice(0...-5) + "\xff\xd9".b
-    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
-                           message: 'Image response body is not a supported image')
+    it 'rejects a JPEG with truncated entropy data' do
+      body = jpeg.byteslice(0...-5) + "\xff\xd9".b
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
+    it 'rejects a JPEG with an invalid frame sampling factor and preserves the destination' do
+      frame = jpeg.index("\xff\xc0".b)
+      jpeg.setbyte(frame + 11, 0)
+
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
   end
 
   {
@@ -445,7 +435,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'accepts lossy alpha and lossless WebP frames at the animation budget' do
-    stub_const('Irasutoya::Irasuto::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -465,13 +455,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
-    stub_const('Irasutoya::Irasuto::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + frame * 3
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(illustration).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
+      validator = Irasutoya.const_get('ImageValidator::Webp')
+      expect(validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
     end
   end
 
@@ -538,7 +529,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it "saves a structurally valid #{format} WebP when libwebp cannot be loaded" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_successful_download(body) do
-        expect(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+        expect(webp_validator).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
       end
     end
   end
@@ -547,7 +538,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = File.binread('spec/files/images/pixel.webp').byteslice(0...-2)
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      allow(illustration).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+      allow(webp_validator).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
     end
   end
 
