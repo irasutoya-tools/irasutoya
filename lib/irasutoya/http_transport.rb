@@ -208,7 +208,7 @@ module Irasutoya
     end
   end
 
-  class HttpSessionPool
+  class HttpSessionPool # rubocop:disable Metrics/ClassLength
     include HttpResponseBody
 
     MAX_CONNECTIONS_PER_ORIGIN = 4
@@ -221,9 +221,21 @@ module Irasutoya
       proxy = @proxy_decisions.resolve(uri) unless ip_address
       raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
 
-      # @type var key: origin
-      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address]
+      key = connection_key(uri, proxy, ip_address)
       with_session(key) { |session| session.request(uri, proxy, ip_address, connect_deadline, &) }
+    end
+
+    def preferred_pinned_address(uri, ip_addresses)
+      @lock.synchronize do
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ip_addresses.find do |ip_address|
+          key = connection_key(uri, nil, ip_address)
+          @sessions.fetch(key, []).any? do |session|
+            idle = @idle_sessions[session]
+            idle && idle[1] > now && session.reusable_connection?
+          end
+        end
+      end
     end
 
     def close_inherited_connections
@@ -244,6 +256,10 @@ module Irasutoya
     end
 
     private
+
+    def connection_key(uri, proxy, ip_address)
+      [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address] # : origin
+    end
 
     def connection_limit(limit)
       raise ArgumentError, 'Connection limit must be a positive integer' unless limit.is_a?(Integer) && limit.positive?
@@ -336,6 +352,21 @@ module Irasutoya
     end
   end
 
+  module ConnectionDeadline
+    attr_writer :connect_deadline
+
+    private
+
+    def connect
+      return super unless (deadline = @connect_deadline)
+
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
+
+      Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { super }
+    end
+  end
+
   class HttpSession
     IDLE_TIMEOUT = 5.0
 
@@ -345,13 +376,17 @@ module Irasutoya
     end
 
     def request(uri, proxy, ip_address, connect_deadline = nil)
+      response_started = false
       http = session_for(uri, proxy, ip_address, connect_deadline)
-      response = http.request_get(uri.request_uri) { |reply| yield http, reply }
-      completed = true
-      response
+      response = http.request_get(uri.request_uri) do |reply|
+        response_started = true
+        yield http, reply
+      end
+    rescue SystemCallError, Net::OpenTimeout, EOFError => e
+      raise(ip_address && !response_started ? PinnedConnectionError.new(e.message) : e)
     ensure
       # An early return or exception can leave an unread body on the wire.
-      close unless completed
+      close unless response
     end
 
     def close
@@ -368,24 +403,16 @@ module Irasutoya
     private
 
     def session_for(uri, proxy, ip_address, connect_deadline)
-      return @http if @http&.started?
-
-      @http = build_http(uri, proxy)
-      @http.ipaddr = ip_address if ip_address
-      start_http(connect_deadline)
-    rescue SystemCallError, Net::OpenTimeout => e
-      raise unless ip_address
-
-      raise PinnedConnectionError, e.message
-    end
-
-    def start_http(connect_deadline)
-      return @http.start unless connect_deadline
-
-      remaining = connect_deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
-
-      Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { @http.start }
+      unless @http&.started?
+        @http = build_http(uri, proxy)
+        if ip_address
+          @http.extend(ConnectionDeadline)
+          @http.ipaddr = ip_address
+        end
+      end
+      @http.connect_deadline = connect_deadline if ip_address
+      @http.start unless @http.started?
+      @http
     end
 
     def build_http(uri, proxy)
@@ -410,5 +437,5 @@ module Irasutoya
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
   private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
-                   :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
+                   :SessionWaiters, :HttpSessionPool, :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end

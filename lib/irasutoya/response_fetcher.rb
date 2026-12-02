@@ -64,6 +64,7 @@ module Irasutoya
     def self.request(uri, follow_redirects, ip_addresses, deadline, &)
       return request_at(uri, follow_redirects, nil, &) unless ip_addresses
 
+      ip_addresses = prioritize_pinned_address(uri, ip_addresses)
       ip_addresses.each_with_index do |ip_address, index|
         connect_deadline = connection_deadline(deadline, ip_addresses.size - index)
         return request_at(uri, follow_redirects, ip_address, connect_deadline, &)
@@ -73,6 +74,12 @@ module Irasutoya
       raise ArgumentError, 'Expected at least one validated IP address'
     end
     private_class_method :request
+
+    def self.prioritize_pinned_address(uri, ip_addresses)
+      preferred = HTTP_TRANSPORT.preferred_pinned_address(uri, ip_addresses)
+      preferred ? [preferred, *ip_addresses.reject { |ip| ip == preferred }] : ip_addresses
+    end
+    private_class_method :prioritize_pinned_address
 
     def self.connection_deadline(deadline, remaining_addresses)
       return unless deadline && remaining_addresses > 1

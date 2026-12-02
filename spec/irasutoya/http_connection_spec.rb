@@ -2,6 +2,7 @@
 
 require 'openssl'
 require 'socket'
+require 'tempfile'
 require 'timeout'
 
 RSpec.describe 'Illustration HTTP connections' do
@@ -283,6 +284,111 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(disconnections.pop).to equal(sockets.first)
   end
 
+  context 'with multiple public image addresses' do
+    let(:port) { listener.addr[1] }
+    let(:primary_ip) { '8.8.8.8' }
+    let(:fallback_ip) { '8.8.4.4' }
+    let(:image) { File.binread('spec/files/images/pixel.png') }
+    let(:image_response) do
+      "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: #{image.bytesize}\r\n\r\n#{image}"
+    end
+    let(:illustration) do
+      Irasutoya::Irasuto.new(url: "#{trusted_origin}/detail", title: 'Illustration', description: '',
+                             image_urls: ["http://images.example:#{port}/image.png"])
+    end
+
+    before do
+      allow(self).to receive(:response_for).and_call_original
+      allow(self).to receive(:response_for).with('/image.png').and_return(image_response)
+      expect(TCPSocket).to receive(:open).with(primary_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+      expect_local_image_connection(fallback_ip)
+    end
+
+    it 'reuses the fallback socket after validating both addresses again' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+
+      socket = download_image_on_socket
+      expect(download_image_on_socket).to equal(socket)
+    end
+
+    it 'connects to the newly validated address when DNS drops the idle socket address' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip])
+      expect_local_image_connection(primary_ip)
+
+      socket = download_image_on_socket
+      expect(download_image_on_socket).not_to equal(socket)
+    end
+
+    it 'falls back when reconnecting to the preferred address fails' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      expect(TCPSocket).to receive(:open).with(fallback_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+      expect_local_image_connection(primary_ip)
+
+      socket = download_image_on_socket
+      socket.shutdown(Socket::SHUT_RDWR)
+      expect(download_image_on_socket).not_to equal(socket)
+    end
+
+    it 'tries the next validated address when reconnecting to the preferred address stalls' do
+      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      expect(TCPSocket).to receive(:open).with(fallback_ip, port, any_args).ordered { sleep }
+      expect_local_image_connection(primary_ip)
+
+      socket = download_image_on_socket
+      socket.shutdown(Socket::SHUT_RDWR)
+      expect(download_image_on_socket).not_to equal(socket)
+    end
+
+    it 'falls back when the preferred address closes before responding on both attempts' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      expect_local_image_connection(fallback_ip)
+      expect_local_image_connection(primary_ip)
+      socket = download_image_on_socket
+      allow(self).to receive(:response_for).with('/image.png').and_return(nil, nil, image_response)
+
+      Tempfile.create('irasuto-image') do |file|
+        expect(illustration.download_image(file.path)).to eq(image.bytesize)
+        expect(File.binread(file.path)).to eq(image)
+      end
+
+      attempted_sockets = Array.new(3) { requests.pop(true) }
+      expect(attempted_sockets.first).to equal(socket)
+      expect(attempted_sockets.uniq.size).to eq(3)
+      expect(requests).to be_empty
+    end
+
+    it 'raises EOF without retrying when the preferred address truncates the response body' do
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      socket = download_image_on_socket
+      url = "http://images.example:#{port}/truncated"
+
+      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 100) { |_| } }.to raise_error(EOFError)
+
+      expect(requests.pop(true)).to equal(socket)
+      expect(requests).to be_empty
+    end
+
+    def expect_image_dns(*answers)
+      addresses = answers.map { |ips| ips.map { |ip| Addrinfo.tcp(ip, port) } }
+      expect(Addrinfo).to receive(:getaddrinfo).with('images.example', port, nil, :STREAM).and_return(*addresses)
+    end
+
+    def expect_local_image_connection(ip)
+      connection = expect(TCPSocket).to receive(:open).with(ip, port, any_args).ordered
+      connection.and_wrap_original do |open, _, *args, **kwargs|
+        open.call('127.0.0.1', *args, **kwargs)
+      end
+    end
+
+    def download_image_on_socket
+      Tempfile.create('irasuto-image') do |file|
+        expect(illustration.download_image(file.path)).to eq(image.bytesize)
+      end
+      requests.pop(true)
+    end
+  end
+
   it 'closes idle connections without waiting for another request' do
     session_class = Irasutoya.const_get(:HttpSession)
     stub_const("#{session_class}::IDLE_TIMEOUT", 0.1)
@@ -497,7 +603,8 @@ RSpec.describe 'Illustration HTTP connections' do
       path = request.split.fetch(1)
       nil until ["\r\n", nil].include?(socket.gets)
       requests << socket
-      response = response_for(path)
+      break unless (response = response_for(path))
+
       if path == '/stalled-chunk'
         socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na")
         release_body.pop
