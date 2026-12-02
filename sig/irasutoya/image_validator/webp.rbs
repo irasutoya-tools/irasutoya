@@ -1,0 +1,33 @@
+module Irasutoya
+  module ImageValidator
+    module Webp
+      MAX_WEBP_ANIMATION_PIXELS: Integer
+      MAX_WEBP_CANVAS_PIXELS: Integer
+
+      def self.matches?: (String header) -> bool
+      def self.valid?: (image_io file, String header, Integer bytes) -> bool
+      private def self.webp_extended_valid?: (image_io file, Integer bytes) -> bool
+      private def self.webp_chunks_valid?: (image_io file, Integer end_offset, ?dimensions: [Integer, Integer]?) -> bool
+      private def self.webp_chunk_result: (image_io file, Integer end_offset, [Integer, Integer]? dimensions) -> bool?
+      private def self.webp_alpha_frame_valid?: (image_io file, Integer length, Integer end_offset, [Integer, Integer]? dimensions) -> bool
+      private def self.read_webp_reconstruction_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?
+      private def self.webp_image_chunk?: (image_io file, String type, Integer length, [Integer, Integer]? dimensions) -> bool?
+      private def self.webp_vp8_valid?: (image_io file, Integer length, ?alpha: String?, ?dimensions: [Integer, Integer]?) -> bool
+      private def self.webp_vp8_dimensions: (String payload) -> [Integer, Integer]
+      private def self.webp_vp8_frame_tag_valid?: (Integer frame_tag, Integer payload_size) -> bool
+      private def self.webp_vp8l_valid?: (image_io file, Integer length, [Integer, Integer]? dimensions) -> bool
+      private def self.webp_alpha_chunks: (Integer width, Integer height, String alpha) -> String
+      private def self.webp_chunk: (String type, String payload) -> String
+      private def self.webp_image_data_valid?: (String chunks, Integer width, Integer height) -> bool
+      private def self.load_webp_decoder: () -> bool
+      private def self.webp_vp8l_flags: (String payload) -> Integer?
+      private def self.read_webp_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?
+      private def self.webp_animation_valid?: (image_io file, Integer end_offset, [Integer, Integer] canvas) -> bool
+      private def self.webp_animation_chunk: (image_io file, Integer end_offset, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer | nil)
+      private def self.webp_animation_chunk_result: (image_io file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer | nil)
+      private def self.webp_frame_pixels: (image_io file, Integer payload_end, [Integer, Integer] canvas, Integer remaining_pixels) -> Integer?
+      private def self.webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
+      private def self.webp_uint24: (String data, Integer offset) -> Integer
+    end
+  end
+end
