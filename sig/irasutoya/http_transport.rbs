@@ -13,7 +13,10 @@ module Irasutoya
   end
 
   module ChunkedReadGuard : _ChunkSocket
+    @chunk_decode_error: Zlib::Error?
+
     def read: (Integer, ?untyped, ?bool) -> untyped
+    private def abort_chunk_cleanup: () -> void
   end
 
   class ProxyDecisions
@@ -35,6 +38,7 @@ module Irasutoya
     def remember: (destination, proxy_settings, URI::Generic?) -> void
     def monotonic_time: () -> Float
     def find_proxy: (URI::HTTP, proxy_settings) -> URI::Generic?
+    def parse_proxy: (URI::HTTP, untyped) -> URI::Generic?
   end
 
   module GzipResponse
