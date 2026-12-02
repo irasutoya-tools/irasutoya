@@ -35,14 +35,5 @@ jobs:
             end
           '
       - name: Write release notes to the job summary
-        run: |
-          ruby -e '
-            version = ENV.fetch("GITHUB_REF_NAME").delete_prefix("v")
-            heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
-            title, *lines = File.readlines("CHANGELOG.md").drop_while { |line| !heading.match?(line) }
-            notes = lines.take_while { |line| !line.start_with?("## ") }.join.rstrip
-            abort "CHANGELOG.md must contain release notes for #{version}." if notes.empty?
-
-            File.open(ENV.fetch("GITHUB_STEP_SUMMARY"), "a") { |summary| summary.puts title, notes }
-          '
+        run: ruby .github/scripts/release_notes.rb >> "$GITHUB_STEP_SUMMARY"
       - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1
