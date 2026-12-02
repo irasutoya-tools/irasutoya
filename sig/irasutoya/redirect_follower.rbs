@@ -3,11 +3,12 @@ module Irasutoya
     REDIRECT_CODES: Array[String]
 
     class Redirect
-      attr_reader uri: untyped
+      attr_reader uri: URI::HTTP
 
-      def initialize: (untyped) -> void
+      def initialize: (URI::HTTP) -> void
     end
 
-    def self.follow: [Result] (untyped, Integer, ?too_many_redirects_message: String) { (untyped) -> (Result | Redirect) } -> Result
+    def self.follow: [Result] (URI::HTTP, Integer, ?too_many_redirects_message: String, ?cycle_message: String) { (URI::HTTP) -> (Result | Redirect) } -> Result
+    private def self.request_identity: (URI::HTTP) -> [String?, String?, Integer?, String]
   end
 end
