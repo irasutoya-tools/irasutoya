@@ -241,15 +241,36 @@ RSpec.describe 'Page loading overrides' do
     include_examples 'detail post validation'
     include_examples 'a deadline for the fetch override'
 
-    it 'resolves relative images when a document-only parser override calls super' do
-      html = '<div class="post"><div class="title"><h2>Cat</h2></div><div class="entry"><img src="cat.png"></div></div>'
-      redirected_document = Nokogiri::HTML.parse(html, 'https://example.com/archive/post.html')
-      allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(redirected_document)
-      receiver.define_singleton_method(:parse_show_page) { |document:| super(document: document) }
+    describe 'a document-only parser override that calls super' do
+      let(:html) do
+        '<div class="post"><div class="title"><h2>Cat</h2></div><div class="entry"><img src="cat.png"></div></div>'
+      end
 
-      expect(illustration).to have_attributes(
-        url: detail_url, title: 'Cat', image_url: 'https://example.com/archive/cat.png'
-      )
+      before do
+        document = Nokogiri::HTML.parse(html, document_url)
+        allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(document)
+        receiver.define_singleton_method(:parse_show_page) { |document:| super(document: document) }
+      end
+
+      context 'when the document has a final URL' do
+        let(:document_url) { 'https://example.com/archive/post.html' }
+
+        it 'resolves relative images against the final URL' do
+          expect(illustration).to have_attributes(
+            url: detail_url, title: 'Cat', image_url: 'https://example.com/archive/cat.png'
+          )
+        end
+      end
+
+      context 'when the document has no URL' do
+        let(:document_url) { nil }
+
+        it 'resolves relative images against the requested URL' do
+          expect(illustration).to have_attributes(
+            url: detail_url, title: 'Cat', image_url: 'https://example.com/cat.png'
+          )
+        end
+      end
     end
   end
 end
