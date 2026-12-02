@@ -15,6 +15,7 @@ module Irasutoya
 
     def self.from_href: (String? page_url, String href, ?title: String?) -> Category?
 
+    private def self.decode_label: (String) -> String?
     private def self.category_hrefs: (untyped) -> Array[String]
   end
 end
