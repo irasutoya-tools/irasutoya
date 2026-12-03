@@ -13,8 +13,8 @@ module Irasutoya
       abort_chunk_cleanup
       begin
         super
-      rescue Zlib::Error => e
-        @chunk_decode_error = e
+      rescue ResponseTooLargeError, Zlib::Error => e
+        @chunk_read_error = e
         raise
       end
     end
@@ -24,9 +24,9 @@ module Irasutoya
     def abort_chunk_cleanup
       # Net::HTTP reads the chunk terminator in an ensure block.
       error = $ERROR_INFO
-      decode_error = @chunk_decode_error
-      @chunk_decode_error = nil
-      return unless error && (error.is_a?(FetchDeadlineExceeded) || decode_error.equal?(error))
+      read_error = @chunk_read_error
+      @chunk_read_error = nil
+      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error))
 
       close unless closed?
       raise error
@@ -90,14 +90,27 @@ module Irasutoya
       response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
     end
 
-    def self.read(http, response, &)
+    def self.read(http, response, max_bytes, &)
       inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
       response.decode_content = false
-      response.read_body { |chunk| inflate_chunk(http, inflater, chunk, &) }
+      read_encoded_body(http, response, max_bytes) { |chunk| inflate_chunk(http, inflater, chunk, &) }
       inflater.finish if response.class.body_permitted? && !inflater.finished?
       response.delete('content-encoding')
     ensure
       inflater&.close
+    end
+
+    def self.read_encoded_body(http, response, max_bytes)
+      bytes = 0
+      response.read_body do |chunk|
+        bytes += chunk.bytesize
+        if bytes > max_bytes
+          http.finish
+          raise ResponseTooLargeError, "HTTP response exceeds the #{max_bytes}-byte limit"
+        end
+
+        yield chunk
+      end
     end
 
     def self.inflate_chunk(http, inflater, chunk, &)
@@ -121,7 +134,7 @@ module Irasutoya
       end
     end
 
-    private_class_method :inflate_chunk, :inflate_members
+    private_class_method :read_encoded_body, :inflate_chunk, :inflate_members
   end
 
   class SessionWaiters
@@ -180,7 +193,7 @@ module Irasutoya
     def stream_body(http, response, max_bytes)
       bytes = 0
       gzip = GzipResponse.encoded?(response)
-      read_response_body(http, response, gzip) do |chunk|
+      read_response_body(http, response, gzip, max_bytes) do |chunk|
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
@@ -192,13 +205,9 @@ module Irasutoya
 
     private
 
-    def read_response_body(http, response, gzip, &)
+    def read_response_body(http, response, gzip, max_bytes, &)
       response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
-      gzip ? GzipResponse.read(http, response, &) : response.read_body(&)
-    rescue IOError => e
-      # Net::HTTP can try to read the chunk terminator while unwinding.
-      cause = e.cause
-      raise(cause.is_a?(ResponseTooLargeError) ? cause : e)
+      gzip ? GzipResponse.read(http, response, max_bytes, &) : response.read_body(&)
     end
 
     def abort_download(http, max_bytes)
@@ -207,7 +216,7 @@ module Irasutoya
     end
   end
 
-  class HttpSessionPool
+  class HttpSessionPool # rubocop:disable Metrics/ClassLength
     include HttpResponseBody
 
     MAX_CONNECTIONS_PER_ORIGIN = 4
@@ -220,9 +229,21 @@ module Irasutoya
       proxy = @proxy_decisions.resolve(uri) unless ip_address
       raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
 
-      # @type var key: origin
-      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address]
+      key = connection_key(uri, proxy, ip_address)
       with_session(key) { |session| session.request(uri, proxy, ip_address, &) }
+    end
+
+    def preferred_pinned_address(uri, ip_addresses)
+      @lock.synchronize do
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ip_addresses.find do |ip_address|
+          key = connection_key(uri, nil, ip_address)
+          @sessions.fetch(key, []).any? do |session|
+            idle = @idle_sessions[session]
+            idle && idle[1] > now && session.reusable_connection?
+          end
+        end
+      end
     end
 
     def close_inherited_connections
@@ -243,6 +264,10 @@ module Irasutoya
     end
 
     private
+
+    def connection_key(uri, proxy, ip_address)
+      [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address] # : origin
+    end
 
     def connection_limit(limit)
       raise ArgumentError, 'Connection limit must be a positive integer' unless limit.is_a?(Integer) && limit.positive?
@@ -344,13 +369,17 @@ module Irasutoya
     end
 
     def request(uri, proxy, ip_address)
+      response_started = false
       http = session_for(uri, proxy, ip_address)
-      response = http.request_get(uri.request_uri) { |reply| yield http, reply }
-      completed = true
-      response
+      response = http.request_get(uri.request_uri) do |reply|
+        response_started = true
+        yield http, reply
+      end
+    rescue SystemCallError, Net::OpenTimeout, EOFError => e
+      raise(ip_address && !response_started ? PinnedConnectionError.new(e.message) : e)
     ensure
       # An early return or exception can leave an unread body on the wire.
-      close unless completed
+      close unless response
     end
 
     def close
@@ -372,10 +401,6 @@ module Irasutoya
       @http = build_http(uri, proxy)
       @http.ipaddr = ip_address if ip_address
       @http.start
-    rescue SystemCallError, Net::OpenTimeout => e
-      raise unless ip_address
-
-      raise PinnedConnectionError, e.message
     end
 
     def build_http(uri, proxy)
