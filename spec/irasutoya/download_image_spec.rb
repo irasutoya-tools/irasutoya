@@ -598,6 +598,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
     'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
     'missing VP8 token data in a complete chunk' => vp8_without_tokens,
+    'an alpha chunk without a following image' => alpha_header + alpha_chunk,
     'corrupt compressed alpha in a lossy image' => alpha_header + corrupt_alpha_chunk + vp8_chunk,
     'corrupt compressed alpha after a valid animation frame' => animation_header.sub("\x02", "\x12") +
       'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +

@@ -72,6 +72,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   {
+    'left' => "\x00\x01\x00\x04\x02",
+    'above' => "\x00\x01\x03\x04\xff"
+  }.each do |predictor, scanlines|
+    [253, 1].each do |residual|
+      valid = residual == 253
+      it "#{valid ? 'accepts' : 'rejects'} the decoded palette index when Paeth favors #{predictor} in a tie" do
+        ihdr = [2, 2, 8, 3, 0, 0, 0].pack('NNCCCCC')
+        idat = png_chunk('IDAT', Zlib.deflate(scanlines.b + [residual].pack('C')))
+        body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 12) + idat +
+               png.byteslice(-12, 12)
+        expect(valid_image?(body)).to eq(valid)
+      end
+    end
+  end
+
+  {
     'accepts out-of-range padding bits' => ["\x01\x12\x1d".b, true],
     'rejects an out-of-range second sample in a full byte' => ["\x01\x13\x1c".b, false],
     'rejects an out-of-range sample in the final byte' => ["\x01\x12\x2d".b, false]
