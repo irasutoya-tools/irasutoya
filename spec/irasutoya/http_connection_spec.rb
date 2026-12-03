@@ -407,7 +407,7 @@ RSpec.describe 'Illustration HTTP connections' do
     Process.wait(child) if child
   end
 
-  it 'follows a relative redirect on the same connection' do
+  it 'follows an explicitly empty gzip-labeled relative redirect on the same connection' do
     expect(fetch_detail('/redirect').title).to eq('/destination')
     expect(requests.pop).to equal(requests.pop)
   end
@@ -676,7 +676,9 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   def response_for(path)
-    return "HTTP/1.1 302 Found\r\nLocation: /destination\r\nContent-Length: 0\r\n\r\n" if path == '/redirect'
+    if path == '/redirect'
+      return "HTTP/1.1 302 Found\r\nLocation: /destination\r\nContent-Length: 0\r\nContent-Encoding: gzip\r\n\r\n"
+    end
 
     if path == '/legacy/item.html'
       return "HTTP/1.1 302 Found\r\nLocation: /2024/08/item.html\r\nContent-Length: 0\r\n\r\n"

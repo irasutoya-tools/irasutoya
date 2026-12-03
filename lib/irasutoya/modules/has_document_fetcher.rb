@@ -27,10 +27,19 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout(&)
-        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &)
-      rescue FetchDeadlineExceeded => e
-        raise Timeout::Error, e.message
+      def self.with_fetch_timeout(&block)
+        # Thread#[] keeps the active deadline local to the current fiber.
+        active_timeout = Thread.current[:irasutoya_fetch_timeout]
+        return block.call(active_timeout) if active_timeout
+
+        begin
+          Thread.current[:irasutoya_fetch_timeout] = FETCH_TIMEOUT
+          Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &block)
+        rescue FetchDeadlineExceeded => e
+          raise Timeout::Error, e.message
+        ensure
+          Thread.current[:irasutoya_fetch_timeout] = nil
+        end
       end
 
       module Methods
@@ -86,9 +95,10 @@ module Irasutoya
           response = HTTP_TRANSPORT.request(uri) do |http, reply|
             next error = http_error(uri, http, reply) if http_error_response?(reply)
 
-            return reply if unread_redirect_body?(reply)
+            if RedirectFollower::REDIRECT_CODES.include?(reply.code)
+              next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
+            end
 
-            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
           raise error if error
@@ -121,11 +131,6 @@ module Irasutoya
         rescue FetchDeadlineExceeded, Timeout::Error, ResponseTooLargeError, IOError, SystemCallError,
                Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, OpenSSL::SSL::SSLError, Zlib::Error
           nil
-        end
-
-        def unread_redirect_body?(response)
-          RedirectFollower::REDIRECT_CODES.include?(response.code) &&
-            (response['content-length'] != '0' || response.key?('transfer-encoding'))
         end
 
         def trusted_page_uri(uri)

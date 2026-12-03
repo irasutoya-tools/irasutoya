@@ -2,9 +2,13 @@
 
 target :lib do
   configure_code_diagnostics do |diagnostics|
+    diagnostics[Steep::Diagnostic::Ruby::DifferentMethodParameterKind] = :error
+    diagnostics[Steep::Diagnostic::Ruby::FalseAssertion] = :error
     diagnostics[Steep::Diagnostic::Ruby::IncompatibleAssignment] = :error
     diagnostics[Steep::Diagnostic::Ruby::RBSError] = :error
+    diagnostics[Steep::Diagnostic::Ruby::UnannotatedEmptyCollection] = :error
     diagnostics[Steep::Diagnostic::Ruby::UnknownConstant] = :error
+    diagnostics[Steep::Diagnostic::Ruby::UnsatisfiableConstraint] = :error
   end
   signature 'sig', 'spec/support'
   library 'cgi'
