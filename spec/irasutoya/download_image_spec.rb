@@ -375,6 +375,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'a one-byte payload' => "\x21\xf9\x01\x00\x00",
+    'an extra sub-block before the terminator' => "\x21\xf9\x04\x00\x00\x00\x00\x01\x00\x00"
+  }.each do |problem, extension|
+    it "rejects a GIF with #{problem} in its graphic control extension and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.gif')
+      body[19, 8] = extension.b
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
     jpeg = File.binread('spec/files/images/pixel.jpeg')
     body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))
@@ -501,7 +513,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'validates a WebP animation with lossy alpha and lossless frames before replacing the destination' do
+  it 'accepts lossy alpha and lossless WebP frames at the animation budget' do
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -517,6 +530,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
       end
+    end
+  end
+
+  it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    chunks = animation_header + frame * 3
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      validator = Irasutoya.const_get('ImageValidator::Webp')
+      expect(validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
     end
   end
 
@@ -608,6 +633,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'a zero-width VP8 frame' => vp8_chunk.dup.tap { |chunk| chunk[14, 2] = "\0\0" },
     'a VP8 partition that extends past its chunk' => vp8_chunk.dup.tap { |chunk| chunk.setbyte(9, 0xff) },
     'missing VP8 token data in a complete chunk' => vp8_without_tokens,
+    'an alpha chunk without a following image' => alpha_header + alpha_chunk,
     'corrupt compressed alpha in a lossy image' => alpha_header + corrupt_alpha_chunk + vp8_chunk,
     'corrupt compressed alpha after a valid animation frame' => animation_header.sub("\x02", "\x12") +
       'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk +
