@@ -736,6 +736,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
   end
 
+  it 'preserves the destination and removes the temporary file when the encoded byte cap is exceeded' do
+    compressed = Zlib.gzip('image') + Zlib.gzip('')
+    stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', compressed.bytesize - 1)
+
+    expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
+  end
+
   it 'preserves the destination and removes the temporary file when chunked gzip decoding fails' do
     headers = "Content-Encoding: gzip\r\nTransfer-Encoding: chunked"
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
