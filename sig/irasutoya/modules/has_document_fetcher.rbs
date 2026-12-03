@@ -33,8 +33,9 @@ module Irasutoya
 
         private
 
-        def fetch_page: [Result] (untyped, Set[String]) { (untyped) -> Result } -> (Result | RedirectFollower::Redirect)
+        def fetch_page: [Result] (untyped) { (untyped) -> Result } -> (Result | RedirectFollower::Redirect)
         def request: (untyped) -> untyped
+        def http_error_response?: (Net::HTTPResponse) -> bool
         def http_error: (untyped, untyped, untyped) -> OpenURI::HTTPError
         def diagnostic_body: (untyped, untyped) -> String?
         def unread_redirect_body?: (untyped) -> bool
