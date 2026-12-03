@@ -17,13 +17,14 @@
 
 ## Follow an HTTP request
 
-The HTML fetcher validates page URLs and redirect targets before fetching them.
-`Irasuto.random` uses [`ResponseFetcher`][response] to read the posts feed, then
-loads the selected post through the detail loader. Both fetchers use the
-[shared HTTP transport][transport], which pools Net::HTTP connections and
-enforces the caller's response size limit while reading the body, and the
-[shared redirect follower][redirects], which caps the number of hops; each
-fetcher still applies its own trust policy to the redirect target.
+`Irasuto.random` uses [`ResponseFetcher`][response] to read the posts feed with
+redirect following disabled. An HTTP 302 from a feed request raises
+`Net::HTTPRetriableError` and aborts the lookup without requesting the redirect
+target. After selecting a post, the detail loader fetches its HTML. The HTML
+fetcher can follow redirects within the trusted origin and uses the
+[shared redirect follower][redirects] to cap the number of hops.
+Both fetchers use the [shared HTTP transport][transport], which pools Net::HTTP
+connections and enforces the caller's response size limit while reading the body.
 
 `Irasuto.random` picks an entry's index from the feed's post count. [`FeedCountCache`][feed-count-cache]
 coalesces concurrent count refreshes behind a short-lived cache, so simultaneous
