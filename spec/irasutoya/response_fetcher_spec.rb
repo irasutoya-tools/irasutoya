@@ -186,6 +186,10 @@ RSpec.describe Irasutoya::ResponseFetcher do
   def with_keep_alive_redirect(headers, reuse:)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
+      allow(Net::HTTP).to receive(:new).with('images.example', port, nil, nil, nil, nil)
+                                       .and_wrap_original do |new_http, *args|
+        new_http.call(*args).tap { |http| expect(http).to receive(:use_ssl=).with(true) }
+      end
       allow(Addrinfo).to receive(:getaddrinfo)
         .with('images.example', port, nil, :STREAM)
         .and_return([Addrinfo.tcp('8.8.8.8', port)])
@@ -207,7 +211,7 @@ RSpec.describe Irasutoya::ResponseFetcher do
         socket&.close
       end
       Timeout.timeout(5) do
-        yield "http://images.example:#{port}/start"
+        yield "https://images.example:#{port}/start"
         expect(worker.value).to eq(reuse)
       end
     ensure
