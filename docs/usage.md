@@ -68,4 +68,4 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 - Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
-- HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply after decompression, and exceeding any of them raises `Irasutoya::ResponseTooLargeError`.
+- HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.

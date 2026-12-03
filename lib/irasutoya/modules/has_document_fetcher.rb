@@ -53,20 +53,18 @@ module Irasutoya
         MAX_REDIRECTS = 10
 
         def open(uri, &)
-          visited = Set.new
-          message = 'Too many Irasutoya page redirects'
           RedirectFollower.follow(
-            trusted_page_uri(uri), MAX_REDIRECTS, too_many_redirects_message: message
+            trusted_page_uri(uri), MAX_REDIRECTS,
+            too_many_redirects_message: 'Too many Irasutoya page redirects',
+            cycle_message: 'Irasutoya page redirect cycle detected'
           ) do |current|
-            fetch_page(current, visited, &)
+            fetch_page(current, &)
           end
         end
 
         private
 
-        def fetch_page(uri, visited, &block)
-          raise IOError, 'Irasutoya page redirect cycle detected' unless visited.add?(uri.request_uri)
-
+        def fetch_page(uri, &block)
           response = request(uri)
           body = RedirectFollower::REDIRECT_CODES.include?(response.code) ? '' : response.body.to_s.dup
           document = response_document(uri, response, body)
@@ -86,6 +84,7 @@ module Irasutoya
 
             return reply if unread_redirect_body?(reply)
 
+            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
         end

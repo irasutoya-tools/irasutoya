@@ -64,6 +64,7 @@ module Irasutoya
     def self.request(uri, follow_redirects, ip_addresses, &)
       return request_at(uri, follow_redirects, nil, &) unless ip_addresses
 
+      ip_addresses = prioritize_pinned_address(uri, ip_addresses)
       ip_addresses.each do |ip_address|
         return request_at(uri, follow_redirects, ip_address, &)
       rescue PinnedConnectionError => e
@@ -72,6 +73,12 @@ module Irasutoya
       raise ArgumentError, 'Expected at least one validated IP address'
     end
     private_class_method :request
+
+    def self.prioritize_pinned_address(uri, ip_addresses)
+      preferred = HTTP_TRANSPORT.preferred_pinned_address(uri, ip_addresses)
+      preferred ? [preferred, *ip_addresses.reject { |ip| ip == preferred }] : ip_addresses
+    end
+    private_class_method :prioritize_pinned_address
 
     def self.request_at(uri, follow_redirects, ip_address)
       body = Array.new(1)
