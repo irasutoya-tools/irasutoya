@@ -27,11 +27,23 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout(&)
-        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &)
+      def self.with_fetch_timeout(&block)
+        # Thread#[] storage is local to the current fiber.
+        duration = Thread.current[:irasutoya_fetch_timeout]
+        duration ? block.call(duration) : start_fetch_timeout(&block)
+      end
+
+      def self.start_fetch_timeout
+        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) do |seconds|
+          Thread.current[:irasutoya_fetch_timeout] = seconds
+          yield seconds
+        ensure
+          Thread.current[:irasutoya_fetch_timeout] = nil
+        end
       rescue FetchDeadlineExceeded => e
         raise Timeout::Error, e.message
       end
+      private_class_method :start_fetch_timeout
 
       module Methods
         def fetch_page_and_parse(url, uri: nil)

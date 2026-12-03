@@ -151,14 +151,18 @@ RSpec.describe 'Illustration fetch deadlines' do
     serve(
       response('200 OK', body: "callback(#{feed});", delay: 0.15),
       response('200 OK', body: "callback(#{feed});", delay: 0.15),
+      response('302 Found', location: '/redirected-detail', delay: 0),
       response('200 OK', body: File.read('spec/files/show.html'), delay: 0.35)
     )
     allow(Random).to receive(:rand).with(2).and_return(1)
+    allow(Timeout).to receive(:timeout).and_call_original
 
     expect_timeout { Irasutoya::Irasuto.random }
     expect(@requests.pop(true)).to start_with('GET /feeds/posts/summary?start-index=1&')
     expect(@requests.pop(true)).to start_with('GET /feeds/posts/summary?start-index=2&')
     expect(@requests.pop(true)).to start_with('GET /detail ')
+    expect(@requests.pop(true)).to start_with('GET /redirected-detail ')
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
   end
 
   it 'shares the original deadline across a missing random post and its replacement' do

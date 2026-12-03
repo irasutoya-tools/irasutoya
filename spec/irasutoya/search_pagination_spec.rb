@@ -314,6 +314,7 @@ RSpec.describe Irasutoya::Irasuto do
     end
 
     it 'fetches the older page relative to the redirected page and returns its results' do
+      expect(Timeout).to receive(:timeout).once.and_call_original
       expected_urls = %w[
         https://www.irasutoya.com/archive/cats/cat-8.html
         https://www.irasutoya.com/2018/09/cat-9.html
@@ -321,6 +322,22 @@ RSpec.describe Irasutoya::Irasuto do
       expect(described_class.search(query: query, page: 1).map(&:show_url)).to eq(expected_urls)
       expect(page_http).to have_received(:request_get).with(first_page_uri.request_uri).once
       expect(page_http).to have_received(:request_get).with(next_uri.request_uri).once
+    end
+
+    it 'starts one timer per page and yields outside the timer' do
+      timer_active = false
+      expect(Timeout).to receive(:timeout).twice.and_wrap_original do |timeout, *args, &fetch|
+        timer_active = true
+        timeout.call(*args, &fetch)
+      ensure
+        timer_active = false
+      end
+
+      results = described_class.each_search_result(query: query).map do |link|
+        expect(timer_active).to be(false)
+        link
+      end
+      expect(results.size).to eq(first_results.size + next_results.size)
     end
 
     it 'resolves pagination and detail links from the effective URLs during enumeration' do

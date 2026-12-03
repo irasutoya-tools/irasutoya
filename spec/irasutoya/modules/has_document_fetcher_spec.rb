@@ -60,6 +60,15 @@ RSpec.describe Irasutoya::Modules::HasDocumentFetcher do
     expect(fetch_page(page_url)).to be_a(Nokogiri::HTML::Document)
   end
 
+  it 'times out a standalone fetch and starts a fresh timer on retry' do
+    stub_page('show.html')
+    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.05)
+    allow(Nokogiri::HTML).to receive(:parse) { sleep 0.2 }
+
+    expect { fetch_page(page_url) }.to raise_error(Timeout::Error)
+    expect { fetch_page(page_url) }.to raise_error(Timeout::Error)
+  end
+
   it 'follows relative redirects and upgrades trusted HTTP redirect targets to HTTPS' do
     http = stub_page('show.html')
     first_redirect = redirect_to('/next')

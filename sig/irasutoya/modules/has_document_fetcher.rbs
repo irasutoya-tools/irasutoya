@@ -13,6 +13,8 @@ module Irasutoya
 
       def self.with_fetch_timeout: [A] () { (Numeric) -> A } -> A
 
+      private def self.start_fetch_timeout: [A] () { (Numeric) -> A } -> A
+
       module Methods
         def fetch_page_and_parse: (String, ?uri: URI::Generic?) -> untyped
 
