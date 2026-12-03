@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'pathname'
 require 'socket'
 require 'tempfile'
 require 'timeout'
@@ -97,6 +98,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       with_destination do |path, _dir|
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'downloads an image to a Pathname destination' do
+    with_response("Content-Length: #{png.bytesize}", png) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        destination = Pathname.new(path)
+        expect(illustration.download_image(destination)).to eq(png.bytesize)
+        expect(destination.binread).to eq(png)
       end
     end
   end
@@ -749,6 +761,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
   end
 
+  it 'preserves the destination and removes the temporary file when the encoded byte cap is exceeded' do
+    compressed = Zlib.gzip('image') + Zlib.gzip('')
+    stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', compressed.bytesize - 1)
+
+    expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
+  end
+
   it 'preserves the destination and removes the temporary file when chunked gzip decoding fails' do
     headers = "Content-Encoding: gzip\r\nTransfer-Encoding: chunked"
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
@@ -791,6 +810,33 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         .to raise_error(ArgumentError, 'No image at index 1')
       expect(File.exist?(file.path)).to be(true)
       expect(File.binread(file.path)).to eq('')
+    end
+  end
+
+  {
+    'a self-redirect' => { '/a' => '/a' },
+    'a fragment-only redirect' => { '/a' => '#preview' },
+    'a two-URL cycle' => { '/a' => '/b', '/b' => '/a' }
+  }.each do |description, locations|
+    it "stops #{description} before repeating an image request" do
+      self.image_urls = ['https://images.example/a']
+      expect(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 443, nil, :STREAM)
+        .exactly(locations.size).times
+        .and_return([Addrinfo.tcp('8.8.8.8', 443)])
+      paths = []
+      transport = Irasutoya.const_get(:HTTP_TRANSPORT)
+      allow(transport).to receive(:request).with(anything, ip_address: '8.8.8.8') do |uri, &request|
+        paths << uri.request_uri
+        response = Net::HTTPFound.new('1.1', '302', 'Found')
+        response['Location'] = locations.fetch(uri.request_uri)
+        request.call(nil, response)
+      end
+
+      Tempfile.create('irasuto-image') do |file|
+        expect { illustration.download_image(file.path) }.to raise_error(IOError, 'HTTP redirect cycle detected')
+        expect(paths).to eq(locations.keys)
+      end
     end
   end
 

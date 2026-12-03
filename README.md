@@ -1,5 +1,7 @@
 # Irasutoya
 
+Irasutoya is a gem for Ruby developers who want to find [いらすとや](https://www.irasutoya.com) illustrations and fetch their details from code.
+
 [![test](https://github.com/irasutoya-tools/irasutoya/actions/workflows/test.yml/badge.svg)](https://github.com/irasutoya-tools/irasutoya/actions/workflows/test.yml)
 [![Gem Version](https://badge.fury.io/rb/irasutoya.svg)](https://badge.fury.io/rb/irasutoya)
 [![Code Climate](https://codeclimate.com/github/irasutoya-tools/irasutoya/badges/gpa.svg)](https://codeclimate.com/github/irasutoya-tools/irasutoya)
@@ -10,8 +12,6 @@
 <p align="center">
   <img src="https://1.bp.blogspot.com/-QU1PrEXerMg/XWS5ZxD-tsI/AAAAAAABUR4/1EuTP776BowewKdMAgnAUpUB5m3O7ve-ACLcBGAs/s1600/computer_screen_programming.png" width="400"/>
 </p>
-
-`Irasutoya` is ruby library for [いらすとや](https://www.irasutoya.com)
 
 ## Features
 
@@ -72,7 +72,8 @@ See [Troubleshooting](docs/troubleshooting.md) for empty results and fetch error
 
 **Unreleased.** In the [development version](#install-the-development-version), fetches raise `Timeout::Error` when they exceed a 10-second deadline. Each call to `Irasutoya::Irasuto.search` or `Irasutoya::Irasuto.random` shares one deadline across its requests, including redirects. Lazy browsing gives each listing page its own deadline.
 **Unreleased.** In the [development version](#install-the-development-version), fetch operations limit HTML responses to 4 MiB, feed responses to 1 MiB, and image downloads to 10 MiB.
-They raise `Irasutoya::ResponseTooLargeError` when a response exceeds its limit after decompression.
+They raise `Irasutoya::ResponseTooLargeError` when the decoded response body exceeds its limit.
+For gzip responses, the same limit also applies separately to the compressed body.
 
 ```ruby
 # Irasuto
