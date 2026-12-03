@@ -261,6 +261,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a two-frame APNG within both size limits and preserves the destination' do
+    ihdr = [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')
+    first_frame = [0, 1, 1, 0, 0, 1, 10, 0, 0].pack('N5n2C2')
+    second_frame = [1, 1, 1, 0, 0, 1, 10, 0, 0].pack('N5n2C2')
+    body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('acTL', [2, 0].pack('NN'))
+    body << png_chunk('fcTL', first_frame) << png_chunk('IDAT', Zlib.deflate("\x00\x00"))
+    body << png_chunk('fcTL', second_frame) << png_chunk('fdAT', [2].pack('N') + Zlib.deflate("\x00\xff"))
+    body << png_chunk('IEND', '')
+    expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'rejects an APNG whose animation frames exceed the decoded scanline budget and preserves the destination' do
     width = 4096
     height = 3072
