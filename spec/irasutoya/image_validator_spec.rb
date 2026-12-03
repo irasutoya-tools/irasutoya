@@ -95,6 +95,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  {
+    'grayscale with a two-byte tRNS' => [0, 1, 2, true],
+    'grayscale with a one-byte tRNS' => [0, 1, 1, false],
+    'truecolor with a six-byte tRNS' => [2, 3, 6, true],
+    'truecolor with a seven-byte tRNS' => [2, 3, 7, false],
+    'grayscale with alpha and tRNS' => [4, 2, 2, false],
+    'truecolor with alpha and tRNS' => [6, 4, 6, false]
+  }.each do |description, (color, channels, size, valid)|
+    it "#{valid ? 'accepts' : 'rejects'} #{description}" do
+      ihdr = png_chunk('IHDR', [1, 1, 8, color, 0, 0, 0].pack('NNCCCCC'))
+      idat = png_chunk('IDAT', Zlib.deflate("\0" * (channels + 1)))
+      body = png.byteslice(0, 8) + ihdr + png_chunk('tRNS', "\0" * size) + idat + png.byteslice(-12, 12)
+      expect(valid_image?(body)).to eq(valid)
+    end
+  end
+
+  it 'rejects truecolor tRNS before an optional PLTE chunk' do
+    ihdr = png_chunk('IHDR', [1, 1, 8, 2, 0, 0, 0].pack('NNCCCCC'))
+    transparency = png_chunk('tRNS', "\0" * 6)
+    palette = png_chunk('PLTE', "\0" * 3)
+    idat = png_chunk('IDAT', Zlib.deflate("\0" * 4))
+    body = png.byteslice(0, 8) + ihdr + transparency + palette + idat + png.byteslice(-12, 12)
+    expect(valid_image?(body)).to be(false)
+  end
+
   def valid_image?(bytes)
     described_class.valid?(StringIO.new(bytes), bytes.bytesize)
   end
