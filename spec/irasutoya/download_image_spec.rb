@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'pathname'
 require 'socket'
 require 'tempfile'
 require 'timeout'
@@ -97,6 +98,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       with_destination do |path, _dir|
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'downloads an image to a Pathname destination' do
+    with_response("Content-Length: #{png.bytesize}", png) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        destination = Pathname.new(path)
+        expect(illustration.download_image(destination)).to eq(png.bytesize)
+        expect(destination.binread).to eq(png)
       end
     end
   end

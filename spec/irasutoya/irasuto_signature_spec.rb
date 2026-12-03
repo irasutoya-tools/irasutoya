@@ -2,7 +2,7 @@
 
 require 'rbs'
 
-RSpec.describe 'Irasutoya::Irasuto class method signatures' do
+RSpec.describe 'Irasutoya::Irasuto signatures' do
   let(:irasuto) { Irasutoya::Irasuto }
   let(:builder) do
     loader = RBS::EnvironmentLoader.new
@@ -12,6 +12,14 @@ RSpec.describe 'Irasutoya::Irasuto class method signatures' do
     RBS::DefinitionBuilder.new(env: environment)
   end
   let(:methods) { builder.build_singleton(RBS::TypeName.parse('::Irasutoya::Irasuto')).methods }
+
+  it 'accepts string and path-like download destinations' do
+    definition = builder.build_instance(RBS::TypeName.parse('::Irasutoya::Irasuto'))
+    signature = definition.methods.fetch(:download_image).method_types.fetch(0).type
+    destination = signature.required_positionals.fetch(0).type
+
+    expect(destination.types.map { |type| type.name.to_s }).to contain_exactly('::String', '::_ToPath')
+  end
 
   it 'allows list parser overrides to omit the thumbnail URL' do
     expect(list_entry_type(return_type(:parse_list_page)).optional_fields).to have_key(:thumbnail_url)
