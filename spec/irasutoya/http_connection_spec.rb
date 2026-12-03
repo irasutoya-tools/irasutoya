@@ -286,6 +286,7 @@ RSpec.describe 'Illustration HTTP connections' do
 
   context 'with multiple public image addresses' do
     let(:port) { listener.addr[1] }
+    let(:image_origin) { "https://images.example:#{port}" }
     let(:primary_ip) { '8.8.8.8' }
     let(:fallback_ip) { '8.8.4.4' }
     let(:image) { File.binread('spec/files/images/pixel.png') }
@@ -294,10 +295,14 @@ RSpec.describe 'Illustration HTTP connections' do
     end
     let(:illustration) do
       Irasutoya::Irasuto.new(url: "#{trusted_origin}/detail", title: 'Illustration', description: '',
-                             image_urls: ["http://images.example:#{port}/image.png"])
+                             image_urls: ["#{image_origin}/image.png"])
     end
 
     before do
+      allow(Net::HTTP).to receive(:new).with('images.example', port, nil, nil, nil, nil)
+                                       .and_wrap_original do |new_http, *args|
+        new_http.call(*args).tap { |http| expect(http).to receive(:use_ssl=).with(true) }
+      end
       allow(self).to receive(:response_for).and_call_original
       allow(self).to receive(:response_for).with('/image.png').and_return(image_response)
       expect(TCPSocket).to receive(:open).with(primary_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
@@ -350,7 +355,7 @@ RSpec.describe 'Illustration HTTP connections' do
     it 'raises EOF without retrying when the preferred address truncates the response body' do
       expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
       socket = download_image_on_socket
-      url = "http://images.example:#{port}/truncated"
+      url = "#{image_origin}/truncated"
 
       expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 100) { |_| } }.to raise_error(EOFError)
 
