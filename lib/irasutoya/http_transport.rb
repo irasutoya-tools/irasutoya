@@ -216,7 +216,7 @@ module Irasutoya
     end
   end
 
-  class HttpSessionPool
+  class HttpSessionPool # rubocop:disable Metrics/ClassLength
     include HttpResponseBody
 
     MAX_CONNECTIONS_PER_ORIGIN = 4
@@ -229,9 +229,21 @@ module Irasutoya
       proxy = @proxy_decisions.resolve(uri) unless ip_address
       raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
 
-      # @type var key: origin
-      key = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address]
+      key = connection_key(uri, proxy, ip_address)
       with_session(key) { |session| session.request(uri, proxy, ip_address, &) }
+    end
+
+    def preferred_pinned_address(uri, ip_addresses)
+      @lock.synchronize do
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ip_addresses.find do |ip_address|
+          key = connection_key(uri, nil, ip_address)
+          @sessions.fetch(key, []).any? do |session|
+            idle = @idle_sessions[session]
+            idle && idle[1] > now && session.reusable_connection?
+          end
+        end
+      end
     end
 
     def close_inherited_connections
@@ -252,6 +264,10 @@ module Irasutoya
     end
 
     private
+
+    def connection_key(uri, proxy, ip_address)
+      [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address] # : origin
+    end
 
     def connection_limit(limit)
       raise ArgumentError, 'Connection limit must be a positive integer' unless limit.is_a?(Integer) && limit.positive?
@@ -353,13 +369,17 @@ module Irasutoya
     end
 
     def request(uri, proxy, ip_address)
+      response_started = false
       http = session_for(uri, proxy, ip_address)
-      response = http.request_get(uri.request_uri) { |reply| yield http, reply }
-      completed = true
-      response
+      response = http.request_get(uri.request_uri) do |reply|
+        response_started = true
+        yield http, reply
+      end
+    rescue SystemCallError, Net::OpenTimeout, EOFError => e
+      raise(ip_address && !response_started ? PinnedConnectionError.new(e.message) : e)
     ensure
       # An early return or exception can leave an unread body on the wire.
-      close unless completed
+      close unless response
     end
 
     def close
@@ -381,10 +401,6 @@ module Irasutoya
       @http = build_http(uri, proxy)
       @http.ipaddr = ip_address if ip_address
       @http.start
-    rescue SystemCallError, Net::OpenTimeout => e
-      raise unless ip_address
-
-      raise PinnedConnectionError, e.message
     end
 
     def build_http(uri, proxy)

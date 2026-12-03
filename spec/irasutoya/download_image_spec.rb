@@ -788,6 +788,33 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'a self-redirect' => { '/a' => '/a' },
+    'a fragment-only redirect' => { '/a' => '#preview' },
+    'a two-URL cycle' => { '/a' => '/b', '/b' => '/a' }
+  }.each do |description, locations|
+    it "stops #{description} before repeating an image request" do
+      self.image_urls = ['https://images.example/a']
+      expect(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 443, nil, :STREAM)
+        .exactly(locations.size).times
+        .and_return([Addrinfo.tcp('8.8.8.8', 443)])
+      paths = []
+      transport = Irasutoya.const_get(:HTTP_TRANSPORT)
+      allow(transport).to receive(:request).with(anything, ip_address: '8.8.8.8') do |uri, &request|
+        paths << uri.request_uri
+        response = Net::HTTPFound.new('1.1', '302', 'Found')
+        response['Location'] = locations.fetch(uri.request_uri)
+        request.call(nil, response)
+      end
+
+      Tempfile.create('irasuto-image') do |file|
+        expect { illustration.download_image(file.path) }.to raise_error(IOError, 'HTTP redirect cycle detected')
+        expect(paths).to eq(locations.keys)
+      end
+    end
+  end
+
   it 'follows a redirect to a public CDN using its separately validated IP' do
     allow(TCPServer).to receive(:open).and_call_original
     with_response("Content-Length: #{png.bytesize}", png, host: 'cdn.example', ip: '2001:4860::1') do |cdn_url|
