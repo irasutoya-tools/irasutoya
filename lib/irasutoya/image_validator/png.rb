@@ -271,7 +271,13 @@ module Irasutoya
 
         def paeth(above)
           estimate = @left + above - @upper_left
-          [@left, above, @upper_left].min_by { |candidate| (estimate - candidate).abs }.to_i
+          left_distance = (estimate - @left).abs
+          above_distance = (estimate - above).abs
+          upper_left_distance = (estimate - @upper_left).abs
+          return @left if left_distance <= above_distance && left_distance <= upper_left_distance
+          return above if above_distance <= upper_left_distance
+
+          @upper_left
         end
       end
       private_constant :PngIndexedRows
