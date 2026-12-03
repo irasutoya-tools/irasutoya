@@ -140,6 +140,22 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'limits a chain of distinct redirect URLs to sixty-five requests' do
+    paths = []
+    allow(Irasutoya.const_get(:HTTP_TRANSPORT)).to receive(:request) do |uri, &request|
+      paths << uri.request_uri
+      response = Net::HTTPFound.new('1.1', '302', 'Found')
+      response['Location'] = "/#{paths.size}"
+      response['Content-Length'] = '0'
+      request.call(nil, response)
+      response
+    end
+
+    expect { described_class.get('https://example.com/0', max_bytes: 10) }
+      .to raise_error(IOError, 'Too many HTTP redirects')
+    expect(paths).to eq((0..64).map { |index| "/#{index}" })
+  end
+
   def with_keep_alive_redirect(headers, reuse:)
     TCPServer.open('127.0.0.1', 0) do |server|
       worker = Thread.new do
