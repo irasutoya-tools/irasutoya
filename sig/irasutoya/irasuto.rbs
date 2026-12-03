@@ -25,7 +25,7 @@ module Irasutoya
     def image_url: -> String?
     def postthumb_image_url: -> String?
     def has_multiple_images: -> bool
-    def download_image: (String path, ?index: Integer) -> Integer
+    def download_image: (String | _ToPath path, ?index: Integer) -> Integer
     private def stream_image: (String url, File file, Float deadline) -> Integer
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?

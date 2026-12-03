@@ -14,8 +14,8 @@ module Irasutoya
       abort_chunk_cleanup
       begin
         super
-      rescue Zlib::Error => e
-        @chunk_decode_error = e
+      rescue ResponseTooLargeError, Zlib::Error => e
+        @chunk_read_error = e
         raise
       end
     end
@@ -25,9 +25,9 @@ module Irasutoya
     def abort_chunk_cleanup
       # Net::HTTP reads the chunk terminator in an ensure block.
       error = $ERROR_INFO
-      decode_error = @chunk_decode_error
-      @chunk_decode_error = nil
-      return unless error && (error.is_a?(FetchDeadlineExceeded) || decode_error.equal?(error))
+      read_error = @chunk_read_error
+      @chunk_read_error = nil
+      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error))
 
       close unless closed?
       raise error
@@ -91,14 +91,27 @@ module Irasutoya
       response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
     end
 
-    def self.read(http, response, &)
+    def self.read(http, response, max_bytes, &)
       inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
       response.decode_content = false
-      response.read_body { |chunk| inflate_chunk(http, inflater, chunk, &) }
+      read_encoded_body(http, response, max_bytes) { |chunk| inflate_chunk(http, inflater, chunk, &) }
       inflater.finish if response.class.body_permitted? && !inflater.finished?
       response.delete('content-encoding')
     ensure
       inflater&.close
+    end
+
+    def self.read_encoded_body(http, response, max_bytes)
+      bytes = 0
+      response.read_body do |chunk|
+        bytes += chunk.bytesize
+        if bytes > max_bytes
+          http.finish
+          raise ResponseTooLargeError, "HTTP response exceeds the #{max_bytes}-byte limit"
+        end
+
+        yield chunk
+      end
     end
 
     def self.inflate_chunk(http, inflater, chunk, &)
@@ -122,7 +135,7 @@ module Irasutoya
       end
     end
 
-    private_class_method :inflate_chunk, :inflate_members
+    private_class_method :read_encoded_body, :inflate_chunk, :inflate_members
   end
 
   class SessionWaiters
@@ -181,7 +194,7 @@ module Irasutoya
     def stream_body(http, response, max_bytes)
       bytes = 0
       gzip = GzipResponse.encoded?(response)
-      read_response_body(http, response, gzip) do |chunk|
+      read_response_body(http, response, gzip, max_bytes) do |chunk|
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
@@ -193,13 +206,9 @@ module Irasutoya
 
     private
 
-    def read_response_body(http, response, gzip, &)
+    def read_response_body(http, response, gzip, max_bytes, &)
       response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
-      gzip ? GzipResponse.read(http, response, &) : response.read_body(&)
-    rescue IOError => e
-      # Net::HTTP can try to read the chunk terminator while unwinding.
-      cause = e.cause
-      raise(cause.is_a?(ResponseTooLargeError) ? cause : e)
+      gzip ? GzipResponse.read(http, response, max_bytes, &) : response.read_body(&)
     end
 
     def abort_download(http, max_bytes)
