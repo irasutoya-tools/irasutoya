@@ -91,16 +91,12 @@ module Irasutoya
               raise OpenURI::HTTPError.new(document.status.join(' '), document)
             end
 
-            return reply if unread_redirect_body?(reply)
+            if RedirectFollower::REDIRECT_CODES.include?(reply.code)
+              next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
+            end
 
-            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
-        end
-
-        def unread_redirect_body?(response)
-          RedirectFollower::REDIRECT_CODES.include?(response.code) &&
-            (response['content-length'] != '0' || response.key?('transfer-encoding'))
         end
 
         def trusted_page_uri(uri)

@@ -143,9 +143,9 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
-  it 'reuses the connection after an explicitly empty same-origin redirect' do
-    with_keep_alive_redirect('Content-Length: 0', reuse: true) do |url|
-      expect(described_class.get(url, max_bytes: 2)).to eq(['ok', nil])
+  it 'reuses the connection after an explicitly empty gzip-labeled redirect' do
+    with_keep_alive_redirect("Content-Length: 0\r\nContent-Encoding: gzip", reuse: true) do |url|
+      expect(streamed_body(url)).to eq('ok')
     end
   end
 
@@ -156,7 +156,7 @@ RSpec.describe Irasutoya::ResponseFetcher do
   }.each do |framing, headers|
     it "follows a redirect with #{framing} without waiting for its body" do
       with_keep_alive_redirect(headers, reuse: false) do |url|
-        expect(described_class.get(url, max_bytes: 2)).to eq(['ok', nil])
+        expect(streamed_body(url)).to eq('ok')
       end
     end
   end
@@ -177,8 +177,21 @@ RSpec.describe Irasutoya::ResponseFetcher do
     expect(paths).to eq((0..64).map { |index| "/#{index}" })
   end
 
+  def streamed_body(url)
+    body = ''.b
+    expect(described_class.stream(url, max_bytes: 2) { |chunk| body << chunk }).to eq(2)
+    body
+  end
+
   def with_keep_alive_redirect(headers, reuse:)
     TCPServer.open('127.0.0.1', 0) do |server|
+      port = server.addr[1]
+      allow(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', port, nil, :STREAM)
+        .and_return([Addrinfo.tcp('8.8.8.8', port)])
+      allow(TCPSocket).to receive(:open).with('8.8.8.8', port, any_args).and_wrap_original do |open, _, *args, **kwargs|
+        open.call('127.0.0.1', *args, **kwargs)
+      end
       worker = Thread.new do
         socket = server.accept
         expect(socket.gets("\r\n\r\n")).to start_with("GET /start HTTP/1.1\r\n")
@@ -194,7 +207,7 @@ RSpec.describe Irasutoya::ResponseFetcher do
         socket&.close
       end
       Timeout.timeout(5) do
-        yield "http://127.0.0.1:#{server.addr[1]}/start"
+        yield "http://images.example:#{port}/start"
         expect(worker.value).to eq(reuse)
       end
     ensure
