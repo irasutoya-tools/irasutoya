@@ -36,7 +36,8 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 `illustration.categories.first&.each_irasuto_link&.take(5)` to browse up to five illustrations in the first category.
 
 **Unreleased.** Call `illustration.download_image(path, index: 0)` to fetch the image at `image_urls[index]` and write it to
-`path` in binary mode. It returns the number of bytes written, shares the same 10-second deadline and
+`path` in binary mode. The destination can be a `String` or a path-like object such as a `Pathname`.
+The method returns the number of bytes written, shares the same 10-second deadline and
 `Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
 when `index` is outside the range of `image_urls`, the initial URL uses a scheme other than HTTPS, or an image
 destination resolves to a blocked address. Redirects to non-HTTPS URLs raise `IOError`.
@@ -68,4 +69,4 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 - Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
-- HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply after decompression, and exceeding any of them raises `Irasutoya::ResponseTooLargeError`.
+- HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
