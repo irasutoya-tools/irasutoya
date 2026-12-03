@@ -43,8 +43,9 @@ when `index` is outside the range of `image_urls` or an image destination resolv
 The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
-The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+The downloader checks the byte signature, file boundaries, and image data structure for static PNG, JPEG, GIF, or WebP before atomically replacing `path`.
+Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 (`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
