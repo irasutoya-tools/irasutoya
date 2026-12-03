@@ -35,6 +35,17 @@ in-flight refresh are shared across the whole class hierarchy. A subclass's own
 fetch callable from the actual receiver at call time instead of relying on the cache's
 own fallback block.
 
+## Follow an image download
+
+1. [`Irasuto#download_image`][irasuto] selects the image URL and creates a
+   temporary file in the destination directory.
+2. [`ResponseFetcher`][response] streams the response into the temporary file
+   under the download size and time limits.
+3. [`ImageValidator`][image-validator] identifies PNG, JPEG, GIF, or WebP by
+   its byte signature and dispatches to the corresponding format validator.
+   After successful validation, `Irasuto` renames the temporary file over the
+   destination. A failed download or validation leaves an existing file intact.
+
 ## Find the relevant specs
 
 - For listing cards or thumbnails, start with the [incomplete listing card
@@ -46,6 +57,8 @@ own fallback block.
   specs][timeout-spec] and [HTTP connection specs][connection-spec].
 - For feed-count caching and coalescing, see the [feed count cache
   specs][feed-count-cache-spec] and [random feed count specs][random-feed-count-spec].
+- For image format checks, start with the [image validator specs][image-validator-spec].
+  For streaming and destination file behavior, see the [download specs][download-spec].
 
 The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [Contributing][contributing] for setup and check commands.
@@ -61,6 +74,7 @@ The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [transport]: ../lib/irasutoya/http_transport.rb
 [redirects]: ../lib/irasutoya/redirect_follower.rb
 [feed-count-cache]: ../lib/irasutoya/feed_count_cache.rb
+[image-validator]: ../lib/irasutoya/image_validator.rb
 [listing-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/incomplete_list_cards_spec.rb
 [pagination-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/search_pagination_spec.rb
 [detail-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/irasuto_spec.rb
@@ -68,5 +82,7 @@ The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [connection-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/http_connection_spec.rb
 [feed-count-cache-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/feed_count_cache_spec.rb
 [random-feed-count-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/random_feed_count_spec.rb
+[image-validator-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/image_validator_spec.rb
+[download-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/download_image_spec.rb
 [fixtures]: https://github.com/irasutoya-tools/irasutoya/tree/master/spec/files
 [contributing]: ../CONTRIBUTING.md
