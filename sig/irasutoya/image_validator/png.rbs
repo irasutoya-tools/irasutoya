@@ -26,13 +26,12 @@ module Irasutoya
 
       class PngIndexedRows
         @passes: Array[[Integer, Integer, Integer]]
-        @depth: Integer
-        @palette_entries: Integer
         @samples_per_byte: Integer
-        @mask: Integer
+        @sample_tables: Array[Array[bool]]
+        @full_byte_table: Array[bool]
+        @last_byte_table: Array[bool]
         @stride: Integer
         @rows: Integer
-        @columns: Integer
         @previous: String
         @offset: Integer
         @filter: Integer
@@ -41,11 +40,11 @@ module Irasutoya
 
         def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
         def valid_chunk?: (String chunk) -> bool
+        private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
         private def start_pass: -> void
         private def consume_byte?: (Integer byte) -> bool
         private def start_row?: (Integer filter) -> bool
         private def unfilter: (Integer byte, Integer position) -> Integer
-        private def samples_valid?: (Integer byte, Integer position) -> bool
         private def next_row: -> void
         private def predictor: (Integer above) -> Integer
         private def paeth: (Integer above) -> Integer
