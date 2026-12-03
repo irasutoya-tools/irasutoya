@@ -1,11 +1,13 @@
 module Irasutoya
   module ImageValidator
     module Gif
+      MAX_GIF_FRAME_PIXELS: Integer
+
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
       private def self.gif_blocks_valid?: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
       private def self.gif_extension_valid?: (image_io file) -> bool
-      private def self.gif_image_valid?: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
+      private def self.gif_image_pixels: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries, Integer remaining_pixels) -> Integer?
       private def self.gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
       private def self.gif_image_data_valid?: (image_io file, Integer pixel_count, Integer palette_entries) -> bool
       private def self.gif_color_table_entries: (image_io file, Integer flags) -> Integer?

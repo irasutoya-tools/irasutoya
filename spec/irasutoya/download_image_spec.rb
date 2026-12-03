@@ -20,6 +20,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   let(:png) { File.binread('spec/files/images/pixel.png') }
   let(:image_validator) { Irasutoya.const_get(:ImageValidator) }
   let(:jpeg_validator) { image_validator.const_get(:Jpeg) }
+  let(:gif_validator) { image_validator.const_get(:Gif) }
   let(:webp_validator) { image_validator.const_get(:Webp) }
 
   {
@@ -137,6 +138,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       frame[1, 8] = [1, 1, *dimensions].pack('v4')
       frame[12, 2] = "\x04\x0a".b
       body.insert(-2, frame)
+      expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  context 'with a two-pixel cumulative GIF budget' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:frame) { gif.byteslice(57...-1) }
+
+    before do
+      stub_const("#{gif_validator}::MAX_GIF_FRAME_PIXELS", 2)
+      gif[6, 4] = [2, 2].pack('v2')
+    end
+
+    it 'saves an animation unchanged when its frame areas sum to the budget' do
+      expect_successful_download(gif.insert(-2, frame))
+    end
+
+    it 'rejects an animation when the next frame exceeds the remaining budget' do
+      body = gif.insert(-2, frame * 2)
       expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
     end
