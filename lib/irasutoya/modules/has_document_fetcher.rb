@@ -28,20 +28,18 @@ module Irasutoya
       end
 
       def self.with_fetch_timeout(&block)
-        # Thread#[] storage is local to the current fiber.
-        duration = Thread.current[:irasutoya_fetch_timeout]
-        duration ? block.call(duration) : start_fetch_timeout(&block)
+        # Thread#[] keeps the active deadline local to the current fiber.
+        active_timeout = Thread.current[:irasutoya_fetch_timeout]
+        active_timeout ? block.call(active_timeout) : start_fetch_timeout(&block)
       end
 
-      def self.start_fetch_timeout
-        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) do |seconds|
-          Thread.current[:irasutoya_fetch_timeout] = seconds
-          yield seconds
-        ensure
-          Thread.current[:irasutoya_fetch_timeout] = nil
-        end
+      def self.start_fetch_timeout(&)
+        Thread.current[:irasutoya_fetch_timeout] = FETCH_TIMEOUT
+        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &)
       rescue FetchDeadlineExceeded => e
         raise Timeout::Error, e.message
+      ensure
+        Thread.current[:irasutoya_fetch_timeout] = nil
       end
       private_class_method :start_fetch_timeout
 
@@ -94,16 +92,12 @@ module Irasutoya
               raise OpenURI::HTTPError.new(document.status.join(' '), document)
             end
 
-            return reply if unread_redirect_body?(reply)
+            if RedirectFollower::REDIRECT_CODES.include?(reply.code)
+              next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
+            end
 
-            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
-        end
-
-        def unread_redirect_body?(response)
-          RedirectFollower::REDIRECT_CODES.include?(response.code) &&
-            (response['content-length'] != '0' || response.key?('transfer-encoding'))
         end
 
         def trusted_page_uri(uri)
