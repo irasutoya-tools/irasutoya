@@ -239,6 +239,24 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a packed PNG at the pixel limit' do
+    body = packed_grayscale_png(8192, 5120)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects a packed PNG above the pixel limit and preserves the destination' do
+    body = packed_grayscale_png(8192, 5121)
+    expect(body.bytesize).to be < Irasutoya::Irasuto::MAX_IMAGE_BYTES
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'rejects a PNG whose scanlines exceed the decompressed size limit and preserves the destination' do
     ihdr = [4096, 5120, 8, 6, 0, 0, 0].pack('NNCCCCC')
     idat = png_chunk('IDAT', deflate_scanlines("\0" * (1 + (4096 * 4)), 5120))
@@ -929,6 +947,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
     text = "Comment\0".b.ljust(text_size, 'a')
     png.byteslice(0...-12) + png_chunk('tEXt', text) + png.byteslice(-12, 12)
+  end
+
+  def packed_grayscale_png(width, height)
+    ihdr = [width, height, 1, 0, 0, 0, 0].pack('NNCCCCC')
+    scanline = "\0" * (1 + (width + 7).div(8))
+    idat = png_chunk('IDAT', deflate_scanlines(scanline, height))
+    png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
   end
 
   def png_chunk(type, data)
