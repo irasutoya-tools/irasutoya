@@ -1,6 +1,7 @@
 module Irasutoya
   module ImageValidator
     module Webp
+      MAX_WEBP_ANIMATION_PIXELS: Integer
       MAX_WEBP_CANVAS_PIXELS: Integer
 
       def self.matches?: (String header) -> bool
@@ -22,9 +23,9 @@ module Irasutoya
       private def self.webp_vp8l_flags: (String payload) -> Integer?
       private def self.read_webp_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?
       private def self.webp_animation_valid?: (image_io file, Integer end_offset, [Integer, Integer] canvas) -> bool
-      private def self.webp_animation_chunk: (image_io file, Integer end_offset, [Integer, Integer] canvas, bool has_control) -> Symbol?
-      private def self.webp_animation_chunk_type: (image_io file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control) -> Symbol?
-      private def self.webp_frame_valid?: (image_io file, Integer length, Integer payload_end, [Integer, Integer] canvas) -> bool
+      private def self.webp_animation_chunk: (image_io file, Integer end_offset, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
+      private def self.webp_animation_chunk_type: (image_io file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
+      private def self.webp_frame_pixels: (image_io file, Integer length, Integer payload_end, [Integer, Integer] canvas, Integer remaining_pixels) -> Integer?
       private def self.webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
       private def self.webp_uint24: (String data, Integer offset) -> Integer
     end
