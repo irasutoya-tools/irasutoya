@@ -84,7 +84,7 @@ module Irasutoya
       body = Array.new(1)
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
-          next complete_redirect(reply) { return redirect_location(reply) }
+          next HTTP_TRANSPORT.complete_redirect(reply) { return redirect_location(reply) }
         end
 
         reply.value
@@ -95,13 +95,6 @@ module Irasutoya
       [body.first || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
     private_class_method :request_at
-
-    def self.complete_redirect(reply)
-      yield unless reply['content-length'] == '0' && !reply.key?('transfer-encoding')
-
-      reply.decode_content = false
-    end
-    private_class_method :complete_redirect
 
     def self.redirect_location(reply)
       location = reply['location']
