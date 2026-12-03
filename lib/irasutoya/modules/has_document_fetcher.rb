@@ -28,10 +28,18 @@ module Irasutoya
       end
 
       def self.with_fetch_timeout
-        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FETCH_TIMEOUT
-        Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) { yield deadline }
-      rescue FetchDeadlineExceeded => e
-        raise Timeout::Error, e.message
+        # Thread#[] keeps the active deadline local to the current fiber.
+        active_deadline = Thread.current[:irasutoya_fetch_deadline]
+        return yield active_deadline if active_deadline
+
+        begin
+          Thread.current[:irasutoya_fetch_deadline] = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FETCH_TIMEOUT
+          Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) { yield Thread.current[:irasutoya_fetch_deadline] }
+        rescue FetchDeadlineExceeded => e
+          raise Timeout::Error, e.message
+        ensure
+          Thread.current[:irasutoya_fetch_deadline] = nil
+        end
       end
 
       module Methods
@@ -83,16 +91,12 @@ module Irasutoya
               raise OpenURI::HTTPError.new(document.status.join(' '), document)
             end
 
-            return reply if unread_redirect_body?(reply)
+            if RedirectFollower::REDIRECT_CODES.include?(reply.code)
+              next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
+            end
 
-            reply.decode_content = false if RedirectFollower::REDIRECT_CODES.include?(reply.code)
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
-        end
-
-        def unread_redirect_body?(response)
-          RedirectFollower::REDIRECT_CODES.include?(response.code) &&
-            (response['content-length'] != '0' || response.key?('transfer-encoding'))
         end
 
         def trusted_page_uri(uri)

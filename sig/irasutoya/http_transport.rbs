@@ -68,6 +68,7 @@ module Irasutoya
   end
 
   module HttpResponseBody
+    def complete_redirect: (Net::HTTPResponse) { () -> bot } -> void
     def read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
     def stream_body: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> Integer
 

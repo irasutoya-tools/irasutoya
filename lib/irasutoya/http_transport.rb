@@ -185,6 +185,13 @@ module Irasutoya
   end
 
   module HttpResponseBody
+    def complete_redirect(response)
+      # Leave the request early so the session closes without draining the body.
+      yield unless response['content-length'] == '0' && !response.key?('transfer-encoding')
+
+      response.decode_content = false
+    end
+
     def read_body(http, response, max_bytes)
       body = ''.b
       stream_body(http, response, max_bytes) { |chunk| body << chunk }

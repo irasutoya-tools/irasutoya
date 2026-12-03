@@ -30,7 +30,6 @@ module Irasutoya
 
         def fetch_page: [Result] (untyped) { (untyped) -> Result } -> (Result | RedirectFollower::Redirect)
         def request: (untyped) -> untyped
-        def unread_redirect_body?: (untyped) -> bool
         def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
         def response_document: (untyped, untyped, String) -> untyped

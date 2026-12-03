@@ -9,6 +9,7 @@ RSpec.describe 'Illustration fetch deadlines' do
 
   before do
     stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+    allow(Timeout).to receive(:timeout).and_call_original
     allow(Net::HTTP).to receive(:new).and_call_original
     allow(Net::HTTP).to receive(:new).with('www.irasutoya.com', 443, any_args).and_wrap_original do |new_http, *|
       http = new_http.call('127.0.0.1', server.addr[1], nil)
@@ -110,7 +111,29 @@ RSpec.describe 'Illustration fetch deadlines' do
     )
 
     expect_timeout { fetch_illustration('/redirect') }
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
     expect(@requests.pop(true)).to start_with('GET /redirect ')
+    expect(@requests.pop(true)).to start_with('GET /detail ')
+  end
+
+  it 'passes the original monotonic deadline to nested fetches' do
+    fetcher = Irasutoya::Modules::HasDocumentFetcher
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    fetcher.with_fetch_timeout do |deadline|
+      expect(deadline).to be >= started_at + 0.5
+      2.times do
+        expect(fetcher.with_fetch_timeout { |nested_deadline| nested_deadline }).to eq(deadline)
+      end
+    end
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
+  end
+
+  it 'enforces a deadline when the document fetcher is called directly' do
+    serve(response('200 OK', body: '<html></html>', delay: 1))
+
+    expect_timeout { Irasutoya::Irasuto.fetch_page_and_parse("#{trusted_url}/detail") }
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
     expect(@requests.pop(true)).to start_with('GET /detail ')
   end
 
@@ -134,12 +157,15 @@ RSpec.describe 'Illustration fetch deadlines' do
   it 'shares the deadline across search pages' do
     first_page = '<a class="blog-pager-older-link" href="/search?q=cat&amp;start=7">Next</a>'
     serve(
+      response('302 Found', location: '/listing', delay: 0),
       response('200 OK', body: first_page, delay: 0.35),
       response('200 OK', body: '<html></html>', delay: 0.35)
     )
 
     expect_timeout { Irasutoya::Irasuto.search(query: 'cat', page: 1) }
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
     expect(@requests.pop(true)).to start_with('GET /search?q=cat ')
+    expect(@requests.pop(true)).to start_with('GET /listing ')
     expect(@requests.pop(true)).to start_with('GET /search?q=cat&start=7 ')
   end
 
@@ -151,14 +177,17 @@ RSpec.describe 'Illustration fetch deadlines' do
     serve(
       response('200 OK', body: "callback(#{feed});", delay: 0.15),
       response('200 OK', body: "callback(#{feed});", delay: 0.15),
+      response('302 Found', location: '/redirected-detail', delay: 0),
       response('200 OK', body: File.read('spec/files/show.html'), delay: 0.35)
     )
     allow(Random).to receive(:rand).with(2).and_return(1)
 
     expect_timeout { Irasutoya::Irasuto.random }
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
     expect(@requests.pop(true)).to start_with('GET /feeds/posts/summary?start-index=1&')
     expect(@requests.pop(true)).to start_with('GET /feeds/posts/summary?start-index=2&')
     expect(@requests.pop(true)).to start_with('GET /detail ')
+    expect(@requests.pop(true)).to start_with('GET /redirected-detail ')
   end
 
   it 'shares the original deadline across a missing random post and its replacement' do

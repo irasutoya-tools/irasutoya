@@ -20,7 +20,6 @@ module Irasutoya
     private def self.connection_deadline: (Float?, Integer) -> Float?
     private def self.request_at: [Result] (URI::HTTP, bool, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
     private def self.prioritize_pinned_address: (URI::HTTP, Array[String]) -> Array[String]
-    private def self.complete_redirect: (Net::HTTPResponse) { () -> bot } -> void
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String
