@@ -86,6 +86,13 @@ RSpec.describe Irasutoya::Irasuto do
     expect(page_http).to have_received(:request_get).with(next_uri.request_uri).once
   end
 
+  it 'starts one deadline for each page fetched during lazy iteration' do
+    allow(Timeout).to receive(:timeout).and_call_original
+
+    expect(described_class.each_search_result(query: query).to_a.size).to eq(first_results.size + next_results.size)
+    expect(Timeout).to have_received(:timeout).with(10, Irasutoya.const_get(:FetchDeadlineExceeded)).twice
+  end
+
   it 'stops after one fetch when the older-results link points to the current page over HTTP' do
     stub_search_page(search_uri, first_results, "http://www.irasutoya.com#{search_uri.request_uri}")
 
