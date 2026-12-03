@@ -55,8 +55,9 @@ RSpec.describe Irasutoya::ResponseFetcher do
   end
 
   it 'decodes a single gzip member at the byte limit' do
-    with_gzip_response(Zlib.gzip('first')) do |url|
-      expect(described_class.get(url, max_bytes: 5)).to eq(['first', nil])
+    compressed = Zlib.gzip('first')
+    with_gzip_response(compressed) do |url|
+      expect(described_class.get(url, max_bytes: compressed.bytesize)).to eq(['first', nil])
     end
   end
 
@@ -67,8 +68,9 @@ RSpec.describe Irasutoya::ResponseFetcher do
   end
 
   it 'decodes a valid gzip member with an empty body' do
-    with_gzip_response(Zlib.gzip('')) do |url|
-      expect(described_class.get(url, max_bytes: 5)).to eq(['', nil])
+    compressed = Zlib.gzip('')
+    with_gzip_response(compressed) do |url|
+      expect(described_class.get(url, max_bytes: compressed.bytesize)).to eq(['', nil])
     end
   end
 
@@ -78,23 +80,42 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
-  it 'decodes concatenated gzip members at the combined byte limit' do
-    with_gzip_response(Zlib.gzip('first') + Zlib.gzip('second')) do |url|
-      expect(described_class.get(url, max_bytes: 11)).to eq(['firstsecond', nil])
+  it 'decodes concatenated gzip members at the encoded byte limit' do
+    compressed = Zlib.gzip('first') + Zlib.gzip('second')
+    with_gzip_response(compressed) do |url|
+      expect(described_class.get(url, max_bytes: compressed.bytesize)).to eq(['firstsecond', nil])
     end
   end
 
-  it 'enforces the byte limit across gzip members' do
-    with_gzip_response(Zlib.gzip('first') + Zlib.gzip('second')) do |url|
-      expect { described_class.get(url, max_bytes: 6) }
-        .to raise_error(Irasutoya::ResponseTooLargeError, 'HTTP response exceeds the 6-byte limit')
+  it 'enforces the decoded byte limit across gzip members' do
+    member = Zlib.gzip('a' * 128)
+    with_gzip_response(member * 2) do |url|
+      expect { described_class.get(url, max_bytes: 128) }
+        .to raise_error(Irasutoya::ResponseTooLargeError, 'HTTP response exceeds the 128-byte limit')
+    end
+  end
+
+  it 'enforces the encoded byte limit when decoded bytes fit' do
+    compressed = Zlib.gzip('first') + Zlib.gzip('')
+    with_gzip_response(compressed) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize - 1) }
+        .to raise_error(Irasutoya::ResponseTooLargeError)
+    end
+  end
+
+  it 'closes an oversized chunked gzip response before receiving the chunk terminator' do
+    member = Zlib.gzip('')
+    chunk = "#{member.bytesize.to_s(16)}\r\n#{member}"
+    with_response("Content-Encoding: gzip\r\nTransfer-Encoding: chunked", "#{chunk}\r\n#{chunk}") do |url|
+      expect { described_class.get(url, max_bytes: member.bytesize) }
+        .to raise_error(Irasutoya::ResponseTooLargeError)
     end
   end
 
   it 'rejects a truncated second gzip member' do
-    second = Zlib.gzip('second')
-    with_gzip_response(Zlib.gzip('first') + second.byteslice(0...-1)) do |url|
-      expect { described_class.get(url, max_bytes: 11) }.to raise_error(Zlib::BufError)
+    compressed = Zlib.gzip('first') + Zlib.gzip('second').byteslice(0...-1)
+    with_gzip_response(compressed) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize) }.to raise_error(Zlib::BufError)
     end
   end
 
@@ -104,7 +125,7 @@ RSpec.describe Irasutoya::ResponseFetcher do
     chunks = [first, second.byteslice(0, 1), second.byteslice(1..)]
     body = chunks.map { |chunk| "#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n" }.join
     with_response("Content-Encoding: x-gzip\r\nTransfer-Encoding: chunked", body + "0\r\n\r\n") do |url|
-      expect(described_class.get(url, max_bytes: 11)).to eq(['firstsecond', nil])
+      expect(described_class.get(url, max_bytes: first.bytesize + second.bytesize)).to eq(['firstsecond', nil])
     end
   end
 

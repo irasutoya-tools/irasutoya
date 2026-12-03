@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'pathname'
 require 'socket'
 require 'tempfile'
 require 'timeout'
@@ -97,6 +98,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       with_destination do |path, _dir|
         expect(illustration.download_image(path)).to eq(body.bytesize)
         expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'downloads an image to a Pathname destination' do
+    with_response("Content-Length: #{png.bytesize}", png) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        destination = Pathname.new(path)
+        expect(illustration.download_image(destination)).to eq(png.bytesize)
+        expect(destination.binread).to eq(png)
       end
     end
   end
@@ -754,6 +766,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination and removes the temporary file when the decoded byte cap is exceeded' do
     compressed = Zlib.gzip('a' * 65_536)
     stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', 32_768)
+
+    expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
+  end
+
+  it 'preserves the destination and removes the temporary file when the encoded byte cap is exceeded' do
+    compressed = Zlib.gzip('image') + Zlib.gzip('')
+    stub_const('Irasutoya::Irasuto::MAX_IMAGE_BYTES', compressed.bytesize - 1)
 
     expect_failed_download(gzip_headers(compressed.bytesize), compressed, Irasutoya::ResponseTooLargeError)
   end
