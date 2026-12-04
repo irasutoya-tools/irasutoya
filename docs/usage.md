@@ -39,7 +39,8 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 `path` in binary mode. The destination can be a `String` or a path-like object such as a `Pathname`.
 The method returns the number of bytes written, shares the same 10-second deadline and
 `Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
-when `index` is outside the range of `image_urls` or an image destination resolves to a blocked address.
+when `index` is outside the range of `image_urls`, the image URL resolves to a blocked address,
+or the destination path points to an existing non-regular file after resolving symbolic links.
 The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.

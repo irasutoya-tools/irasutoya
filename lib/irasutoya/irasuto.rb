@@ -60,7 +60,7 @@ module Irasutoya
 
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
-      destination = File.realdirpath(path)
+      destination = resolve_download_destination(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
         bytes = with_fetch_timeout { stream_image(url, file) }
         replace_download(file.path, destination)
@@ -179,6 +179,12 @@ module Irasutoya
 
     private
 
+    def resolve_download_destination(path)
+      destination = File.realdirpath(path)
+      regular_download_destination?(destination)
+      destination
+    end
+
     def stream_image(url, file)
       bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }
       raise IOError, 'Image response body is empty' if bytes.zero?
@@ -195,12 +201,19 @@ module Irasutoya
     end
 
     def existing_file_mode(path)
-      stat = File.lstat(path)
-      return unless stat.file?
+      return unless regular_download_destination?(path)
 
       File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW) { |file| file.stat.mode & 0o777 }
     rescue Errno::ENOENT
       nil
+    end
+
+    def regular_download_destination?(path)
+      return true if File.lstat(path).file?
+
+      raise ArgumentError, 'Image download destination must be a regular file'
+    rescue Errno::ENOENT
+      false
     end
   end
 end

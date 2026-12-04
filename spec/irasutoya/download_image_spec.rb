@@ -758,6 +758,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a named pipe and preserves its inode' do
+    Dir.mktmpdir('irasuto-download') do |dir|
+      pipe = File.join(dir, 'image.png')
+      File.mkfifo(pipe)
+      expect_pipe_destination_rejected(pipe, pipe)
+    end
+  end
+
+  it 'rejects a symbolic link to a named pipe and preserves both' do
+    Dir.mktmpdir('irasuto-download') do |dir|
+      pipe = File.join(dir, 'image.png')
+      link = File.join(dir, 'linked.png')
+      File.mkfifo(pipe)
+      File.symlink(File.basename(pipe), link)
+
+      expect_pipe_destination_rejected(link, pipe)
+      expect(File.readlink(link)).to eq(File.basename(pipe))
+    end
+  end
+
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
     body = near_limit_png
     midpoint = body.bytesize / 2
@@ -962,6 +982,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   attr_accessor :image_urls
+
+  def expect_pipe_destination_rejected(destination, pipe)
+    self.image_urls = ['http://images.example/image.png']
+    inode = File.lstat(pipe).ino
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(destination) }
+      .to raise_error(ArgumentError, /Image download destination must be a regular file/)
+    expect(File.pipe?(pipe)).to be(true)
+    expect(File.lstat(pipe).ino).to eq(inode)
+  end
 
   def near_limit_png
     text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
