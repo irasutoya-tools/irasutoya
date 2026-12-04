@@ -3,6 +3,7 @@ module Irasutoya
     module Jpeg
       SCAN_MARKER: Regexp
       RESTART_MARKERS: Regexp
+      DECODER: NativeDecoder
 
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
