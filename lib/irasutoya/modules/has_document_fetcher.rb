@@ -107,7 +107,8 @@ module Irasutoya
         end
 
         def http_error_response?(response)
-          !response.is_a?(Net::HTTPSuccess) && !RedirectFollower::REDIRECT_CODES.include?(response.code)
+          response.code == '206' ||
+            (!response.is_a?(Net::HTTPSuccess) && !RedirectFollower::REDIRECT_CODES.include?(response.code))
         end
 
         def http_error(uri, http, response)
@@ -123,7 +124,7 @@ module Irasutoya
         end
 
         def diagnostic_body(http, response)
-          return if %w[404 410].include?(response.code) || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
+          return if %w[206 404 410].include?(response.code) || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
 
           Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do
             HTTP_TRANSPORT.read_body(http, response, MAX_DIAGNOSTIC_BYTES)
