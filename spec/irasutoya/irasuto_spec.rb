@@ -342,6 +342,15 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect { described_class.random }.to raise_error(Net::HTTPClientException, /400.*Bad Request/)
     end
 
+    it 'rejects a partial feed before reading its body or parsing JSON' do
+      response = Net::HTTPPartialContent.new('1.1', '206', 'Partial Content')
+      allow(page_http).to receive(:request_get).with(feed_path(1)).and_yield(response)
+      expect(response).not_to receive(:read_body)
+      expect(JSON).not_to receive(:parse)
+
+      expect { described_class.random }.to raise_error(Net::HTTPError, '206 Partial Content')
+    end
+
     it 'raises an HTTP error before parsing a failed entry response' do
       response = Net::HTTPServiceUnavailable.new('1.1', '503', 'Service Unavailable')
       allow(Random).to receive(:rand).with(feed_count).and_return(feed_count - 1)

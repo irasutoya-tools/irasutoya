@@ -86,7 +86,7 @@ module Irasutoya
 
         def request(uri)
           HTTP_TRANSPORT.request(uri) do |http, reply|
-            if %w[404 410].include?(reply.code)
+            if %w[206 404 410].include?(reply.code)
               document = response_document(uri, reply, '')
               raise OpenURI::HTTPError.new(document.status.join(' '), document)
             end

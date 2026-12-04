@@ -19,6 +19,7 @@ module Irasutoya
     private def self.request: [Result] (URI::HTTP, bool, Array[String]?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
     private def self.prioritize_pinned_address: (URI::HTTP, Array[String]) -> Array[String]
     private def self.request_at: [Result] (URI::HTTP, bool, String?) { (Net::HTTP, Net::HTTPResponse) -> Result } -> ([Result, String?] | String)
+    private def self.validate_response: (Net::HTTPResponse) -> void
     private def self.redirect_location: (Net::HTTPResponse) -> String
     private def self.redirect_uri: (URI::HTTP, String) -> URI::HTTP
     def self.read_body: (Net::HTTP, Net::HTTPResponse, Integer) -> String

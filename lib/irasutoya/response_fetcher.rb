@@ -38,8 +38,6 @@ module Irasutoya
 
     def self.stream(url, max_bytes:, &)
       bytes, = fetch(url, true, public_only: true) do |http, reply|
-        raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
-
         HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
       end
       bytes
@@ -87,7 +85,7 @@ module Irasutoya
           next HTTP_TRANSPORT.complete_redirect(reply) { return redirect_location(reply) }
         end
 
-        reply.value
+        validate_response(reply)
         body[0] = yield http, reply
       end
       return redirect_location(response) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(response.code)
@@ -95,6 +93,13 @@ module Irasutoya
       [body.first || raise(IOError, 'HTTP response body was not read'), response['content-type']]
     end
     private_class_method :request_at
+
+    def self.validate_response(reply)
+      raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
+
+      reply.value
+    end
+    private_class_method :validate_response
 
     def self.redirect_location(reply)
       location = reply['location']
