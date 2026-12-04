@@ -75,6 +75,7 @@ module Irasutoya
 
     private
 
+    def deliver_chunk: (Net::HTTP) { () -> void } -> void
     def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, Integer) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end

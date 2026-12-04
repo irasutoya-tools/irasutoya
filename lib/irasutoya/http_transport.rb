@@ -27,7 +27,7 @@ module Irasutoya
       error = $ERROR_INFO
       read_error = @chunk_read_error
       @chunk_read_error = nil
-      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error))
+      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error) || closed?)
 
       close unless closed?
       raise error
@@ -205,13 +205,23 @@ module Irasutoya
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
-        yield chunk
+        deliver_chunk(http) { yield chunk }
       end
       response['content-length'] = bytes.to_s if gzip && response['content-length']
       bytes
     end
 
     private
+
+    def deliver_chunk(http)
+      yield
+    rescue IOError, SystemCallError
+      # Retrying would write the response into a partially written file.
+      http.max_retries = 0
+      # Close before Net::HTTP tries to read the chunk terminator.
+      http.finish
+      raise
+    end
 
     def read_response_body(http, response, gzip, max_bytes, &)
       response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
