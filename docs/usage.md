@@ -47,6 +47,7 @@ destination file is opened.
 The downloader checks the byte signature, file boundaries, and image data structure for static PNG, JPEG, GIF, or WebP before atomically replacing `path`.
 Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
 Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
+GIF downloads allow up to 41,943,040 pixels in total, summed across all frame rectangles.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 (`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
@@ -56,6 +57,9 @@ fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
 JPEG images, WebP still images, and individual WebP animation frames are limited to 41,943,040 pixels
 before decoding. The limit also applies when the shared libraries are unavailable.
+The sum of all WebP animation frame areas may not exceed 41,943,040 pixels, even when every frame
+meets the individual limit. This cumulative limit applies even without libwebp. Exceeding it raises
+`IOError` and preserves any existing destination file.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
@@ -65,6 +69,10 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
+- If the first random selection has no usable post URL, or its detail page returns HTTP 404 or 410,
+  `Irasuto.random` checks the feed count again and makes one more selection within the same deadline.
+  Other HTTP errors from the first detail request and any HTTP error from the second detail request
+  propagate to the caller.
 - Each lazy traversal fetches up to `max_pages` listing pages, including pages with no usable results. Pass a positive
   integer to override the default of 100. An invalid value raises `ArgumentError` when traversal starts.
 - Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration

@@ -19,8 +19,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
   let(:image_validator) { Irasutoya.const_get(:ImageValidator) }
+  let(:gif_validator) { image_validator.const_get(:Gif) }
   let(:jpeg_loader) { image_validator.const_get(:Jpeg).const_get(:DECODER) }
-  let(:webp_loader) { image_validator.const_get(:Webp).const_get(:DECODER) }
+  let(:webp_validator) { image_validator.const_get(:Webp) }
+  let(:webp_loader) { webp_validator.const_get(:DECODER) }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
@@ -88,6 +90,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a GIF above the decoded pixel budget before validating frames and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [8192, 5121].pack('v2')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(gif_validator).not_to receive(:gif_blocks_valid?)
+    end
+  end
+
+  it 'saves a GIF whose logical screen is exactly at the decoded pixel budget' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [8192, 5120].pack('v2')
+
+    expect_successful_download(body)
+  end
+
   it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
     body = File.binread('spec/files/images/pixel.gif').byteslice(0, 68)
     body[6, 2] = body[62, 2] = [6].pack('v')
@@ -142,6 +161,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with a GIF frame pixel budget of two pixels' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:frame) { gif.byteslice(57...-1) }
+
+    before do
+      stub_const('Irasutoya::ImageValidator::Gif::MAX_TOTAL_FRAME_PIXELS', 2)
+      gif[6, 4] = [2, 2].pack('v2')
+    end
+
+    it 'saves an animation at the cumulative frame pixel limit unchanged' do
+      expect_successful_download(gif.insert(-2, frame))
+    end
+
+    it 'rejects an animation over the cumulative frame pixel limit and preserves the destination' do
+      body = gif.insert(-2, frame * 2)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   %w[text/html image/png].each do |media_type|
     it "rejects HTML served as #{media_type} and preserves the destination" do
       body = '<html><body>Unavailable</body></html>'
@@ -160,6 +199,34 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = png.byteslice(0, 48) + png.byteslice(-12, 12)
     expect_failed_download("Content-Type: image/png\r\nContent-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image')
+  end
+
+  context 'with an indexed PNG whose Paeth filter selects the upper-left pixel' do
+    let(:body) do
+      header = png_chunk('IHDR', [2, 2, 8, 3, 0, 0, 0].pack('NNCCCCC'))
+      palette = png_chunk('PLTE', "\0" * 15)
+      # The first three decoded indices are 2, 0, and 4, so Paeth predicts 2 for the last pixel.
+      scanlines = [0, 2, 0, 4, 2, residual].pack('C*')
+      data = png_chunk('IDAT', Zlib.deflate(scanlines))
+      png.byteslice(0, 8) + header + palette + data + png.byteslice(-12, 12)
+    end
+
+    context 'when the decoded index is the last palette entry' do
+      let(:residual) { 2 }
+
+      it 'saves the downloaded image' do
+        expect_successful_download(body)
+      end
+    end
+
+    context 'when the decoded index is one past the palette' do
+      let(:residual) { 3 }
+
+      it 'reports an invalid image and preserves the destination' do
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
   end
 
   {
@@ -543,7 +610,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'accepts lossy alpha and lossless WebP frames at the animation budget' do
+  it 'saves a WebP animation at both pixel limits with lossy alpha and lossless frames' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
@@ -551,7 +618,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
     chunks = animation_header.dup
     chunks.setbyte(8, 0x12)
-    chunks.setbyte(12, 2)
+    chunks[12, 6] = [8191, 5119].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
     chunks += frames.join
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     with_response("Content-Length: #{body.bytesize}", body) do |url|
@@ -563,6 +630,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a WebP animation above the decoded pixel budget before validating frames and preserves the destination' do
+    chunks = animation_header.dup
+    chunks[12, 6] = [8191, 5120].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
+    chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_validator).not_to receive(:webp_animation_chunk)
+    end
+  end
+
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
@@ -570,8 +649,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      validator = Irasutoya.const_get('ImageValidator::Webp')
-      expect(validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
+      expect(webp_validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
+    end
+  end
+
+  it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    chunks = animation_header + frame * 3
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_loader).to receive(:available?).twice.and_return(false)
     end
   end
 
@@ -738,6 +827,47 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  [0o640, 0o660].each do |mode|
+    it "preserves the existing group and mode #{mode.to_s(8)} when new files have a different group" do
+      with_destination do |path, _dir|
+        group = assign_alternate_group(path)
+        File.chmod(mode, path)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path)).to have_attributes(gid: group)
+          expect(File.stat(path).mode & 0o777).to eq(mode)
+        end
+      end
+    end
+  end
+
+  it 'leaves the original image intact when setting the replacement group fails' do
+    with_destination do |path, dir|
+      File.chmod(0o660, path)
+      original = File.stat(path)
+      temporary_path = %r{/\.irasuto-image-}
+      allow(File).to receive(:stat).and_call_original
+      allow(File).to receive(:stat).with(temporary_path).and_wrap_original do |stat, source|
+        stat.call(source).tap { |metadata| allow(metadata).to receive(:gid).and_return(original.gid + 1) }
+      end
+      allow(File).to receive(:chown).with(nil, original.gid, temporary_path) do |_, _, source|
+        expect(File.lstat(source).mode & 0o070).to eq(0)
+        raise Errno::EPERM
+      end
+
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
+        self.image_urls = [url]
+        expect { illustration.download_image(path) }.to raise_error(Errno::EPERM)
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, gid: original.gid, mode: original.mode)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'applies the process umask when creating a new image' do
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
@@ -867,6 +997,45 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
+  context 'with an empty connection pool and a stalled first address' do
+    before do
+      stub_const('Irasutoya::HTTP_TRANSPORT', Irasutoya.const_get(:HttpSessionPool).new)
+      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+    end
+
+    it 'downloads from the next validated address within the fetch deadline' do
+      with_response("Content-Length: #{png.bytesize}", png,
+                    unreachable_ip: '2001:4860::1', stall_connection: true) do |url|
+        self.image_urls = [url]
+        with_destination do |path, _dir|
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.binread(path)).to eq(png)
+        end
+      end
+    end
+
+    it 'tries both addresses and keeps the destination when the fetch deadline expires' do
+      self.image_urls = ['http://images.example/image.png']
+      addresses = ['2001:4860::1', '8.8.8.8']
+      allow(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 80, nil, :STREAM)
+        .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 80) })
+      addresses.each do |ip|
+        expect(TCPSocket).to receive(:open).with(ip, 80, any_args).ordered { sleep }
+      end
+
+      with_destination do |path, dir|
+        Timeout.timeout(2, RuntimeError) do
+          expect { illustration.download_image(path) }.to raise_error(Timeout::Error) do |error|
+            expect(error).to be_an_instance_of(Timeout::Error)
+          end
+        end
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'preserves the destination when the deadline expires waiting for another origin to release a session' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
@@ -911,7 +1080,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         .and_return([Addrinfo.tcp('8.8.8.8', 443)])
       paths = []
       transport = Irasutoya.const_get(:HTTP_TRANSPORT)
-      allow(transport).to receive(:request).with(anything, ip_address: '8.8.8.8') do |uri, &request|
+      allow(transport).to receive(:request)
+        .with(anything, ip_address: '8.8.8.8', connect_deadline: nil) do |uri, &request|
         paths << uri.request_uri
         response = Net::HTTPFound.new('1.1', '302', 'Found')
         response['Location'] = locations.fetch(uri.request_uri)
@@ -1072,6 +1242,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  def assign_alternate_group(path)
+    group = ((Process.groups | [Process.egid]) - [File.stat(path).gid]).first
+    skip 'Process has no alternate group for the destination' unless group
+
+    File.chown(nil, group, path)
+    group
+  rescue Errno::EINVAL, Errno::EPERM
+    skip 'Filesystem does not allow assigning the alternate group'
+  end
+
   def expect_successful_download(body)
     with_response("Content-Length: #{body.bytesize}", body) do |url|
       self.image_urls = [url]
@@ -1103,9 +1283,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def stub_public_connection(host, port, ip, unreachable_ip)
+  def stub_public_connection(host, port, ip, unreachable_ip, stall_connection:)
     if unreachable_ip
-      expect(TCPSocket).to receive(:open).with(unreachable_ip, port, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+      expect(TCPSocket).to receive(:open).with(unreachable_ip, port, any_args).ordered do
+        sleep if stall_connection
+        raise Errno::ECONNREFUSED
+      end
     end
     expect(Addrinfo).to receive(:getaddrinfo)
       .with(host, port, nil, :STREAM)
@@ -1118,10 +1301,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
-                    host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil)
+                    host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil, stall_connection: false)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
-      stub_public_connection(host, port, ip, unreachable_ip)
+      stub_public_connection(host, port, ip, unreachable_ip, stall_connection: stall_connection)
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")
