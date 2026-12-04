@@ -162,6 +162,34 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  context 'with an indexed PNG whose Paeth filter selects the upper-left pixel' do
+    let(:body) do
+      header = png_chunk('IHDR', [2, 2, 8, 3, 0, 0, 0].pack('NNCCCCC'))
+      palette = png_chunk('PLTE', "\0" * 15)
+      # The first three decoded indices are 2, 0, and 4, so Paeth predicts 2 for the last pixel.
+      scanlines = [0, 2, 0, 4, 2, residual].pack('C*')
+      data = png_chunk('IDAT', Zlib.deflate(scanlines))
+      png.byteslice(0, 8) + header + palette + data + png.byteslice(-12, 12)
+    end
+
+    context 'when the decoded index is the last palette entry' do
+      let(:residual) { 2 }
+
+      it 'saves the downloaded image' do
+        expect_successful_download(body)
+      end
+    end
+
+    context 'when the decoded index is one past the palette' do
+      let(:residual) { 3 }
+
+      it 'reports an invalid image and preserves the destination' do
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+  end
+
   {
     'a missing palette' => ->(_palette, idat) { idat },
     'a palette after IDAT' => ->(palette, idat) { idat + palette },
