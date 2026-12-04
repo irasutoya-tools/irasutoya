@@ -1,0 +1,24 @@
+{
+  "feed": {
+    "entry": [
+      null,
+      { "title": "Invalid title shape" },
+      { "title": { "$t": " " } },
+      { "title": { "$t": "Missing links" } },
+      {
+        "title": { "$t": "Untrusted URL" },
+        "link": [
+          { "rel": "self", "href": "https://www.irasutoya.com/feeds/posts/summary" },
+          { "rel": "alternate", "href": "https://example.com/2026/12/post.html" }
+        ]
+      },
+      {
+        "title": { "$t": "Usable illustration" },
+        "link": [
+          { "rel": "alternate", "href": "https://www.irasutoya.com/invalid path" },
+          { "rel": "alternate", "href": "http://www.irasutoya.com/2026/12/post.html" }
+        ]
+      }
+    ]
+  }
+}

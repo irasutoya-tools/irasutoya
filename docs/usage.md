@@ -11,6 +11,7 @@ Entries marked **Unreleased** require the [development version](../README.md#ins
 | `Irasuto.search(query:, page: 0)` | Array of `IrasutoLink` | Searches for a string query. `page: 0` is the first page. **Unreleased pagination behavior.** Each additional page follows one older-results link. If the requested page is beyond the last page or an older-results link points to a page already fetched in this search, the result is an empty array. |
 | `Irasuto.each_search_result(query:, max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields search results across successive listing pages. |
 | `Irasuto.random` | `Irasuto` | Chooses an entry from the posts feed and loads its detail page. |
+| `Irasuto.recent(limit: 10)` | Array of `IrasutoLink` | **Unreleased.** Lists recently published illustrations in newest-first order. |
 | `Irasuto.from_url(url)` | `Irasuto` | **Unreleased.** Loads an illustration directly from a post URL. |
 | `Category.all` | Array of `Category` | Reads the site's category list. |
 | `category.fetch_irasuto_links` | Array of `IrasutoLink` | Loads the first listing page for a category. Each category exposes `title` and `list_url`. |
@@ -19,6 +20,21 @@ Entries marked **Unreleased** require the [development version](../README.md#ins
 An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to load its detail page and get an `Irasuto`.
 
 **Unreleased.** `link.thumbnail_url` preserves the size specified in the listing and is `nil` when the card has no usable thumbnail.
+
+### Discover recently published illustrations
+
+**Unreleased.** Pass an integer from 1 to 100 to `Irasuto.recent`. Other values raise `ArgumentError`.
+The method makes one summary feed request under the 10-second deadline and 1 MiB feed cap.
+It returns fewer links when the feed has fewer entries or entries lack a usable title or trusted post URL.
+An empty feed returns an empty array. Recent links have a `nil` thumbnail URL.
+
+```ruby
+recent = Irasutoya::Irasuto.recent(limit: 5)
+recent.each { |link| puts link.title }
+
+illustration = recent.first&.fetch_irasuto
+puts illustration.published_on if illustration
+```
 
 ## Read illustration details
 
