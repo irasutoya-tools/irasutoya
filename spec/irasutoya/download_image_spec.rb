@@ -178,6 +178,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'too many alpha values' => [[48, 2]],
+    'tRNS before PLTE' => [[33, 1]],
+    'tRNS after IDAT' => [[70, 1]],
+    'duplicate tRNS chunks' => [[48, 1], [48, 1]]
+  }.each do |problem, chunks|
+    it "rejects an indexed PNG with #{problem} and preserves the destination" do
+      body = png.dup
+      chunks.each { |offset, size| body.insert(offset, png_chunk('tRNS', "\0" * size)) }
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  { 'all' => 2, 'some' => 1 }.each do |coverage, alpha_count|
+    it "saves an indexed PNG with transparency for #{coverage} palette entries" do
+      palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)
+      body = png.byteslice(0, 33) + palette + png_chunk('tRNS', "\0" * alpha_count) + png.byteslice(48..)
+      expect_successful_download(body)
+    end
+  end
+
   { 'before IDAT' => 48, 'after IDAT' => 70 }.each do |position, offset|
     it "rejects an unknown critical PNG chunk #{position} and preserves the destination" do
       body = png.dup.insert(offset, png_chunk('VpAG', 'unknown'))
