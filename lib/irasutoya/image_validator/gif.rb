@@ -17,6 +17,8 @@ module Irasutoya
           return false unless screen.bytesize == 7
 
           width, height = screen.unpack('v2')
+          return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
+
           flags = screen.getbyte(4)
           global_entries = gif_color_table_entries(file, flags.to_i)
           return false unless global_entries

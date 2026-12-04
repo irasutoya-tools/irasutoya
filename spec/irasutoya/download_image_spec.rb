@@ -19,8 +19,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
   let(:image_validator) { Irasutoya.const_get(:ImageValidator) }
+  let(:gif_validator) { image_validator.const_get(:Gif) }
   let(:jpeg_loader) { image_validator.const_get(:Jpeg).const_get(:DECODER) }
-  let(:webp_loader) { image_validator.const_get(:Webp).const_get(:DECODER) }
+  let(:webp_validator) { image_validator.const_get(:Webp) }
+  let(:webp_loader) { webp_validator.const_get(:DECODER) }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
@@ -86,6 +88,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(jpeg_loader).not_to receive(:available?)
       end
     end
+  end
+
+  it 'rejects a GIF above the decoded pixel budget before validating frames and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [8192, 5121].pack('v2')
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(gif_validator).not_to receive(:gif_blocks_valid?)
+    end
+  end
+
+  it 'saves a GIF whose logical screen is exactly at the decoded pixel budget' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body[6, 4] = [8192, 5120].pack('v2')
+
+    expect_successful_download(body)
   end
 
   it 'saves a GIF with LZW dictionary codes and a code spanning two sub-blocks' do
@@ -591,7 +610,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'accepts lossy alpha and lossless WebP frames at the animation budget' do
+  it 'saves a WebP animation at both pixel limits with lossy alpha and lossless frames' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
@@ -599,7 +618,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
     chunks = animation_header.dup
     chunks.setbyte(8, 0x12)
-    chunks.setbyte(12, 2)
+    chunks[12, 6] = [8191, 5119].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
     chunks += frames.join
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     with_response("Content-Length: #{body.bytesize}", body) do |url|
@@ -611,6 +630,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a WebP animation above the decoded pixel budget before validating frames and preserves the destination' do
+    chunks = animation_header.dup
+    chunks[12, 6] = [8191, 5120].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
+    chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_validator).not_to receive(:webp_animation_chunk)
+    end
+  end
+
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
@@ -618,8 +649,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      validator = Irasutoya.const_get('ImageValidator::Webp')
-      expect(validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
+      expect(webp_validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
     end
   end
 
