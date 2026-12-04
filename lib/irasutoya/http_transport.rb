@@ -281,7 +281,8 @@ module Irasutoya
     private
 
     def connection_key(uri, proxy, ip_address)
-      [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address] # : origin
+      origin = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s] # : origin
+      [origin, ip_address]
     end
 
     def connection_limit(limit)
@@ -309,7 +310,7 @@ module Irasutoya
           session = available_session(key)
           return session if session
 
-          @waiters.wait(key, @lock)
+          @waiters.wait(key[0], @lock)
         end
       end
     end
@@ -318,9 +319,8 @@ module Irasutoya
       sessions = @sessions.fetch(key, [])
       session = idle_session(sessions)
       return session.tap { @idle_sessions.delete(session) } if session
-      return if sessions.size >= @max_connections
 
-      new_session&.tap { |created| (@sessions[key] ||= []) << created }
+      new_session(key[0])&.tap { |created| (@sessions[key] ||= []) << created }
     end
 
     def idle_session(sessions)
@@ -332,15 +332,26 @@ module Irasutoya
       @sessions.values.sum(&:size) >= @max_total_connections
     end
 
-    def new_session
-      if full?
-        entry = @idle_sessions.find { |session, _| !session.reusable_connection? } || @idle_sessions.first
-        return unless entry
-
-        session, (key,) = entry
-        close_idle_session(key, session)
+    def new_session(origin)
+      if origin_full?(origin)
+        idle = @idle_sessions.select { |_, (key, _expires_at)| key[0] == origin }
+        return unless evict_idle_session(idle)
+      elsif full?
+        return unless evict_idle_session(@idle_sessions)
       end
       HttpSession.new
+    end
+
+    def origin_full?(origin)
+      @sessions.sum { |key, sessions| key[0] == origin ? sessions.size : 0 } >= @max_connections
+    end
+
+    def evict_idle_session(idle)
+      entry = idle.find { |session, _| !session.reusable_connection? } || idle.first
+      return unless entry
+
+      session, (key,) = entry
+      session.tap { close_idle_session(key, session) }
     end
 
     def release_session(key, session)
@@ -348,7 +359,7 @@ module Irasutoya
         @idle_sessions[session] = [key, Process.clock_gettime(Process::CLOCK_MONOTONIC) + HttpSession::IDLE_TIMEOUT]
         @cleanup_thread ||= Thread.new { close_expired_sessions }
         @cleanup_ready.signal
-        full? ? @waiters.notify_all_origins : @waiters.notify(key)
+        full? ? @waiters.notify_all_origins : @waiters.notify(key[0])
       end
     end
 
