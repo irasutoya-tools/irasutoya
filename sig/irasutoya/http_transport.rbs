@@ -49,7 +49,8 @@ module Irasutoya
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
-  type origin = [Integer, String?, String?, Integer?, String?, String?]
+  type origin = [Integer, String?, String?, Integer?, String?]
+  type connection_key = [origin, String?]
 
   class SessionWaiters
     type queue = Hash[ConditionVariable, true]
@@ -86,8 +87,8 @@ module Irasutoya
     @max_total_connections: Integer
     @lock: Mutex
     @waiters: SessionWaiters
-    @sessions: Hash[origin, Array[HttpSession]]
-    @idle_sessions: Hash[HttpSession, [origin, Float]]
+    @sessions: Hash[connection_key, Array[HttpSession]]
+    @idle_sessions: Hash[HttpSession, [connection_key, Float]]
     @cleanup_ready: ConditionVariable
     @cleanup_thread: Thread?
     @proxy_decisions: ProxyDecisions
@@ -99,16 +100,18 @@ module Irasutoya
 
     private
 
-    def connection_key: (URI::HTTP, URI::Generic?, String?) -> origin
+    def connection_key: (URI::HTTP, URI::Generic?, String?) -> connection_key
     def connection_limit: (Integer) -> Integer
-    def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
-    def acquire_session: (origin) -> HttpSession
-    def available_session: (origin) -> HttpSession?
+    def with_session: [Result] (connection_key) { (HttpSession) -> Result } -> Result
+    def acquire_session: (connection_key) -> HttpSession
+    def available_session: (connection_key) -> HttpSession?
     def idle_session: (Array[HttpSession]) -> HttpSession?
     def full?: () -> bool
-    def new_session: () -> HttpSession?
-    def release_session: (origin, HttpSession) -> void
-    def close_idle_session: (origin, HttpSession) -> void
+    def new_session: (origin) -> HttpSession?
+    def origin_full?: (origin) -> bool
+    def evict_idle_session: (Hash[HttpSession, [connection_key, Float]]) -> HttpSession?
+    def release_session: (connection_key, HttpSession) -> void
+    def close_idle_session: (connection_key, HttpSession) -> void
     def close_expired_sessions: () -> void
   end
 

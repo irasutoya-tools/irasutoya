@@ -19,8 +19,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   let(:png) { File.binread('spec/files/images/pixel.png') }
   let(:image_validator) { Irasutoya.const_get(:ImageValidator) }
-  let(:jpeg_validator) { image_validator.const_get(:Jpeg) }
-  let(:webp_validator) { image_validator.const_get(:Webp) }
+  let(:jpeg_loader) { image_validator.const_get(:Jpeg).const_get(:DECODER) }
+  let(:webp_loader) { image_validator.const_get(:Webp).const_get(:DECODER) }
 
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
@@ -40,7 +40,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
+      expect(jpeg_loader).not_to receive(:available?)
     end
   end
 
@@ -50,7 +50,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(webp_validator).not_to receive(:require).with('irasutoya/webp_decoder')
+      expect(webp_loader).not_to receive(:available?)
     end
   end
 
@@ -59,7 +59,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'replaces the destination after structural validation without loading TurboJPEG' do
       expect_successful_download(jpeg) do
-        expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
+        expect(jpeg_loader).not_to receive(:available?)
       end
     end
 
@@ -75,7 +75,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'saves a structurally valid JPEG' do
       expect_successful_download(jpeg) do
-        expect(jpeg_validator).to receive(:require).with('irasutoya/jpeg_decoder').and_raise(LoadError)
+        expect(jpeg_loader).to receive(:available?).and_return(false)
       end
     end
 
@@ -83,7 +83,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       body = jpeg.byteslice(0...-2)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image') do
-        expect(jpeg_validator).not_to receive(:require).with('irasutoya/jpeg_decoder')
+        expect(jpeg_loader).not_to receive(:available?)
       end
     end
   end
@@ -178,6 +178,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'too many alpha values' => [[48, 2]],
+    'tRNS before PLTE' => [[33, 1]],
+    'tRNS after IDAT' => [[70, 1]],
+    'duplicate tRNS chunks' => [[48, 1], [48, 1]]
+  }.each do |problem, chunks|
+    it "rejects an indexed PNG with #{problem} and preserves the destination" do
+      body = png.dup
+      chunks.each { |offset, size| body.insert(offset, png_chunk('tRNS', "\0" * size)) }
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  { 'all' => 2, 'some' => 1 }.each do |coverage, alpha_count|
+    it "saves an indexed PNG with transparency for #{coverage} palette entries" do
+      palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)
+      body = png.byteslice(0, 33) + palette + png_chunk('tRNS', "\0" * alpha_count) + png.byteslice(48..)
+      expect_successful_download(body)
+    end
+  end
+
   { 'before IDAT' => 48, 'after IDAT' => 70 }.each do |position, offset|
     it "rejects an unknown critical PNG chunk #{position} and preserves the destination" do
       body = png.dup.insert(offset, png_chunk('VpAG', 'unknown'))
@@ -237,6 +259,24 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(File.binread(path)).to eq(body)
       end
     end
+  end
+
+  it 'saves a packed PNG at the pixel limit' do
+    body = packed_grayscale_png(8192, 5120)
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects a packed PNG above the pixel limit and preserves the destination' do
+    body = packed_grayscale_png(8192, 5121)
+    expect(body.bytesize).to be < Irasutoya::Irasuto::MAX_IMAGE_BYTES
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   it 'rejects a PNG whose scanlines exceed the decompressed size limit and preserves the destination' do
@@ -598,7 +638,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it "saves a structurally valid #{format} WebP when libwebp cannot be loaded" do
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       expect_successful_download(body) do
-        expect(webp_validator).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+        expect(webp_loader).to receive(:available?).and_return(false)
       end
     end
   end
@@ -607,7 +647,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = File.binread('spec/files/images/pixel.webp').byteslice(0...-2)
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      allow(webp_validator).to receive(:require).with('irasutoya/webp_decoder').and_raise(LoadError)
+      allow(webp_loader).to receive(:available?).and_return(false)
     end
   end
 
@@ -799,6 +839,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a named pipe and preserves its inode' do
+    Dir.mktmpdir('irasuto-download') do |dir|
+      pipe = File.join(dir, 'image.png')
+      File.mkfifo(pipe)
+      expect_pipe_destination_rejected(pipe, pipe)
+    end
+  end
+
+  it 'rejects a symbolic link to a named pipe and preserves both' do
+    Dir.mktmpdir('irasuto-download') do |dir|
+      pipe = File.join(dir, 'image.png')
+      link = File.join(dir, 'linked.png')
+      File.mkfifo(pipe)
+      File.symlink(File.basename(pipe), link)
+
+      expect_pipe_destination_rejected(link, pipe)
+      expect(File.readlink(link)).to eq(File.basename(pipe))
+    end
+  end
+
   it 'writes a near-limit gzip image incrementally and replaces the destination when complete' do
     body = near_limit_png
     midpoint = body.bytesize / 2
@@ -857,7 +917,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       .with('images.example', 80, nil, :STREAM)
       .and_return([Addrinfo.tcp('8.8.8.8', 80)])
     expect(Net::HTTP).not_to receive(:new)
-    held_origin = [Process.pid, 'https', 'example.com', 443, nil, nil]
+    held_origin = [[Process.pid, 'https', 'example.com', 443, nil], nil]
 
     with_destination do |path, dir|
       pool.send(:with_session, held_origin) do
@@ -1004,10 +1064,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   attr_accessor :image_urls
 
+  def expect_pipe_destination_rejected(destination, pipe)
+    self.image_urls = ['http://images.example/image.png']
+    inode = File.lstat(pipe).ino
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(destination) }
+      .to raise_error(ArgumentError, /Image download destination must be a regular file/)
+    expect(File.pipe?(pipe)).to be(true)
+    expect(File.lstat(pipe).ino).to eq(inode)
+  end
+
   def near_limit_png
     text_size = Irasutoya::Irasuto::MAX_IMAGE_BYTES - png.bytesize - 12 - 2
     text = "Comment\0".b.ljust(text_size, 'a')
     png.byteslice(0...-12) + png_chunk('tEXt', text) + png.byteslice(-12, 12)
+  end
+
+  def packed_grayscale_png(width, height)
+    ihdr = [width, height, 1, 0, 0, 0, 0].pack('NNCCCCC')
+    scanline = "\0" * (1 + (width + 7).div(8))
+    idat = png_chunk('IDAT', deflate_scanlines(scanline, height))
+    png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
   end
 
   def png_chunk(type, data)

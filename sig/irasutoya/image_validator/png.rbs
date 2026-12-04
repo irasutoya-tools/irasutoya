@@ -1,6 +1,7 @@
 module Irasutoya
   module ImageValidator
     module Png
+      MAX_PNG_PIXELS: Integer
       MAX_PNG_SCANLINE_BYTES: Integer
       PNG_CHANNELS: Hash[Integer, Integer]
       PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
@@ -18,9 +19,11 @@ module Irasutoya
       private def self.png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
       private def self.png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
       private def self.read_png_first_idat: (image_io file, Integer end_offset, String ihdr) -> [String, Integer?]?
+      private def self.png_color_chunk_valid?: (String type, Integer size, String ihdr, Hash[String, Integer] chunk_sizes) -> bool
       private def self.read_png_data_chunks?: (image_io file, Integer end_offset, String first_idat) { (String) -> void } -> bool
       private def self.read_png_remaining_data_chunks?: (image_io file, Integer end_offset) { (String) -> void } -> bool
       private def self.png_palette_size_valid?: (Integer size, String ihdr) -> bool
+      private def self.png_transparency_size_valid?: (Integer size, String ihdr, Integer? palette_entries) -> bool
       private def self.read_png_data_chunk: (image_io file, Integer end_offset) -> [String, String]?
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
 
