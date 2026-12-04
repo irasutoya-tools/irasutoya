@@ -360,6 +360,17 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect { described_class.random }.to raise_error(Net::HTTPRetriableError, /302.*Found/)
     end
 
+    it 'follows a trusted redirect when fetching the selected post' do
+      detail_path = URI.parse(show_url).request_uri
+      target_path = '/2014/03/redirected-post.html'
+      response = Net::HTTPFound.new('1.1', '302', 'Found')
+      response['Location'] = target_path
+      allow(page_http).to receive(:request_get).with(detail_path).and_yield(response).and_return(response)
+
+      expect(described_class.random.title).to eq('太った少年のイラスト（肥満）')
+      expect(page_http).to have_received(:request_get).with(target_path).once
+    end
+
     it 'raises a type error when the feed has no JSON payload' do
       allow(feed_response).to receive(:read_body).and_yield('callback();')
 

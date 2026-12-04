@@ -5,6 +5,7 @@ require 'zlib'
 module Irasutoya
   module ImageValidator
     module Png # rubocop:disable Metrics/ModuleLength
+      MAX_PNG_PIXELS = 40 * 1024 * 1024
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
       PNG_BIT_DEPTHS = {
@@ -18,7 +19,7 @@ module Irasutoya
         [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
       ]
       PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
-      private_constant :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+      private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -47,7 +48,7 @@ module Irasutoya
         def png_scanline_layout(ihdr)
           fields = ihdr.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
           width, height, depth, color, compression, filter, interlace = fields
-          return [] unless [width, height].all? { |dimension| dimension.between?(1, 0x7fff_ffff) }
+          return [] unless (width * height).between?(1, MAX_PNG_PIXELS)
           return [] unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
           return [] unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
 
@@ -127,19 +128,28 @@ module Irasutoya
         end
 
         def read_png_first_idat(file, end_offset, ihdr)
-          palette_entries = nil # : Integer?
+          chunk_sizes = {} # : Hash[String, Integer]
           while file.pos < end_offset
-            type, data = read_png_data_chunk(file, end_offset)
-            return unless data
-            return [data, palette_entries] if type == 'IDAT'
+            chunk = read_png_data_chunk(file, end_offset)
+            return unless chunk
 
-            next unless type == 'PLTE'
+            type, data = chunk
+            return [data, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
+            next unless %w[PLTE tRNS].include?(type)
+            return unless png_color_chunk_valid?(type, data.bytesize, ihdr, chunk_sizes)
 
-            return if palette_entries || !png_palette_size_valid?(data.bytesize, ihdr)
-
-            palette_entries = data.bytesize / 3
+            chunk_sizes[type] = data.bytesize
           end
-          nil
+        end
+
+        def png_color_chunk_valid?(type, size, ihdr, chunk_sizes)
+          return false if chunk_sizes.key?(type)
+
+          if type == 'PLTE'
+            !chunk_sizes.key?('tRNS') && png_palette_size_valid?(size, ihdr)
+          else
+            png_transparency_size_valid?(size, ihdr, chunk_sizes['PLTE']&.div(3))
+          end
         end
 
         def read_png_data_chunks?(file, end_offset, first_idat, &)
@@ -151,7 +161,7 @@ module Irasutoya
           idat_end = file.pos
           while (offset = file.pos) < end_offset
             type, data = read_png_data_chunk(file, end_offset)
-            return false if !data || type == 'PLTE'
+            return false if !data || %w[PLTE tRNS].include?(type)
             next unless type == 'IDAT'
             return false unless idat_end == offset
 
@@ -167,6 +177,15 @@ module Irasutoya
 
           max_entries = color == 3 ? 1 << ihdr.getbyte(8).to_i : 256
           size.between?(3, max_entries * 3) && (size % 3).zero?
+        end
+
+        def png_transparency_size_valid?(size, ihdr, palette_entries)
+          case ihdr.getbyte(9)
+          when 0 then size == 2
+          when 2 then size == 6
+          when 3 then !palette_entries.nil? && size <= palette_entries
+          else false
+          end
         end
 
         def read_png_data_chunk(file, end_offset)

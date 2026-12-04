@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
+require_relative 'native_decoder'
+
 module Irasutoya
   module ImageValidator
     module Webp # rubocop:disable Metrics/ModuleLength
       MAX_WEBP_ANIMATION_PIXELS = 40 * 1024 * 1024
       MAX_WEBP_CANVAS_PIXELS = 0xffff_ffff
-      private_constant :MAX_WEBP_ANIMATION_PIXELS, :MAX_WEBP_CANVAS_PIXELS
+      DECODER = NativeDecoder.new('irasutoya/webp_decoder')
+      private_constant :DECODER, :MAX_WEBP_ANIMATION_PIXELS, :MAX_WEBP_CANVAS_PIXELS
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -144,16 +147,9 @@ module Irasutoya
         def webp_image_data_valid?(chunks, width, height)
           return false unless (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS)
 
-          return true unless load_webp_decoder
+          return true unless DECODER.available?
 
           WebPDecoder.valid?("RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}", width, height)
-        end
-
-        def load_webp_decoder
-          require 'irasutoya/webp_decoder'
-          true
-        rescue LoadError
-          false
         end
 
         def webp_vp8l_flags(payload)

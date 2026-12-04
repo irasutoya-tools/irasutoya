@@ -60,6 +60,11 @@ module Irasutoya
 
       class HttpDocument
         MAX_REDIRECTS = 10
+        MAX_DIAGNOSTIC_BYTES = 8 * 1024
+        DIAGNOSTIC_TIMEOUT = 0.1
+
+        class DiagnosticDeadlineExceeded < FetchDeadlineExceeded; end
+        private_constant :DiagnosticDeadlineExceeded
 
         def open(uri, &)
           RedirectFollower.follow(
@@ -85,11 +90,10 @@ module Irasutoya
         end
 
         def request(uri)
-          HTTP_TRANSPORT.request(uri) do |http, reply|
-            if %w[404 410].include?(reply.code)
-              document = response_document(uri, reply, '')
-              raise OpenURI::HTTPError.new(document.status.join(' '), document)
-            end
+          # @type var error: OpenURI::HTTPError?
+          error = nil
+          response = HTTP_TRANSPORT.request(uri) do |http, reply|
+            next error = http_error(uri, http, reply) if http_error_response?(reply)
 
             if RedirectFollower::REDIRECT_CODES.include?(reply.code)
               next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
@@ -97,6 +101,36 @@ module Irasutoya
 
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
           end
+          raise error if error
+
+          response
+        end
+
+        def http_error_response?(response)
+          !response.is_a?(Net::HTTPSuccess) && !RedirectFollower::REDIRECT_CODES.include?(response.code)
+        end
+
+        def http_error(uri, http, response)
+          document = response_document(uri, response, ''.b)
+          error = OpenURI::HTTPError.new(document.status.join(' '), document)
+          body = diagnostic_body(http, response)
+          # Leaving the response block by raising prevents Net::HTTP from draining the unread body.
+          raise error unless body
+
+          document.write(body)
+          document.rewind
+          error
+        end
+
+        def diagnostic_body(http, response)
+          return if %w[404 410].include?(response.code) || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
+
+          Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do
+            HTTP_TRANSPORT.read_body(http, response, MAX_DIAGNOSTIC_BYTES)
+          end
+        rescue FetchDeadlineExceeded, Timeout::Error, ResponseTooLargeError, IOError, SystemCallError,
+               Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, OpenSSL::SSL::SSLError, Zlib::Error
+          nil
         end
 
         def trusted_page_uri(uri)
@@ -107,8 +141,6 @@ module Irasutoya
 
         def redirect(uri, response, document)
           status = document.status.join(' ')
-          raise OpenURI::HTTPError.new(status, document) unless RedirectFollower::REDIRECT_CODES.include?(response.code)
-
           location = response['location']
           raise URI::InvalidURIError if location.nil? || location.strip.empty?
 
