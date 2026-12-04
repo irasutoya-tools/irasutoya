@@ -24,6 +24,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   let(:webp_validator) { image_validator.const_get(:Webp) }
   let(:webp_loader) { webp_validator.const_get(:DECODER) }
 
+  before { allow(Net::HTTP).to receive(:new).and_call_original }
+
+  it 'rejects an HTTP image URL before resolving its host and preserves the existing destination' do
+    self.image_urls = ['http://images.example/image.png']
+    expect(Addrinfo).not_to receive(:getaddrinfo)
+    expect(Net::HTTP).not_to receive(:new)
+    expect_blocked_download('Expected an HTTPS image URL')
+  end
+
   {
     'PNG' => 'pixel.png', 'JPEG' => 'pixel.jpeg', 'GIF' => 'pixel.gif',
     'lossy WebP' => 'pixel.webp', 'lossless WebP' => 'pixel-lossless.webp',
@@ -1032,13 +1041,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
 
     it 'tries both addresses and keeps the destination when the fetch deadline expires' do
-      self.image_urls = ['http://images.example/image.png']
+      self.image_urls = ['https://images.example/image.png']
+      stub_tls_connection('images.example', 443)
       addresses = ['2001:4860::1', '8.8.8.8']
       allow(Addrinfo).to receive(:getaddrinfo)
-        .with('images.example', 80, nil, :STREAM)
-        .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 80) })
+        .with('images.example', 443, nil, :STREAM)
+        .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 443) })
       addresses.each do |ip|
-        expect(TCPSocket).to receive(:open).with(ip, 80, any_args).ordered { sleep }
+        expect(TCPSocket).to receive(:open).with(ip, 443, any_args).ordered { sleep }
       end
 
       with_destination do |path, dir|
@@ -1057,10 +1067,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
     stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
-    self.image_urls = ['http://images.example/image.png']
+    self.image_urls = ['https://images.example/image.png']
     allow(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 80, nil, :STREAM)
-      .and_return([Addrinfo.tcp('8.8.8.8', 80)])
+      .with('images.example', 443, nil, :STREAM)
+      .and_return([Addrinfo.tcp('8.8.8.8', 443)])
     expect(Net::HTTP).not_to receive(:new)
     held_origin = [[Process.pid, 'https', 'example.com', 443, nil], nil]
 
@@ -1125,6 +1135,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a redirect to HTTP before resolving or connecting to its target' do
+    expect(Addrinfo).not_to receive(:getaddrinfo).with('cdn.example', any_args)
+    expect(Net::HTTP).not_to receive(:new).with('cdn.example', any_args)
+    with_response('Location: http://cdn.example/image.png', '', status: '302 Found') do |url|
+      self.image_urls = [url]
+      expect_blocked_download('HTTP redirect to unsupported scheme: http', IOError)
+    end
+  end
+
   it 'tries the next validated public IP when the first connection is refused' do
     with_response("Content-Length: #{png.bytesize}", png, unreachable_ip: '2001:4860::1') do |url|
       self.image_urls = [url]
@@ -1136,12 +1155,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'propagates the last connection error when all validated public IPs fail' do
-    self.image_urls = ['http://images.example/image.png']
+    self.image_urls = ['https://images.example/image.png']
+    stub_tls_connection('images.example', 443)
     expect(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 80, nil, :STREAM)
-      .and_return([Addrinfo.tcp('2001:4860::1', 80), Addrinfo.tcp('8.8.8.8', 80)])
-    expect(TCPSocket).to receive(:open).with('2001:4860::1', 80, any_args).ordered.and_raise(Errno::ENETUNREACH)
-    expect(TCPSocket).to receive(:open).with('8.8.8.8', 80, any_args).ordered.and_raise(Errno::ECONNREFUSED)
+      .with('images.example', 443, nil, :STREAM)
+      .and_return([Addrinfo.tcp('2001:4860::1', 443), Addrinfo.tcp('8.8.8.8', 443)])
+    expect(TCPSocket).to receive(:open).with('2001:4860::1', 443, any_args).ordered.and_raise(Errno::ENETUNREACH)
+    expect(TCPSocket).to receive(:open).with('8.8.8.8', 443, any_args).ordered.and_raise(Errno::ECONNREFUSED)
     with_destination do |path, dir|
       expect { illustration.download_image(path) }.to raise_error(Errno::ECONNREFUSED)
       expect(File.binread(path)).to eq('existing image')
@@ -1152,17 +1172,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   %w[127.0.0.1 10.0.0.1 172.31.0.1 192.168.0.1 169.254.169.254 0.0.0.0
      [::1] [fe80::1] [fd00::1] [::ffff:127.0.0.1]].each do |host|
     it "rejects #{host} before creating an HTTP session" do
-      self.image_urls = ["http://#{host}/image.png"]
+      self.image_urls = ["https://#{host}/image.png"]
       expect(Net::HTTP).not_to receive(:new)
       expect_blocked_download
     end
   end
 
   it 'rejects a hostname with both public and private DNS answers' do
-    self.image_urls = ['http://images.example/image.png']
+    self.image_urls = ['https://images.example/image.png']
     expect(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 80, nil, :STREAM)
-      .and_return([Addrinfo.tcp('8.8.8.8', 80), Addrinfo.tcp('192.168.1.2', 80)])
+      .with('images.example', 443, nil, :STREAM)
+      .and_return([Addrinfo.tcp('8.8.8.8', 443), Addrinfo.tcp('192.168.1.2', 443)])
     expect(Net::HTTP).not_to receive(:new)
     expect_blocked_download
   end
@@ -1189,9 +1209,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
   it 'rejects a redirect to a private address before connecting to it' do
     allow(Addrinfo).to receive(:getaddrinfo).with('127.0.0.1', 1, nil, :STREAM).and_call_original
-    with_response('Location: http://127.0.0.1:1/internal', '', status: '302 Found') do |url|
+    with_response('Location: https://127.0.0.1:1/internal', '', status: '302 Found') do |url|
       self.image_urls = [url]
-      allow(Net::HTTP).to receive(:new).and_call_original
       expect(Net::HTTP).not_to receive(:new).with('127.0.0.1', any_args)
       expect_blocked_download
     end
@@ -1292,11 +1311,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def expect_blocked_download
+  def expect_blocked_download(message = /public IP addresses/, error = ArgumentError)
     with_destination do |path, dir|
-      expect { illustration.download_image(path) }.to raise_error(ArgumentError, /public IP addresses/)
+      expect { illustration.download_image(path) }.to raise_error(error, message)
       expect(File.binread(path)).to eq('existing image')
       expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
+  def stub_tls_connection(host, port)
+    allow(Net::HTTP).to receive(:new).with(host, port, any_args).and_wrap_original do |new_http, *args|
+      new_http.call(*args).tap { |http| expect(http).to receive(:use_ssl=).with(true) }
     end
   end
 
@@ -1321,6 +1346,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                     host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil, stall_connection: false)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
+      stub_tls_connection(host, port)
       stub_public_connection(host, port, ip, unreachable_ip, stall_connection: stall_connection)
       worker = Thread.new do
         socket = server.accept
@@ -1332,7 +1358,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         socket&.close
       end
       Timeout.timeout(5) do
-        yield "http://#{host}:#{port}/"
+        yield "https://#{host}:#{port}/"
         expect(worker.value).to eq(close_after_write ? nil : '')
       end
     ensure
