@@ -55,6 +55,9 @@ fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
 JPEG images, WebP still images, and individual WebP animation frames are limited to 41,943,040 pixels
 before decoding. The limit also applies when the shared libraries are unavailable.
+The sum of all WebP animation frame areas may not exceed 41,943,040 pixels, even when every frame
+meets the individual limit. This cumulative limit applies even without libwebp. Exceeding it raises
+`IOError` and preserves any existing destination file.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.

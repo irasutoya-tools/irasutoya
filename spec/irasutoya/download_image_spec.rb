@@ -535,6 +535,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
+    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+    chunks = animation_header + frame * 3
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_validator).to receive(:require).with('irasutoya/webp_decoder').twice.and_raise(LoadError)
+    end
+  end
+
   it 'rejects a WebP animation canvas of 2**32 pixels and preserves the destination' do
     chunks = animation_header.dup
     chunks[12, 6] = "\xff\xff\x00".b * 2
