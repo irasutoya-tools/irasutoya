@@ -142,6 +142,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with a GIF frame pixel budget of two pixels' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:frame) { gif.byteslice(57...-1) }
+
+    before do
+      stub_const('Irasutoya::ImageValidator::Gif::MAX_TOTAL_FRAME_PIXELS', 2)
+      gif[6, 4] = [2, 2].pack('v2')
+    end
+
+    it 'saves an animation at the cumulative frame pixel limit unchanged' do
+      expect_successful_download(gif.insert(-2, frame))
+    end
+
+    it 'rejects an animation over the cumulative frame pixel limit and preserves the destination' do
+      body = gif.insert(-2, frame * 2)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   %w[text/html image/png].each do |media_type|
     it "rejects HTML served as #{media_type} and preserves the destination" do
       body = '<html><body>Unavailable</body></html>'
