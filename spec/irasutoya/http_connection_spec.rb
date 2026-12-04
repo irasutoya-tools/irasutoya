@@ -266,8 +266,8 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(pool.instance_variable_get(:@sessions).values.map(&:size)).to eq([1, 1])
   end
 
-  it 'evicts a pooled connection when the same hostname is requested with a different pinned IP' do
-    pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
+  it 'evicts a pooled connection at the origin limit when the pinned IP changes' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1)
     port = listener.addr[1]
     uri = URI.parse("http://images.example:#{port}/image.png")
     allow(TCPSocket).to receive(:open).and_call_original

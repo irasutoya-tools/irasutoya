@@ -876,7 +876,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       .with('images.example', 80, nil, :STREAM)
       .and_return([Addrinfo.tcp('8.8.8.8', 80)])
     expect(Net::HTTP).not_to receive(:new)
-    held_origin = [Process.pid, 'https', 'example.com', 443, nil, nil]
+    held_origin = [[Process.pid, 'https', 'example.com', 443, nil], nil]
 
     with_destination do |path, dir|
       pool.send(:with_session, held_origin) do
