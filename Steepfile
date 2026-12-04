@@ -17,6 +17,7 @@ target :lib do
   library 'json'
   library 'net-http'
   library 'open-uri'
+  library 'openssl'
   library 'socket'
   library 'stringio'
   library 'tempfile'

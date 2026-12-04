@@ -41,7 +41,14 @@ module Irasutoya
         end
 
         def gif_extension_valid?(file)
-          !!(file.getbyte && gif_sub_blocks_valid?(file))
+          case file.getbyte
+          when 0xf9
+            return false unless file.getbyte == 4 && file.read(4).to_s.bytesize == 4
+
+            file.getbyte&.zero? || false
+          when nil then false
+          else gif_sub_blocks_valid?(file)
+          end
         end
 
         def gif_image_valid?(file, screen_width, screen_height, global_entries)

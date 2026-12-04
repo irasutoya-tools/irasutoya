@@ -39,12 +39,14 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 `path` in binary mode. The destination can be a `String` or a path-like object such as a `Pathname`.
 The method returns the number of bytes written, shares the same 10-second deadline and
 `Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
-when `index` is outside the range of `image_urls` or an image destination resolves to a blocked address.
+when `index` is outside the range of `image_urls`, the image URL resolves to a blocked address,
+or the destination path points to an existing non-regular file after resolving symbolic links.
 The initial URL and every redirect must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
-The downloader checks the byte signature, file boundaries, and image data structure for PNG, JPEG, GIF, or WebP before atomically replacing `path`.
-PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+The downloader checks the byte signature, file boundaries, and image data structure for static PNG, JPEG, GIF, or WebP before atomically replacing `path`.
+Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 (`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
@@ -68,4 +70,5 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 - Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
-- HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
+- Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
+- HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. Its `io` exposes the response status and headers. The diagnostic body is omitted for HTTP 404 and 410, or if it exceeds 8 KiB, takes too long to read, or cannot be read completely.
