@@ -215,6 +215,8 @@ module Irasutoya
     def deliver_chunk(http)
       yield
     rescue IOError, SystemCallError
+      # Retrying would write the response into a partially written file.
+      http.max_retries = 0
       # Close before Net::HTTP tries to read the chunk terminator.
       http.finish
       raise
