@@ -5,6 +5,7 @@ require 'zlib'
 module Irasutoya
   module ImageValidator
     module Png # rubocop:disable Metrics/ModuleLength
+      MAX_PNG_PIXELS = 40 * 1024 * 1024
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
       PNG_BIT_DEPTHS = {
@@ -18,7 +19,7 @@ module Irasutoya
         [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
       ]
       PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
-      private_constant :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+      private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -47,7 +48,7 @@ module Irasutoya
         def png_scanline_layout(ihdr)
           fields = ihdr.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
           width, height, depth, color, compression, filter, interlace = fields
-          return [] unless [width, height].all? { |dimension| dimension.between?(1, 0x7fff_ffff) }
+          return [] unless (width * height).between?(1, MAX_PNG_PIXELS)
           return [] unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
           return [] unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
 

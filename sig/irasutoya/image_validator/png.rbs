@@ -1,6 +1,7 @@
 module Irasutoya
   module ImageValidator
     module Png
+      MAX_PNG_PIXELS: Integer
       MAX_PNG_SCANLINE_BYTES: Integer
       PNG_CHANNELS: Hash[Integer, Integer]
       PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
