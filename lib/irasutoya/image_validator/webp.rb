@@ -32,9 +32,11 @@ module Irasutoya
 
           extended = file.read(10).to_s
           canvas = webp_dimensions(extended, 4)
-          return false if canvas[0] * canvas[1] > MAX_WEBP_CANVAS_PIXELS
+          animated = extended.getbyte(0).to_i.anybits?(2)
+          pixel_limit = animated ? MAX_NATIVE_DECODE_PIXELS : MAX_WEBP_CANVAS_PIXELS
+          return false if canvas[0] * canvas[1] > pixel_limit
 
-          return webp_animation_valid?(file, bytes, canvas) if extended.getbyte(0).to_i.anybits?(2)
+          return webp_animation_valid?(file, bytes, canvas) if animated
 
           webp_chunks_valid?(file, bytes, dimensions: canvas)
         end

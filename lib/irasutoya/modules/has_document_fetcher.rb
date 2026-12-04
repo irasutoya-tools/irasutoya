@@ -27,18 +27,18 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout(&block)
+      def self.with_fetch_timeout
         # Thread#[] keeps the active deadline local to the current fiber.
-        active_timeout = Thread.current[:irasutoya_fetch_timeout]
-        return block.call(active_timeout) if active_timeout
+        active_deadline = Thread.current[:irasutoya_fetch_deadline]
+        return yield active_deadline if active_deadline
 
         begin
-          Thread.current[:irasutoya_fetch_timeout] = FETCH_TIMEOUT
-          Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded, &block)
+          Thread.current[:irasutoya_fetch_deadline] = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FETCH_TIMEOUT
+          Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) { yield Thread.current[:irasutoya_fetch_deadline] }
         rescue FetchDeadlineExceeded => e
           raise Timeout::Error, e.message
         ensure
-          Thread.current[:irasutoya_fetch_timeout] = nil
+          Thread.current[:irasutoya_fetch_deadline] = nil
         end
       end
 
