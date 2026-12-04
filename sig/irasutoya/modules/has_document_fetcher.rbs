@@ -11,18 +11,23 @@ module Irasutoya
 
       def self.trusted_request_url: (String) -> String?
 
-      def self.with_fetch_timeout: [A] () { (Numeric) -> A } -> A
+      def self.with_fetch_timeout: [A] () { (Float) -> A } -> A
 
       module Methods
         def fetch_page_and_parse: (String, ?uri: URI::Generic?) -> untyped
 
         private
 
-        def with_fetch_timeout: [A] () { (Numeric) -> A } -> A
+        def with_fetch_timeout: [A] () { (Float) -> A } -> A
       end
 
       class HttpDocument
         MAX_REDIRECTS: Integer
+        MAX_DIAGNOSTIC_BYTES: Integer
+        DIAGNOSTIC_TIMEOUT: Float
+
+        class DiagnosticDeadlineExceeded < FetchDeadlineExceeded
+        end
 
         def open: [Result] (untyped) { (untyped) -> Result } -> Result
 
@@ -30,6 +35,9 @@ module Irasutoya
 
         def fetch_page: [Result] (untyped) { (untyped) -> Result } -> (Result | RedirectFollower::Redirect)
         def request: (untyped) -> untyped
+        def http_error_response?: (Net::HTTPResponse) -> bool
+        def http_error: (untyped, untyped, untyped) -> OpenURI::HTTPError
+        def diagnostic_body: (untyped, untyped) -> String?
         def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
         def response_document: (untyped, untyped, String) -> untyped

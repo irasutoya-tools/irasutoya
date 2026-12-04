@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'English'
+require 'timeout'
 require 'zlib'
 
 module Irasutoya
@@ -26,7 +27,7 @@ module Irasutoya
       error = $ERROR_INFO
       read_error = @chunk_read_error
       @chunk_read_error = nil
-      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error))
+      return unless error && (error.is_a?(FetchDeadlineExceeded) || read_error.equal?(error) || closed?)
 
       close unless closed?
       raise error
@@ -204,13 +205,23 @@ module Irasutoya
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
-        yield chunk
+        deliver_chunk(http) { yield chunk }
       end
       response['content-length'] = bytes.to_s if gzip && response['content-length']
       bytes
     end
 
     private
+
+    def deliver_chunk(http)
+      yield
+    rescue IOError, SystemCallError
+      # Retrying would write the response into a partially written file.
+      http.max_retries = 0
+      # Close before Net::HTTP tries to read the chunk terminator.
+      http.finish
+      raise
+    end
 
     def read_response_body(http, response, gzip, max_bytes, &)
       response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
@@ -229,7 +240,7 @@ module Irasutoya
     MAX_CONNECTIONS_PER_ORIGIN = 4
     MAX_TOTAL_CONNECTIONS = 16
 
-    def request(uri, ip_address: nil, &)
+    def request(uri, ip_address: nil, connect_deadline: nil, &)
       raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
 
       # A proxy could resolve the hostname independently of the validated address.
@@ -237,7 +248,7 @@ module Irasutoya
       raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
 
       key = connection_key(uri, proxy, ip_address)
-      with_session(key) { |session| session.request(uri, proxy, ip_address, &) }
+      with_session(key) { |session| session.request(uri, proxy, ip_address, connect_deadline, &) }
     end
 
     def preferred_pinned_address(uri, ip_addresses)
@@ -273,7 +284,8 @@ module Irasutoya
     private
 
     def connection_key(uri, proxy, ip_address)
-      [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s, ip_address] # : origin
+      origin = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s] # : origin
+      [origin, ip_address]
     end
 
     def connection_limit(limit)
@@ -301,7 +313,7 @@ module Irasutoya
           session = available_session(key)
           return session if session
 
-          @waiters.wait(key, @lock)
+          @waiters.wait(key[0], @lock)
         end
       end
     end
@@ -310,9 +322,8 @@ module Irasutoya
       sessions = @sessions.fetch(key, [])
       session = idle_session(sessions)
       return session.tap { @idle_sessions.delete(session) } if session
-      return if sessions.size >= @max_connections
 
-      new_session&.tap { |created| (@sessions[key] ||= []) << created }
+      new_session(key[0])&.tap { |created| (@sessions[key] ||= []) << created }
     end
 
     def idle_session(sessions)
@@ -324,15 +335,26 @@ module Irasutoya
       @sessions.values.sum(&:size) >= @max_total_connections
     end
 
-    def new_session
-      if full?
-        entry = @idle_sessions.find { |session, _| !session.reusable_connection? } || @idle_sessions.first
-        return unless entry
-
-        session, (key,) = entry
-        close_idle_session(key, session)
+    def new_session(origin)
+      if origin_full?(origin)
+        idle = @idle_sessions.select { |_, (key, _expires_at)| key[0] == origin }
+        return unless evict_idle_session(idle)
+      elsif full?
+        return unless evict_idle_session(@idle_sessions)
       end
       HttpSession.new
+    end
+
+    def origin_full?(origin)
+      @sessions.sum { |key, sessions| key[0] == origin ? sessions.size : 0 } >= @max_connections
+    end
+
+    def evict_idle_session(idle)
+      entry = idle.find { |session, _| !session.reusable_connection? } || idle.first
+      return unless entry
+
+      session, (key,) = entry
+      session.tap { close_idle_session(key, session) }
     end
 
     def release_session(key, session)
@@ -340,7 +362,7 @@ module Irasutoya
         @idle_sessions[session] = [key, Process.clock_gettime(Process::CLOCK_MONOTONIC) + HttpSession::IDLE_TIMEOUT]
         @cleanup_thread ||= Thread.new { close_expired_sessions }
         @cleanup_ready.signal
-        full? ? @waiters.notify_all_origins : @waiters.notify(key)
+        full? ? @waiters.notify_all_origins : @waiters.notify(key[0])
       end
     end
 
@@ -367,6 +389,21 @@ module Irasutoya
     end
   end
 
+  module ConnectionDeadline
+    attr_writer :connect_deadline
+
+    private
+
+    def connect
+      return super unless (deadline = @connect_deadline)
+
+      remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
+
+      Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { super }
+    end
+  end
+
   class HttpSession
     IDLE_TIMEOUT = 5.0
 
@@ -375,9 +412,9 @@ module Irasutoya
       !socket.nil? && !socket.closed?
     end
 
-    def request(uri, proxy, ip_address)
+    def request(uri, proxy, ip_address, connect_deadline = nil)
       response_started = false
-      http = session_for(uri, proxy, ip_address)
+      http = session_for(uri, proxy, ip_address, connect_deadline)
       response = http.request_get(uri.request_uri) do |reply|
         response_started = true
         yield http, reply
@@ -402,12 +439,17 @@ module Irasutoya
 
     private
 
-    def session_for(uri, proxy, ip_address)
-      return @http if @http&.started?
-
-      @http = build_http(uri, proxy)
-      @http.ipaddr = ip_address if ip_address
-      @http.start
+    def session_for(uri, proxy, ip_address, connect_deadline)
+      unless @http&.started?
+        @http = build_http(uri, proxy)
+        if ip_address
+          @http.extend(ConnectionDeadline)
+          @http.ipaddr = ip_address
+        end
+      end
+      @http.connect_deadline = connect_deadline if ip_address
+      @http.start unless @http.started?
+      @http
     end
 
     def build_http(uri, proxy)
@@ -432,5 +474,5 @@ module Irasutoya
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
   private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
-                   :SessionWaiters, :HttpSessionPool, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
+                   :SessionWaiters, :HttpSessionPool, :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end

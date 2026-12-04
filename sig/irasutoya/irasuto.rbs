@@ -26,9 +26,11 @@ module Irasutoya
     def postthumb_image_url: -> String?
     def has_multiple_images: -> bool
     def download_image: (String | _ToPath path, ?index: Integer) -> Integer
-    private def stream_image: (String url, File file) -> Integer
+    private def resolve_download_destination: (String | _ToPath path) -> String
+    private def stream_image: (String url, File file, Float deadline) -> Integer
     private def replace_download: (String source, String destination) -> void
-    private def existing_file_mode: (String path) -> Integer?
+    private def existing_file_stat: (String path) -> File::Stat?
+    private def regular_download_destination?: (String path) -> bool
 
     def initialize: (url: String, title: String, description: String, image_urls: Array[String], ?categories: Array[Category], ?published_on: Date?) -> void
     def self.from_url: (String url) -> Irasuto

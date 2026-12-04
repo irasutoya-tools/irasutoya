@@ -49,7 +49,8 @@ module Irasutoya
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
-  type origin = [Integer, String?, String?, Integer?, String?, String?]
+  type origin = [Integer, String?, String?, Integer?, String?]
+  type connection_key = [origin, String?]
 
   class SessionWaiters
     type queue = Hash[ConditionVariable, true]
@@ -74,6 +75,7 @@ module Irasutoya
 
     private
 
+    def deliver_chunk: (Net::HTTP) { () -> void } -> void
     def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, Integer) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end
@@ -86,30 +88,42 @@ module Irasutoya
     @max_total_connections: Integer
     @lock: Mutex
     @waiters: SessionWaiters
-    @sessions: Hash[origin, Array[HttpSession]]
-    @idle_sessions: Hash[HttpSession, [origin, Float]]
+    @sessions: Hash[connection_key, Array[HttpSession]]
+    @idle_sessions: Hash[HttpSession, [connection_key, Float]]
     @cleanup_ready: ConditionVariable
     @cleanup_thread: Thread?
     @proxy_decisions: ProxyDecisions
 
-    def request: (URI::HTTP, ?ip_address: String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, ?ip_address: String?, ?connect_deadline: Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def preferred_pinned_address: (URI::HTTP, Array[String]) -> String?
     def initialize: (?max_connections: Integer, ?max_total_connections: Integer) -> void
     def close_inherited_connections: () -> void
 
     private
 
-    def connection_key: (URI::HTTP, URI::Generic?, String?) -> origin
+    def connection_key: (URI::HTTP, URI::Generic?, String?) -> connection_key
     def connection_limit: (Integer) -> Integer
-    def with_session: [Result] (origin) { (HttpSession) -> Result } -> Result
-    def acquire_session: (origin) -> HttpSession
-    def available_session: (origin) -> HttpSession?
+    def with_session: [Result] (connection_key) { (HttpSession) -> Result } -> Result
+    def acquire_session: (connection_key) -> HttpSession
+    def available_session: (connection_key) -> HttpSession?
     def idle_session: (Array[HttpSession]) -> HttpSession?
     def full?: () -> bool
-    def new_session: () -> HttpSession?
-    def release_session: (origin, HttpSession) -> void
-    def close_idle_session: (origin, HttpSession) -> void
+    def new_session: (origin) -> HttpSession?
+    def origin_full?: (origin) -> bool
+    def evict_idle_session: (Hash[HttpSession, [connection_key, Float]]) -> HttpSession?
+    def release_session: (connection_key, HttpSession) -> void
+    def close_idle_session: (connection_key, HttpSession) -> void
     def close_expired_sessions: () -> void
+  end
+
+  interface _Connectable
+    def connect: () -> void
+  end
+
+  module ConnectionDeadline : _Connectable
+    attr_writer connect_deadline: Float?
+
+    private def connect: () -> void
   end
 
   class HttpSession
@@ -117,13 +131,13 @@ module Irasutoya
     @http: untyped
 
     def reusable_connection?: () -> bool
-    def request: (URI::HTTP, URI::Generic?, String?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, URI::Generic?, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def close: () -> void
     def close_inherited_connection: () -> void
 
     private
 
-    def session_for: (untyped, untyped, String?) -> untyped
+    def session_for: (untyped, untyped, String?, Float?) -> untyped
     def build_http: (untyped, untyped) -> Net::HTTP
   end
 

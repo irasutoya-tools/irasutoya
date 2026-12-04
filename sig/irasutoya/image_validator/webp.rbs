@@ -3,6 +3,7 @@ module Irasutoya
     module Webp
       MAX_WEBP_ANIMATION_PIXELS: Integer
       MAX_WEBP_CANVAS_PIXELS: Integer
+      DECODER: NativeDecoder
 
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file, String header, Integer bytes) -> bool
@@ -21,7 +22,6 @@ module Irasutoya
       private def self.webp_alpha_chunks: (Integer width, Integer height, String alpha) -> String
       private def self.webp_chunk: (String type, String payload) -> String
       private def self.webp_image_data_valid?: (String chunks, Integer width, Integer height) -> bool
-      private def self.load_webp_decoder: () -> bool
       private def self.webp_vp8l_dimensions: (String payload, Integer length) -> [Integer, Integer]?
       private def self.webp_decode_valid?: (Integer width, Integer height) { () -> String } -> bool
       private def self.read_webp_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?

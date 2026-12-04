@@ -3,6 +3,9 @@
 module Irasutoya
   module ImageValidator
     module Gif
+      MAX_TOTAL_FRAME_PIXELS = 40 * 1024 * 1024
+      private_constant :MAX_TOTAL_FRAME_PIXELS
+
       class << self
         def matches?(header)
           header.match?(/\AGIF8[79]a/n)
@@ -14,6 +17,8 @@ module Irasutoya
           return false unless screen.bytesize == 7
 
           width, height = screen.unpack('v2')
+          return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
+
           flags = screen.getbyte(4)
           global_entries = gif_color_table_entries(file, flags.to_i)
           return false unless global_entries
@@ -24,15 +29,16 @@ module Irasutoya
         private
 
         def gif_blocks_valid?(file, screen_width, screen_height, global_entries) # rubocop:disable Metrics/MethodLength
-          has_image = false
+          remaining_pixels = MAX_TOTAL_FRAME_PIXELS
           loop do
             case file.getbyte
             when 0x21 then return false unless gif_extension_valid?(file)
             when 0x2c
-              return false unless gif_image_valid?(file, screen_width, screen_height, global_entries)
+              pixels = gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
+              return false unless pixels
 
-              has_image = true
-            when 0x3b then return has_image && file.eof?
+              remaining_pixels -= pixels
+            when 0x3b then return remaining_pixels < MAX_TOTAL_FRAME_PIXELS && file.eof?
             else return false
             end
           end
@@ -49,18 +55,19 @@ module Irasutoya
           end
         end
 
-        def gif_image_valid?(file, screen_width, screen_height, global_entries)
+        def gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
           descriptor = file.read(9).to_s
           flags = descriptor.getbyte(8)
-          return false unless flags
-
-          local_entries = gif_color_table_entries(file, flags)
-          return false unless local_entries
-
-          palette_entries = local_entries.nonzero? || global_entries
+          return unless flags
 
           pixel_count = gif_frame_pixel_count(descriptor, screen_width, screen_height)
-          pixel_count.positive? && gif_image_data_valid?(file, pixel_count, palette_entries)
+          return unless pixel_count.positive? && pixel_count <= remaining_pixels
+
+          local_entries = gif_color_table_entries(file, flags)
+          return unless local_entries
+
+          palette_entries = local_entries.nonzero? || global_entries
+          pixel_count if gif_image_data_valid?(file, pixel_count, palette_entries)
         end
 
         def gif_frame_pixel_count(descriptor, screen_width, screen_height)
