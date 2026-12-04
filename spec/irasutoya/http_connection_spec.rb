@@ -556,10 +556,74 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(fetch_detail('/encoded').title).to eq('珈琲')
   end
 
-  it 'preserves HTTP errors and their response body' do
+  it 'preserves a small diagnostic body and reuses the drained connection' do
     expect { fetch_detail('/unavailable') }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
       expect(error.io.read).to eq('Unavailable')
     end
+
+    drained_socket = requests.pop(true)
+    expect(fetch_detail('/next').title).to eq('/next')
+    expect(requests.pop(true)).to equal(drained_socket)
+  end
+
+  it 'reports a stalled 503 and closes its connection before the fetch deadline' do
+    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+    path = '/stalled-error'
+    headers = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\nRetry-After: 30\r\n\r\n"
+    allow(self).to receive(:response_for).with(path).and_return(headers)
+    allow(self).to receive(:response_for).with('/next').and_call_original
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    expect { fetch_detail(path) }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+      expect(error.io.status).to eq(['503', 'Service Unavailable'])
+      expect(error.io.meta).to include('content-length' => '100', 'retry-after' => '30')
+      expect(error.io.read).to eq('')
+    end
+    expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started_at).to be < 1
+
+    stalled_socket = requests.pop(true)
+    expect(disconnections.pop).to equal(stalled_socket)
+    expect(fetch_detail('/next').title).to eq('/next')
+    expect(requests.pop(true)).not_to equal(stalled_socket)
+  end
+
+  it 'skips an oversized diagnostic body announced in the headers' do
+    path = '/slow/body/oversized'
+    headers = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 65536\r\n\r\n"
+    allow(self).to receive(:response_for).with(path).and_return(headers)
+    expect_any_instance_of(Net::HTTPServiceUnavailable).not_to receive(:read_body)
+
+    expect { fetch_detail(path) }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+      expect(error.io.meta).to include('content-length' => '65536')
+      expect(error.io.read).to eq('')
+    end
+  end
+
+  it 'reports a 503 when a chunked diagnostic body stalls mid-chunk' do
+    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+    response = "HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na"
+    allow(self).to receive(:response_for).with('/slow/body/chunked-error').and_return(response)
+
+    expect { fetch_detail('/slow/body/chunked-error') }
+      .to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+        expect(error.io.meta).to include('transfer-encoding' => 'chunked')
+        expect(error.io.read).to eq('')
+      end
+  end
+
+  it 'limits the decompressed diagnostic body' do
+    compressed_body = Zlib.gzip('a' * 65536)
+    response = "HTTP/1.1 503 Service Unavailable\r\nContent-Encoding: gzip\r\n" \
+               "Content-Length: #{compressed_body.bytesize}\r\n\r\n#{compressed_body}"
+    allow(self).to receive(:response_for).with('/compressed-error').and_return(response)
+
+    expect { fetch_detail('/compressed-error') }
+      .to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+        expect(error.io.meta).to include(
+          'content-encoding' => 'gzip', 'content-length' => compressed_body.bytesize.to_s
+        )
+        expect(error.io.read).to eq('')
+      end
   end
 
   it 'preserves missing post headers and closes the connection with an unread body' do
