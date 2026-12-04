@@ -35,6 +35,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  %w[pixel.webp pixel-lossless.webp].each do |filename|
+    it "passes the original #{filename} RIFF to the native decoder without rebuilding chunks" do
+      begin
+        require 'irasutoya/webp_decoder'
+      rescue LoadError
+        skip 'libwebp is unavailable'
+      end
+
+      body = File.binread("spec/files/images/#{filename}")
+      decoder = Irasutoya.const_get(:WebPDecoder)
+      expect_successful_download(body) do
+        expect(webp_validator).not_to receive(:webp_chunk)
+        expect(decoder).to receive(:valid?).with(body, 1, 1).and_call_original
+      end
+    end
+  end
+
   it 'rejects oversized progressive JPEG dimensions before native decoding and preserves the destination' do
     body = File.binread('spec/files/images/large.jpeg')
     frame = body.index("\xff\xc2".b)
