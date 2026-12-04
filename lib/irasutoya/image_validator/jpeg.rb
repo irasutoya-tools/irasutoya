@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
+require_relative 'native_decoder'
+
 module Irasutoya
   module ImageValidator
     module Jpeg
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER = /\A(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
-      private_constant :SCAN_MARKER, :RESTART_MARKERS
+      DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
+      private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
 
       class << self
         def matches?(header)
@@ -27,11 +30,7 @@ module Irasutoya
         private
 
         def jpeg_decode_valid?(file, marker)
-          begin
-            require 'irasutoya/jpeg_decoder'
-          rescue LoadError
-            return true
-          end
+          return true unless DECODER.available?
 
           file.rewind
           JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(marker))
