@@ -698,6 +698,47 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  [0o640, 0o660].each do |mode|
+    it "preserves the existing group and mode #{mode.to_s(8)} when new files have a different group" do
+      with_destination do |path, _dir|
+        group = assign_alternate_group(path)
+        File.chmod(mode, path)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path)).to have_attributes(gid: group)
+          expect(File.stat(path).mode & 0o777).to eq(mode)
+        end
+      end
+    end
+  end
+
+  it 'leaves the original image intact when setting the replacement group fails' do
+    with_destination do |path, dir|
+      File.chmod(0o660, path)
+      original = File.stat(path)
+      temporary_path = %r{/\.irasuto-image-}
+      allow(File).to receive(:stat).and_call_original
+      allow(File).to receive(:stat).with(temporary_path).and_wrap_original do |stat, source|
+        stat.call(source).tap { |metadata| allow(metadata).to receive(:gid).and_return(original.gid + 1) }
+      end
+      allow(File).to receive(:chown).with(nil, original.gid, temporary_path) do |_, _, source|
+        expect(File.lstat(source).mode & 0o070).to eq(0)
+        raise Errno::EPERM
+      end
+
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
+        self.image_urls = [url]
+        expect { illustration.download_image(path) }.to raise_error(Errno::EPERM)
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, gid: original.gid, mode: original.mode)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'applies the process umask when creating a new image' do
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
@@ -992,6 +1033,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       File.binwrite(path, 'existing image')
       yield path, dir
     end
+  end
+
+  def assign_alternate_group(path)
+    group = ((Process.groups | [Process.egid]) - [File.stat(path).gid]).first
+    skip 'Process has no alternate group for the destination' unless group
+
+    File.chown(nil, group, path)
+    group
+  rescue Errno::EINVAL, Errno::EPERM
+    skip 'Filesystem does not allow assigning the alternate group'
   end
 
   def expect_successful_download(body)

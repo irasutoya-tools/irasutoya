@@ -189,16 +189,18 @@ module Irasutoya
     end
 
     def replace_download(source, destination)
-      mode = existing_file_mode(destination) || (0o666 & ~File.umask)
+      stat = existing_file_stat(destination)
+      File.chown(nil, stat.gid, source) if stat && File.stat(source).gid != stat.gid
+      mode = stat ? stat.mode & 0o777 : 0o666 & ~File.umask
       File.chmod(mode, source)
       File.rename(source, destination)
     end
 
-    def existing_file_mode(path)
+    def existing_file_stat(path)
       stat = File.lstat(path)
       return unless stat.file?
 
-      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW) { |file| file.stat.mode & 0o777 }
+      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW, &:stat)
     rescue Errno::ENOENT
       nil
     end
