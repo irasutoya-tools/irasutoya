@@ -1,0 +1,13 @@
+module Irasutoya
+  module ImageValidator
+    class NativeDecoder
+      @path: String
+      @mutex: Mutex
+      @available: bool?
+
+      def initialize: (String path) -> void
+      def available?: () -> bool
+      private def load_decoder: () -> bool
+    end
+  end
+end

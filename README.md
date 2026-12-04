@@ -71,9 +71,10 @@ See the [Ruby API reference](docs/usage.md) for pagination, return values, and f
 See [Troubleshooting](docs/troubleshooting.md) for empty results and fetch errors.
 
 **Unreleased.** In the [development version](#install-the-development-version), fetches raise `Timeout::Error` when they exceed a 10-second deadline. Each call to `Irasutoya::Irasuto.search` or `Irasutoya::Irasuto.random` shares one deadline across its requests, including redirects. Lazy browsing gives each listing page its own deadline.
-**Unreleased.** In the [development version](#install-the-development-version), fetch operations limit HTML responses to 4 MiB, feed responses to 1 MiB, and image downloads to 10 MiB.
+**Unreleased.** In the [development version](#install-the-development-version), fetch operations limit successful HTML responses to 4 MiB, feed responses to 1 MiB, and image downloads to 10 MiB.
 They raise `Irasutoya::ResponseTooLargeError` when the decoded response body exceeds its limit.
 For gzip responses, the same limit also applies separately to the compressed body.
+HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. The diagnostic body may be empty.
 
 ```ruby
 # Irasuto
