@@ -10,6 +10,8 @@ module Irasutoya
     include Modules::HasShowPageParser
 
     MAX_FEED_BYTES = 1024 * 1024
+    DEFAULT_RECENT_LIMIT = 10
+    MAX_RECENT_LIMIT = 100
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -69,6 +71,16 @@ module Irasutoya
     end
 
     class << self
+      def recent(limit: DEFAULT_RECENT_LIMIT)
+        unless limit.is_a?(Integer) && limit.between?(1, MAX_RECENT_LIMIT)
+          raise ArgumentError, "limit must be an integer between 1 and #{MAX_RECENT_LIMIT}"
+        end
+
+        with_fetch_timeout do
+          recent_entries(limit).first(limit).filter_map { |entry| recent_link(entry) }
+        end
+      end
+
       def random
         with_fetch_timeout do
           entry, count = random_entry
@@ -100,6 +112,23 @@ module Irasutoya
       end
 
       private
+
+      def recent_entries(limit)
+        url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
+        body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
+        entries = JSON.parse(body).fetch('feed')['entry']
+        entries.is_a?(Array) ? entries : []
+      end
+
+      def recent_link(entry)
+        return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
+
+        title = entry['title']['$t']
+        return unless title.is_a?(String) && !title.strip.empty?
+
+        url = alternate_url(entry)
+        IrasutoLink.new(title: title, show_url: url) if url
+      end
 
       def search_url(query)
         "https://www.irasutoya.com/search?q=#{CGI.escape query}"
