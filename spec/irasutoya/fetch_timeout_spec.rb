@@ -116,6 +116,19 @@ RSpec.describe 'Illustration fetch deadlines' do
     expect(@requests.pop(true)).to start_with('GET /detail ')
   end
 
+  it 'passes the original monotonic deadline to nested fetches' do
+    fetcher = Irasutoya::Modules::HasDocumentFetcher
+    started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    fetcher.with_fetch_timeout do |deadline|
+      expect(deadline).to be >= started_at + 0.5
+      2.times do
+        expect(fetcher.with_fetch_timeout { |nested_deadline| nested_deadline }).to eq(deadline)
+      end
+    end
+    expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
+  end
+
   it 'enforces a deadline when the document fetcher is called directly' do
     serve(response('200 OK', body: '<html></html>', delay: 1))
 

@@ -62,7 +62,7 @@ module Irasutoya
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = resolve_download_destination(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
-        bytes = with_fetch_timeout { stream_image(url, file) }
+        bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
         replace_download(file.path, destination)
         bytes
       end
@@ -185,8 +185,10 @@ module Irasutoya
       destination
     end
 
-    def stream_image(url, file)
-      bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES) { |chunk| file.write(chunk) }
+    def stream_image(url, file, deadline)
+      bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES, deadline: deadline) do |chunk|
+        file.write(chunk)
+      end
       raise IOError, 'Image response body is empty' if bytes.zero?
       raise IOError, 'Image response body is not a supported image' unless ImageValidator.valid?(file, bytes)
 

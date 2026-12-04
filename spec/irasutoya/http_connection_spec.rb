@@ -329,6 +329,17 @@ RSpec.describe 'Illustration HTTP connections' do
       expect(download_image_on_socket).not_to equal(socket)
     end
 
+    it 'tries the next validated address when reconnecting to the preferred address stalls' do
+      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+      expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
+      expect(TCPSocket).to receive(:open).with(fallback_ip, port, any_args).ordered { sleep }
+      expect_local_image_connection(primary_ip)
+
+      socket = download_image_on_socket
+      socket.shutdown(Socket::SHUT_RDWR)
+      expect(download_image_on_socket).not_to equal(socket)
+    end
+
     it 'falls back when the preferred address closes before responding on both attempts' do
       expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
       expect_local_image_connection(fallback_ip)

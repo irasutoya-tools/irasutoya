@@ -27,7 +27,7 @@ module Irasutoya
     def has_multiple_images: -> bool
     def download_image: (String | _ToPath path, ?index: Integer) -> Integer
     private def resolve_download_destination: (String | _ToPath path) -> String
-    private def stream_image: (String url, File file) -> Integer
+    private def stream_image: (String url, File file, Float deadline) -> Integer
     private def replace_download: (String source, String destination) -> void
     private def existing_file_mode: (String path) -> Integer?
     private def regular_download_destination?: (String path) -> bool
