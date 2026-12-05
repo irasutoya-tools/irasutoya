@@ -19,6 +19,23 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  describe 'GIF LZW code boundaries' do
+    let(:header) do
+      'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
+    end
+
+    # Clear, three 3-bit literals, a 4-bit clear, two 3-bit literals, and a 3-bit end code.
+    let(:codes) { "\x44\x40\x49\x01".b }
+
+    it 'accepts a stream that increases the code width and then resets the dictionary' do
+      expect(valid_image?(header + "\x04" + codes + "\x00;")).to be(true)
+    end
+
+    it 'rejects an end code truncated mid-code inside an otherwise complete GIF' do
+      expect(valid_image?(header + "\x03" + codes.byteslice(0, 3) + "\x00;")).to be(false)
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }

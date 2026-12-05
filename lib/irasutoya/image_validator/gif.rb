@@ -148,7 +148,8 @@ module Irasutoya
           end_offset = @bit_offset + @width
           return if end_offset > @data.bytesize * 8
 
-          byte, shift = @bit_offset.divmod(8)
+          byte = @bit_offset >> 3
+          shift = @bit_offset & 7
           @bit_offset = end_offset
           (read_bits(byte) >> shift) & ((1 << @width) - 1)
         end
