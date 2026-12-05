@@ -115,6 +115,7 @@ module Irasutoya
     def release_session: (connection_key, HttpSession) -> void
     def close_idle_session: (connection_key, HttpSession) -> void
     def close_expired_sessions: () -> void
+    def waited_for_idle_expiration?: (Float) -> bool
   end
 
   interface _Connectable

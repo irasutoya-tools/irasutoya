@@ -13,7 +13,7 @@ module Irasutoya
     def read(...)
       abort_chunk_cleanup
       begin
-        super
+        super # steep:ignore UnexpectedSuper
       rescue ResponseTooLargeError, Zlib::Error => e
         @chunk_read_error = e
         raise
@@ -384,14 +384,21 @@ module Irasutoya
       @lock.synchronize do
         while (entry = @idle_sessions.first)
           session, (key, expires_at) = entry
-          remaining = expires_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-          next @cleanup_ready.wait(@lock, remaining) if remaining.positive?
+          next if waited_for_idle_expiration?(expires_at)
 
           close_idle_session(key, session)
           @waiters.notify_all_origins
         end
         @cleanup_thread = nil
       end
+    end
+
+    def waited_for_idle_expiration?(expires_at)
+      remaining = expires_at - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return false unless remaining.positive?
+
+      @cleanup_ready.wait(@lock, remaining)
+      true
     end
   end
 
@@ -474,7 +481,7 @@ module Irasutoya
 
   module ForkCleanup
     def _fork
-      super.tap { |pid| HTTP_TRANSPORT.close_inherited_connections if pid.zero? }
+      super.tap { |pid| HTTP_TRANSPORT.close_inherited_connections if pid.zero? } # steep:ignore UnexpectedSuper
     end
   end
 
