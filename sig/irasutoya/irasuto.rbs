@@ -49,8 +49,8 @@ module Irasutoya
     private def self.load_initial_random_post: (String?) -> Irasuto?
     private def self.load_refreshed_random_post: (Integer) -> Irasuto
     private def self.load_detail: (String) -> Irasuto
-    private def self.alternate_url: (Hash[String, untyped]?) -> String?
-    private def self.trusted_feed_url?: (untyped) -> bool
+    private def self.alternate_url: (Hash[String, untyped]?, ?require_post_path: bool) -> String?
+    private def self.trusted_feed_url?: (untyped, require_post_path: bool) -> bool
     private def self.random_entry: (?stale_count: Integer?) -> [Hash[String, untyped]?, Integer]
     private def self.fetch_feed_count: -> [Integer, Hash[String, untyped]]
   end
