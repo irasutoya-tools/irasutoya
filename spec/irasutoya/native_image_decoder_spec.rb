@@ -37,7 +37,42 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         it 'attempts one load across both frames of an animation' do
           expect(loader).to receive(:require).with(path).once.and_raise(LoadError)
 
-          expect(valid_image?(animated_webp(image))).to be(true)
+          expect(valid_image?(animated_webp(image.byteslice(12..)))).to be(true)
+        end
+      end
+    end
+  end
+
+  context 'without the WebP decoder' do
+    before do
+      loader = described_class.const_get(:Webp).const_get(:DECODER)
+      allow(loader).to receive(:available?).and_return(false)
+    end
+
+    {
+      'VP8' => ['pixel.webp', 0, '', 10],
+      'VP8L' => ['pixel-lossless.webp', 0, '', 5],
+      'VP8 with alpha' => ['pixel.webp', 0x10, "ALPH\x03\0\0\0\0xx\0", 10]
+    }.each do |format, (filename, flags, alpha, header_size)|
+      [false, true].each do |animated|
+        it "reads only headers for #{animated ? 'animated' : 'extended'} #{format}" do
+          frame_chunks = alpha + File.binread("spec/files/images/#{filename}").byteslice(12..)
+          image = if animated
+                    animated_webp(frame_chunks, flags: flags)
+                  else
+                    extended_webp(frame_chunks, flags)
+                  end
+          file = StringIO.new(image)
+          reads = []
+          allow(file).to receive(:read).and_wrap_original do |read, *args|
+            reads << args.first
+            read.call(*args)
+          end
+
+          expect(described_class.valid?(file, image.bytesize)).to be(true)
+          frame_reads = alpha.empty? ? [8, header_size] : [8, 8, header_size]
+          expected_reads = animated ? [8] + ([8, 16] + frame_reads) * 2 : frame_reads
+          expect(reads).to eq([16, 8, 10] + expected_reads)
         end
       end
     end
@@ -47,10 +82,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     described_class.valid?(StringIO.new(bytes), bytes.bytesize)
   end
 
-  def animated_webp(image)
-    frame = "\0" * 16 + image.byteslice(12..)
-    chunks = webp_chunk('VP8X', "\x02" + "\0" * 9) + webp_chunk('ANIM', "\0" * 6)
-    webp_chunk('RIFF', 'WEBP' + chunks + webp_chunk('ANMF', frame) * 2)
+  def animated_webp(frame_chunks, flags: 0)
+    frame = "\0" * 16 + frame_chunks
+    chunks = webp_chunk('ANIM', "\0" * 6) + webp_chunk('ANMF', frame) * 2
+    extended_webp(chunks, flags | 2)
+  end
+
+  def extended_webp(chunks, flags)
+    webp_chunk('RIFF', 'WEBP' + webp_chunk('VP8X', [flags].pack('C') + "\0" * 9) + chunks)
   end
 
   def webp_chunk(type, payload)
