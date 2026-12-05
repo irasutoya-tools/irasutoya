@@ -1,18 +1,10 @@
 # frozen_string_literal: true
 
 target :lib do
-  configure_code_diagnostics do |diagnostics|
-    diagnostics[Steep::Diagnostic::Ruby::DifferentMethodParameterKind] = :error
-    diagnostics[Steep::Diagnostic::Ruby::FalseAssertion] = :error
-    diagnostics[Steep::Diagnostic::Ruby::IncompatibleAnnotation] = :error
-    diagnostics[Steep::Diagnostic::Ruby::IncompatibleAssignment] = :error
-    diagnostics[Steep::Diagnostic::Ruby::InsufficientTypeArgument] = :error
-    diagnostics[Steep::Diagnostic::Ruby::MethodReturnTypeAnnotationMismatch] = :error
-    diagnostics[Steep::Diagnostic::Ruby::RBSError] = :error
-    diagnostics[Steep::Diagnostic::Ruby::TypeArgumentMismatchError] = :error
-    diagnostics[Steep::Diagnostic::Ruby::UnannotatedEmptyCollection] = :error
-    diagnostics[Steep::Diagnostic::Ruby::UnknownConstant] = :error
-    diagnostics[Steep::Diagnostic::Ruby::UnsatisfiableConstraint] = :error
+  configure_code_diagnostics Steep::Diagnostic::Ruby.strict do |diagnostics|
+    # Dynamic callbacks and cleanup paths still rely on Steep's untyped inference.
+    diagnostics[Steep::Diagnostic::Ruby::FallbackAny] = :hint
+    diagnostics[Steep::Diagnostic::Ruby::UnknownRecordKey] = :information
   end
   signature 'sig', 'spec/support'
   library 'cgi'
