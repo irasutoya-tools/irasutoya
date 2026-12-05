@@ -621,6 +621,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   truncated_vp8l = vp8l_chunk.byteslice(8...-2)
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
+  lossless_frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
+
+  it 'saves a WebP animation with an ancillary chunk before its frame' do
+    chunks = animation_header + 'TEST' + [1].pack('V') + "x\0" + lossless_frame
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
 
   { 'paired image data' => '', 'an ancillary chunk before VP8' => 'TEST' + [1].pack('V') + "x\0" }.each do |kind, extra|
     it "validates a lossy WebP with transparency and #{kind} before replacing the destination" do
@@ -794,6 +808,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
     'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
+    'an animation frame after a still image' => vp8l_chunk + lossless_frame,
+    'top-level still image data after an animation frame' => animation_header + lossless_frame + vp8l_chunk,
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
   }.each do |problem, chunks|
     it "rejects WebP with #{problem} and preserves the destination" do
