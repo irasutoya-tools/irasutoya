@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'tempfile'
+require_relative 'access_acl'
 require_relative 'image_validator'
 
 module Irasutoya
@@ -65,7 +66,7 @@ module Irasutoya
       destination = resolve_download_destination(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
         bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        replace_download(file.path, destination)
+        replace_download(file, destination)
         bytes
       end
     end
@@ -221,22 +222,40 @@ module Irasutoya
       raise IOError, 'Image response body is empty' if bytes.zero?
       raise IOError, 'Image response body is not a supported image' unless ImageValidator.valid?(file, bytes)
 
-      file.close
+      file.flush
       bytes
     end
 
     def replace_download(source, destination)
-      stat = existing_file_stat(destination)
-      File.chown(nil, stat.gid, source) if stat && File.stat(source).gid != stat.gid
-      mode = stat ? stat.mode & 0o777 : 0o666 & ~File.umask
-      File.chmod(mode, source)
-      File.rename(source, destination)
+      existing = open_download_destination(destination)
+      if existing
+        preserve_download_permissions(source, existing)
+      else
+        source.chmod(0o666 & ~File.umask)
+      end
+      source.close
+      File.rename(source.path, destination)
+    ensure
+      existing&.close
     end
 
-    def existing_file_stat(path)
+    def preserve_download_permissions(source, existing)
+      stat = existing.stat
+      preserve_download_ownership(source.path, stat)
+      AccessACL.preserve(existing, source, stat.mode & 0o777)
+    end
+
+    def preserve_download_ownership(path, stat)
+      replacement = File.stat(path)
+      uid = stat.uid if AccessACL::LINUX && replacement.uid != stat.uid
+      gid = stat.gid if replacement.gid != stat.gid
+      File.chown(uid, gid, path) if uid || gid
+    end
+
+    def open_download_destination(path)
       return unless regular_download_destination?(path)
 
-      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW, &:stat)
+      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW)
     rescue Errno::ENOENT
       nil
     end
