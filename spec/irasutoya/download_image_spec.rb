@@ -675,7 +675,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(webp_validator).to receive(:webp_image_data_valid?).with(anything, 1, 1).twice.and_call_original
+      expect(webp_validator).to receive(:webp_decode_valid?).with(1, 1).twice.and_call_original
     end
   end
 
