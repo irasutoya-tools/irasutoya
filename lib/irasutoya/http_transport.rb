@@ -401,6 +401,8 @@ module Irasutoya
       raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
 
       Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { super }
+    rescue OpenSSL::SSL::SSLError => e
+      raise PinnedConnectionError, e.message
     end
   end
 
