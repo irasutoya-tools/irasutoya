@@ -284,7 +284,7 @@ module Irasutoya
     private
 
     def connection_key(uri, proxy, ip_address)
-      origin = [Process.pid, uri.scheme, uri.hostname, uri.port, proxy&.to_s] # : origin
+      origin = [Process.pid, uri.scheme, uri.hostname&.downcase, uri.port, proxy&.to_s] # : origin
       [origin, ip_address]
     end
 

@@ -5,8 +5,9 @@ RSpec.describe 'HTTP session pool waiters' do
   let(:pool_class) { Irasutoya.const_get(:HttpSessionPool) }
   let(:pool) { pool_class.new(max_connections: 1) }
   let(:deadline) { Irasutoya.const_get(:FetchDeadlineExceeded) }
-  let(:direct_key) { [[Process.pid, 'https', 'example.com', 443, nil], nil] }
-  let(:proxy_key) { [[*direct_key.first.take(4), 'http://proxy.example.com'], nil] }
+  let(:uri) { URI.parse('https://example.com/a') }
+  let(:direct_key) { pool.send(:connection_key, uri, nil, nil) }
+  let(:proxy_key) { pool.send(:connection_key, uri, URI.parse('http://proxy.example.com'), nil) }
   let(:workers) { [] }
   let(:waiting) { Queue.new }
   let(:waiters) { pool.instance_variable_get(:@waiters) }
@@ -19,6 +20,20 @@ RSpec.describe 'HTTP session pool waiters' do
   end
 
   after { workers.each { |worker| worker.kill.join } }
+
+  it 'waits for and reuses a session when only the hostname case differs' do
+    _, held, release = start_request(direct_key)
+    first_session = held.pop(timeout: 2)
+    expect(first_session).to be_a(session_class)
+
+    uppercase_key = pool.send(:connection_key, URI.parse('https://EXAMPLE.COM/a'), nil, nil)
+    _, competing, _ = start_request(uppercase_key)
+    expect(waiting.pop(timeout: 2)).to eq(direct_key.first)
+    expect(competing).to be_empty
+
+    release << true
+    expect(competing.pop(timeout: 2)).to equal(first_session)
+  end
 
   it 'signals only one waiter for each released session on the same origin' do
     _, held, release = start_request(direct_key)

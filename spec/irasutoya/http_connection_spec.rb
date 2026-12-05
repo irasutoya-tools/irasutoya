@@ -266,22 +266,27 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(pool.instance_variable_get(:@sessions).values.map(&:size)).to eq([1, 1])
   end
 
-  it 'evicts a pooled connection at the origin limit when the pinned IP changes' do
+  it 'reuses a pinned connection across hostname case variants until the pinned IP changes' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1)
     port = listener.addr[1]
     uri = URI.parse("http://images.example:#{port}/image.png")
+    uppercase_uri = URI.parse("http://IMAGES.EXAMPLE:#{port}/image.png")
     allow(TCPSocket).to receive(:open).and_call_original
 
-    sockets = %w[8.8.8.8 8.8.4.4].map do |ip|
-      expect(TCPSocket).to receive(:open).with(ip, port, any_args).and_wrap_original do |open, _, *args, **kwargs|
+    %w[8.8.8.8 8.8.4.4].each do |ip|
+      expect(TCPSocket).to receive(:open).with(ip, port, any_args).once.and_wrap_original do |open, _, *args, **kwargs|
         open.call('127.0.0.1', *args, **kwargs)
       end
-      pool.request(uri, ip_address: ip) { |_, reply| reply.read_body }
-      requests.pop
     end
 
-    expect(sockets.uniq.size).to eq(2)
-    expect(disconnections.pop).to equal(sockets.first)
+    pool.request(uri, ip_address: '8.8.8.8') { |_, reply| reply.read_body }
+    first_socket = requests.pop
+    pool.request(uppercase_uri, ip_address: '8.8.8.8') { |_, reply| reply.read_body }
+    expect(requests.pop).to equal(first_socket)
+
+    pool.request(uppercase_uri, ip_address: '8.8.4.4') { |_, reply| reply.read_body }
+    expect(requests.pop).not_to equal(first_socket)
+    expect(disconnections.pop).to equal(first_socket)
   end
 
   context 'with multiple public image addresses' do
