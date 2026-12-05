@@ -121,21 +121,27 @@ module Irasutoya
       raise
     end
 
-    def self.inflate_members(inflater, chunk)
-      until chunk.empty?
+    def self.inflate_members(inflater, chunk, &)
+      offset = 0
+      slice_size = 32
+      while (input = chunk.byteslice(offset, slice_size)) && !input.empty?
         inflater.reset if inflater.finished?
-        inflater.inflate(chunk) do |decoded|
-          yield decoded
-          nil
-        end
-        break unless inflater.finished?
-
-        # The inflater returns any bytes past the current member from finish.
-        chunk = inflater.finish
+        offset += inflate_slice(inflater, input, &)
+        # Grow within a member and limit lookahead when starting the next one.
+        slice_size = inflater.finished? ? 32 : slice_size * 2
       end
     end
 
-    private_class_method :read_encoded_body, :inflate_chunk, :inflate_members
+    def self.inflate_slice(inflater, input)
+      consumed_before = inflater.total_in
+      inflater.inflate(input) do |decoded|
+        yield decoded
+        nil
+      end
+      inflater.total_in - consumed_before
+    end
+
+    private_class_method :read_encoded_body, :inflate_chunk, :inflate_members, :inflate_slice
   end
 
   class SessionWaiters

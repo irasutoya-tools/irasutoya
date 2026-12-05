@@ -120,12 +120,13 @@ RSpec.describe Irasutoya::ResponseFetcher do
   end
 
   it 'decodes gzip members split across HTTP chunks' do
-    first = Zlib.gzip('first')
+    first_body = Random.new(0).bytes(256)
+    first = Zlib.gzip(first_body)
     second = Zlib.gzip('second')
-    chunks = [first, second.byteslice(0, 1), second.byteslice(1..)]
+    chunks = [first.byteslice(0...-4), first.byteslice(-4..) + second.byteslice(0, 1), second.byteslice(1..)]
     body = chunks.map { |chunk| "#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n" }.join
     with_response("Content-Encoding: x-gzip\r\nTransfer-Encoding: chunked", body + "0\r\n\r\n") do |url|
-      expect(described_class.get(url, max_bytes: first.bytesize + second.bytesize)).to eq(['firstsecond', nil])
+      expect(described_class.get(url, max_bytes: first.bytesize + second.bytesize)).to eq([first_body + 'second', nil])
     end
   end
 
