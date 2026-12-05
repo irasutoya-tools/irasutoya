@@ -47,6 +47,7 @@ module Irasutoya
     private def self.read_encoded_body: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
     private def self.inflate_chunk: (Net::HTTP, Zlib::Inflate, String) { (String) -> void } -> void
     private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
+    private def self.inflate_slice: (Zlib::Inflate, String) { (String) -> void } -> Integer
   end
 
   type origin = [Integer, String?, String?, Integer?, String?]
