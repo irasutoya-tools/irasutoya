@@ -229,6 +229,23 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'stops at an outdented Setext heading after a list HTML block' do
+    [
+      "- <pre>Example</pre>\n",
+      "- <pre>\n  Example\n\n  </pre>\n",
+      "- A release note.\n  <pre>\n  Example\n  </pre>\n"
+    ].each do |list|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{list}"
+      changelog = "#{expected_notes}Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release(changelog) do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",

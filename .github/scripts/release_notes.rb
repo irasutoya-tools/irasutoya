@@ -20,7 +20,7 @@ def release_heading_indices(lines)
   paragraph_start = nil
   list_indent = nil
   list_paragraph = false
-  closing_list_fence = nil
+  closing_list_block = nil
   quote_paragraph = false
   closing_quote_block = nil
   lines.each_index.filter_map do |index|
@@ -31,21 +31,17 @@ def release_heading_indices(lines)
     closing_quote_block = nil unless quote_prefix
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
     content = list_indent && list_content(line, list_indent)
-    closing_list_fence = nil unless list_indent && (blank || content)
+    closing_list_block = nil unless list_indent && (blank || content)
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
       closing_html = nil if closing_html.match?(line)
     elsif list_indent && blank
+      closing_list_block = nil if closing_list_block&.match?(line)
       list_paragraph = false
       next
     elsif list_indent && content
-      if closing_list_fence
-        closing_list_fence = nil if closing_list_fence.match?(content)
-      else
-        closing_list_fence = fence_end(content)
-        list_paragraph = !closing_list_fence && paragraph_line?(content, continuing: list_paragraph)
-      end
+      list_paragraph, closing_list_block = list_block_state(content, closing_list_block, continuing: list_paragraph)
       next
     elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
       closing_html = nil if closing_html.match?(line)
@@ -62,7 +58,7 @@ def release_heading_indices(lines)
       next heading_start
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
-      list_indent, list_paragraph, closing_list_fence = item
+      list_indent, list_paragraph, closing_list_block = item
       next
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
@@ -132,7 +128,16 @@ def list_item(line, continuing:)
   content = marker[:content]
   return [width + 1, false] if content.strip.empty? || !(1..4).cover?(padding)
 
-  [width + padding, paragraph_line?(content, continuing: false), fence_end(content)]
+  paragraph, closing_block = list_block_state(content, nil, continuing: false)
+  [width + padding, paragraph, closing_block]
+end
+
+def list_block_state(content, closing_block, continuing:)
+  closing_block ||= html_block_end(content, continuing: continuing)
+  return [false, closing_block.match?(content) ? nil : closing_block] if closing_block
+
+  closing_fence = fence_end(content)
+  [!closing_fence && paragraph_line?(content, continuing: continuing), closing_fence]
 end
 
 def list_content(line, indent)
