@@ -116,9 +116,10 @@ end
 def paragraph_line?(line, continuing:)
   return false if line.strip.empty? || OPENING_FENCE.match?(line)
   return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
+  return false if continuing && line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/)
 
   !line.match?(/\A {0,3}(?:>|\#{1,6}(?:[ \t]|\r?\n?\z))/) &&
-    !line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/) && !THEMATIC_BREAK.match?(line) &&
+    !THEMATIC_BREAK.match?(line) &&
     !list_marker(line, continuing: continuing)
 end
 

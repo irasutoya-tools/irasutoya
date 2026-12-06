@@ -233,6 +233,12 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before a Setext heading whose text is an equals sign' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      =
+      ---
+      - Older note.
+    MARKDOWN
     'empty before a Setext heading with an empty ordered list marker' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
