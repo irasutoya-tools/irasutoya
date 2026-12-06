@@ -36,6 +36,7 @@ def release_heading_indices(lines)
   list_paragraph = false
   closing_list_block = nil
   closing_list_quote_block = nil
+  nested_list = nil
   quote_paragraph = false
   closing_quote_block = nil
   lines.each_index.filter_map do |index|
@@ -53,14 +54,9 @@ def release_heading_indices(lines)
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
       closing_html = nil if closing_html.match?(line)
-    elsif list_indent && blank
-      closing_list_block = nil if closing_list_block&.match?(line)
-      closing_list_quote_block = nil
-      list_paragraph = false
-      next
-    elsif list_indent && content
-      list_paragraph, closing_list_block, closing_list_quote_block = list_block_state(
-        content, closing_list_block, closing_list_quote_block, continuing: list_paragraph
+    elsif list_indent && (blank || content)
+      list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
+        content || line, closing_list_block, closing_list_quote_block, nested_list, continuing: list_paragraph
       )
       next
     elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
@@ -85,7 +81,7 @@ def release_heading_indices(lines)
       table = true
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
-      list_indent, list_paragraph, closing_list_block, closing_list_quote_block = item
+      list_indent, list_paragraph, closing_list_block, closing_list_quote_block, nested_list = item
       next
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
@@ -179,17 +175,37 @@ def list_item(line, continuing:)
   content = marker[:content]
   return [width + 1, false] if content.strip.empty? || !(1..4).cover?(padding)
 
-  [width + padding, *list_block_state(content, nil, nil, continuing: false)]
+  [width + padding, *list_block_state(content, nil, nil, nil, continuing: false)]
 end
 
-def list_block_state(content, closing_block, closing_quote_block, continuing:)
+def list_block_state(content, closing_block, closing_quote_block, nested_list, continuing:)
+  if nested_list && (item = continue_nested_list(content, nested_list))
+    return [item[1], nil, nil, item]
+  end
+
+  continuing &&= nested_list.nil?
   quote_prefix = content[QUOTE_PREFIX] unless closing_block
-  return block_state(content, closing_block, continuing: continuing) unless quote_prefix
+  unless quote_prefix
+    item = list_item(content, continuing: continuing) unless closing_block
+    return [item[1], nil, nil, item] if item
+
+    return block_state(content, closing_block, continuing: continuing)
+  end
 
   paragraph, closing_quote_block = block_state(
     content[quote_prefix.length..], closing_quote_block, continuing: continuing
   )
   [paragraph, nil, closing_quote_block]
+end
+
+def continue_nested_list(line, item)
+  indent, paragraph, closing_block, closing_quote_block, nested_list = item
+  content = HTML_BLOCK_BLANK_LINE.match?(line) ? line : list_content(line, indent)
+  if content
+    return [indent, *list_block_state(content, closing_block, closing_quote_block, nested_list, continuing: paragraph)]
+  end
+
+  item if paragraph && paragraph_line?(line, continuing: true) && !html_block_end(line, continuing: true)
 end
 
 def block_state(content, closing_block, continuing:)
