@@ -105,15 +105,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   {
-    'accepts out-of-range padding bits' => ["\x01\x12\x1d".b, true],
-    'rejects an out-of-range second sample in a full byte' => ["\x01\x13\x1c".b, false],
-    'rejects an out-of-range sample in the final byte' => ["\x01\x12\x2d".b, false]
-  }.each do |behavior, (scanline, valid)|
-    it "#{behavior} in an ordinary packed PNG row" do
-      ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
-      idat = png_chunk('IDAT', Zlib.deflate(scanline))
-      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat + png.byteslice(-12, 12)
-      expect(valid_image?(body)).to eq(valid)
+    'accepts out-of-range padding bits' => [[0x12, 0x2f], [0x12, 0x1d], true],
+    'rejects an out-of-range second sample in a full byte' => [[0x13, 0x2f], [0x13, 0x1c], false],
+    'rejects an out-of-range sample in the final byte' => [[0x12, 0x3f], [0x12, 0x2d], false]
+  }.each do |behavior, (unfiltered, sub_filtered, valid)|
+    { 'None' => [0, *unfiltered], 'Sub' => [1, *sub_filtered] }.each do |filter, scanline|
+      it "#{behavior} in a packed PNG row with the #{filter} filter" do
+        ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
+        idat = png_chunk('IDAT', Zlib.deflate(scanline.pack('C*')))
+        body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat +
+               png.byteslice(-12, 12)
+        expect(valid_image?(body)).to eq(valid)
+      end
+    end
+  end
+
+  [0, 32_767, nil].each do |invalid_position|
+    behavior = invalid_position ? "rejects an invalid index at #{invalid_position}" : 'accepts an Up-filtered row'
+    it "#{behavior} when the unfiltered row spans inflater chunks" do
+      width = 32_768
+      samples = "\x01".b * width
+      samples.setbyte(invalid_position, 2) if invalid_position
+      ihdr = [width, 2, 8, 3, 0, 0, 0].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate("\x00".b + samples + "\x02".b + ("\xff".b * width)))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+      expect(valid_image?(body)).to eq(invalid_position.nil?)
     end
   end
 
