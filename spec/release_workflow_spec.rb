@@ -81,6 +81,15 @@ RSpec.describe 'Release workflow' do
 
         More notes after the comments.
 
+          <PRE class="example">
+        Example text
+        ------------
+
+        ## Example heading inside HTML
+        </pre>
+
+        More notes after the HTML block.
+
         ---
 
         ### More details
