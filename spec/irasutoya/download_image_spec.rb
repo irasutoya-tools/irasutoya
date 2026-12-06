@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'pathname'
 require 'socket'
 require 'tempfile'
@@ -870,6 +871,95 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(File.binread(path)).to eq(body)
         expect(File.stat(path).mode & 0o777).to eq(0o640)
       end
+    end
+  end
+
+  context 'with Linux POSIX ACLs' do
+    before { skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux') }
+
+    let(:named_uid) { mapped_acl_id('uid', Process.uid) }
+    let(:named_gid) { mapped_acl_id('gid', Process.gid) }
+    let(:extended_acl) { "g::---,u:#{named_uid}:r--,g:#{named_gid}:---" }
+
+    it 'preserves named entries and the owning group permissions' do
+      with_destination do |path, _dir|
+        File.chmod(0o600, path)
+        set_access_acl(path, extended_acl)
+        original_acl = access_acl(path)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(access_acl(path)).to eq(original_acl)
+      end
+    end
+
+    it 'clears inherited named entries when the destination has a minimal ACL' do
+      with_destination do |path, dir|
+        File.chmod(0o640, path)
+        original_acl = access_acl(path)
+        set_access_acl(dir, "d:u:#{named_uid}:r--")
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(access_acl(path)).to eq(original_acl)
+      end
+    end
+
+    it 'leaves the original inode and ACL intact when applying the access ACL fails' do
+      with_destination do |path, dir|
+        set_access_acl(path, extended_acl)
+        original_acl = access_acl(path)
+        original = File.stat(path)
+        acl = Irasutoya.const_get(:AccessACL)
+        allow(acl).to receive(:fsetxattr).and_return(-1)
+        allow(FFI).to receive(:errno).and_return(Errno::EPERM::Errno)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EPERM, /set replacement access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, gid: original.gid, mode: original.mode)
+        expect(access_acl(path)).to eq(original_acl)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
+    def mapped_acl_id(kind, current)
+      candidate = current == 65_534 ? 65_533 : 65_534
+      mapped = File.foreach("/proc/self/#{kind}_map").any? do |line|
+        first, _, length = line.split.map(&:to_i)
+        candidate.between?(first, first + length - 1)
+      end
+      mapped ? candidate : current
+    rescue Errno::ENOENT
+      candidate
+    end
+
+    def set_access_acl(path, entries)
+      output, status = Open3.capture2e('setfacl', '-m', entries, path)
+      skip 'Filesystem does not support POSIX ACLs' if !status.success? && output.include?('Operation not supported')
+      expect(status).to be_success, output
+    rescue Errno::ENOENT
+      skip 'setfacl is required'
+    end
+
+    def access_acl(path)
+      output, status = Open3.capture2e('getfacl', '-cn', '--', path)
+      expect(status).to be_success, output
+      output
+    rescue Errno::ENOENT
+      skip 'getfacl is required'
     end
   end
 

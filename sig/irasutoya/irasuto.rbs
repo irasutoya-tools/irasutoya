@@ -30,8 +30,10 @@ module Irasutoya
     def download_image: (String | _ToPath path, ?index: Integer) -> Integer
     private def resolve_download_destination: (String | _ToPath path) -> String
     private def stream_image: (String url, File file, Float deadline) -> Integer
-    private def replace_download: (String source, String destination) -> void
-    private def existing_file_stat: (String path) -> File::Stat?
+    private def replace_download: (File source, String destination) -> void
+    private def preserve_download_permissions: (File source, File existing) -> void
+    private def preserve_download_ownership: (String path, File::Stat stat) -> void
+    private def open_download_destination: (String path) -> File?
     private def regular_download_destination?: (String path) -> bool
 
     def initialize: (url: String, title: String, description: String, image_urls: Array[String], ?categories: Array[Category], ?published_on: Date?) -> void

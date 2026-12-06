@@ -1,5 +1,9 @@
 module FFI
+  def self.errno: () -> Integer
+
   module Library
+    LIBC: String
+
     def ffi_lib: (Array[String]) -> void
     def attach_function: (Symbol name, Symbol native_name, Array[Symbol] arguments, Symbol result, blocking: bool) -> void
   end
