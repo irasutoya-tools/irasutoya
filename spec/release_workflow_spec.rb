@@ -367,6 +367,23 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'keeps an extra quote marker inside a fenced list quote' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - > ```markdown
+        > > ```
+        > Still inside the fence.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   it 'stops at an outdented Setext heading after a list code fence' do
     [
       "- ```markdown\n  ## Fenced example\n\n  More code.\n",

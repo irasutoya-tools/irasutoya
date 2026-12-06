@@ -205,10 +205,21 @@ def list_block_state(content, closing_block, closing_quote_block, nested_list, c
     return block_state(content, closing_block, continuing: continuing)
   end
 
-  paragraph, closing_quote_block = block_state(
-    content[quote_prefix.length..], closing_quote_block, continuing: continuing
-  )
-  [paragraph, nil, closing_quote_block]
+  list_quote_block_state(content, quote_prefix, closing_quote_block, continuing: continuing)
+end
+
+def list_quote_block_state(content, quote_prefix, quoted_block, continuing:)
+  depth = quote_prefix.count('>')
+  block_depth, terminator = quoted_block
+  if block_depth && depth >= block_depth
+    quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(block_depth).join
+    depth = block_depth
+  else
+    terminator = nil
+  end
+
+  paragraph, terminator = block_state(content[quote_prefix.length..], terminator, continuing: continuing)
+  [paragraph, nil, terminator && [depth, terminator]]
 end
 
 def continue_nested_list(line, item)
