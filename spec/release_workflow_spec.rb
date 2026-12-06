@@ -292,6 +292,19 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'stops at a top-level Setext heading after a quoted Setext heading with a short underline' do
+    %w[- --].each do |underline|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n> Quoted heading\n> #{underline}\n"
+      older_release = "Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
   it 'stops at a Setext heading after quoted code inside a list item' do
     expected_notes = "## [2.0.5] - 2026-12-01\n\n- > ```text\n  > Quoted code.\n"
     older_release = "Older release\n-------------\n- Older note.\n"

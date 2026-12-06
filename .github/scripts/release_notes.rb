@@ -11,6 +11,7 @@ HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\
 HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
+SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
 QUOTE_PREFIX = /\A(?: {0,3}>[ \t]?)+/
 REFERENCE_BACKSLASH = /\\(?:[[:punct:]]|(?![[:punct:]]))/
@@ -73,7 +74,7 @@ def release_heading_indices(lines)
       list_indent = nil
       list_paragraph = false
       next index
-    elsif paragraph_start && line.match?(/\A {0,3}-+[ \t]*\r?\n?\z/)
+    elsif paragraph_start && SETEXT_LEVEL_TWO_UNDERLINE.match?(line)
       heading_start = setext_heading_start(lines, paragraph_start, index)
       if heading_start
         paragraph_start = nil
@@ -207,6 +208,7 @@ end
 def block_state(content, closing_block, continuing:)
   closing_block ||= html_block_end(content, continuing: continuing)
   return [false, closing_block.match?(content) ? nil : closing_block] if closing_block
+  return [false, nil] if continuing && SETEXT_LEVEL_TWO_UNDERLINE.match?(content)
 
   closing_fence = fence_end(content)
   [!closing_fence && paragraph_line?(content, continuing: continuing), closing_fence]
