@@ -61,7 +61,8 @@ resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
 Every hop must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
-The downloader checks the byte signature, file boundaries, and image data structure for static PNG, JPEG, GIF, or WebP before atomically replacing the destination file.
+The downloader supports PNG (static only), JPEG, GIF (still or animated), and WebP (still or animated), subject to the limits below.
+It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
 Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
