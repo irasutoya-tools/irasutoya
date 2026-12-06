@@ -61,13 +61,13 @@ def release_heading_indices(lines)
     end
     quote_depth = depth
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
-    content = list_indent && list_content(line, list_indent)
+    content = list_indent && !blank && list_content(line, list_indent)
     closing_list_block = nil unless list_indent && (blank || content)
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
       closing_html = nil if block_closed?(closing_html, line)
-    elsif list_indent && (blank || content)
+    elsif list_indent && (content || (blank && !list_paragraph.nil?))
       list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
         content || line, closing_list_block, closing_list_quote_block, nested_list, continuing: list_paragraph
       )
@@ -184,21 +184,23 @@ def list_item(line, continuing:)
   width = marker[:prefix].length
   padding = column_after(marker[:padding], width) - width
   content = marker[:content]
-  return [width + 1, false] if content.strip.empty? || !(1..4).cover?(padding)
+  # A nil paragraph marks an empty item whose first content cannot follow a blank line.
+  return [width + 1, nil] if content.strip.empty?
+  return [width + 1, false] unless (1..4).cover?(padding)
 
   [width + padding, *list_block_state(content, nil, nil, nil, continuing: false)]
 end
 
 def list_block_state(content, closing_block, closing_quote_block, nested_list, continuing:)
   if nested_list && (item = continue_nested_list(content, nested_list))
-    return [item[1], nil, nil, item]
+    return [!!item[1], nil, nil, item]
   end
 
   continuing &&= nested_list.nil?
   quote_prefix = content[QUOTE_PREFIX] unless closing_block
   unless quote_prefix
     item = list_item(content, continuing: continuing) unless closing_block
-    return [item[1], nil, nil, item] if item
+    return [!!item[1], nil, nil, item] if item
 
     return block_state(content, closing_block, continuing: continuing)
   end
@@ -211,7 +213,10 @@ end
 
 def continue_nested_list(line, item)
   indent, paragraph, closing_block, closing_quote_block, nested_list = item
-  content = HTML_BLOCK_BLANK_LINE.match?(line) ? line : list_content(line, indent)
+  blank = HTML_BLOCK_BLANK_LINE.match?(line)
+  return if blank && paragraph.nil?
+
+  content = blank ? line : list_content(line, indent)
   if content
     return [indent, *list_block_state(content, closing_block, closing_quote_block, nested_list, continuing: paragraph)]
   end
@@ -250,12 +255,19 @@ def list_marker(line, continuing:)
   marker
 end
 
+def release_note_line?(line)
+  return false if line.strip.empty?
+
+  marker = list_marker(line, continuing: false)
+  !marker || !marker[:content].strip.empty?
+end
+
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
 start, finish = release_heading_indices(lines).drop_while { |index| !heading.match?(lines[index]) }
 notes = start ? lines[(start + 1)...finish] : []
 last_note = notes.rindex { |line| !line.strip.empty? }
-abort "CHANGELOG.md must contain release notes for #{version}." unless last_note
+abort "CHANGELOG.md must contain release notes for #{version}." unless notes.any? { |line| release_note_line?(line) }
 
 puts lines[start], notes[0..last_note]

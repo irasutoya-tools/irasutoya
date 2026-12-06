@@ -417,9 +417,22 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'keeps immediate content in a list item and stops at a heading after an empty item' do
+    expected_notes = "## [2.0.5] - 2026-12-01\n\n-\n  Current note\n  ------------\n\n-\n"
+    changelog = "#{expected_notes}\n  Older release\n  -------------\n- Older note.\n"
+
+    with_proposed_release(changelog) do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'empty list item before an indented Setext heading' =>
+      "## [2.0.5] - 2026-12-01\n\n-\n\n  Older release\n  -------------\n- Older note.\n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
     'empty before a Setext heading with a reference-like line' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
