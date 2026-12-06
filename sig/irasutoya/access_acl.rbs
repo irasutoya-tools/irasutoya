@@ -1,0 +1,21 @@
+module Irasutoya
+  module AccessACL
+    extend FFI::Library
+
+    LINUX: bool
+    ATTRIBUTE: String
+    MAX_ATTRIBUTE_BYTES: Integer
+    ABSENT_ERRORS: Array[Integer]
+
+    def self.preserve: (File existing, File replacement, Integer mode) -> void
+
+    private def self.copy_extended?: (File existing, File replacement) -> bool
+    private def self.fgetxattr: (Integer fd, String name, FFI::Pointer value, Integer size) -> Integer
+    private def self.fsetxattr: (Integer fd, String name, FFI::Pointer value, Integer size, Integer flags) -> Integer
+    private def self.fremovexattr: (Integer fd, String name) -> Integer
+    private def self.read_acl: (File existing, FFI::Pointer buffer) -> Integer?
+    private def self.clear_inherited: (File replacement) -> void
+    private def self.write_acl: (File replacement, FFI::Pointer buffer, Integer size) -> void
+    private def self.raise_unless_absent: (String operation) -> void
+  end
+end

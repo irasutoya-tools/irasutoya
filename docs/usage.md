@@ -62,10 +62,14 @@ Every hop must resolve to public IP addresses. Image downloads connect directly 
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
 destination file is opened.
 The downloader supports PNG (static only), JPEG, GIF (still or animated), and WebP (still or animated), subject to the limits below.
-It checks the byte signature, file boundaries, and image data structure before atomically replacing `path`.
+It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
+If `path` is a symbolic link, the downloader preserves the link and writes to its target.
+It can also create a missing target when the target's parent directory exists.
 Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
 Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
 GIF downloads allow up to 41,943,040 pixels in total, summed across all frame rectangles.
+The GIF logical screen may also contain up to 41,943,040 pixels, independently of the frame areas.
+Exceeding the logical screen limit raises `IOError` and preserves any existing destination file.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
 (`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
@@ -73,6 +77,8 @@ and rejects decode warnings. Lossless JPEGs and other JPEG encoding modes use th
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
+The animated WebP canvas may contain up to 41,943,040 pixels, independently of the frame areas.
+Exceeding the canvas limit raises `IOError` and preserves any existing destination file.
 JPEG images, WebP still images, and individual WebP animation frames are limited to 41,943,040 pixels
 before decoding. The limit also applies when the shared libraries are unavailable.
 The sum of all WebP animation frame areas may not exceed 41,943,040 pixels, even when every frame

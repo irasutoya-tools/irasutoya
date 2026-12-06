@@ -32,6 +32,7 @@ module Irasutoya
         @samples_per_byte: Integer
         @sample_tables: Array[Array[bool]]
         @full_byte_table: Array[bool]
+        @invalid_samples: Regexp
         @last_byte_table: Array[bool]
         @stride: Integer
         @rows: Integer
@@ -43,10 +44,12 @@ module Irasutoya
 
         def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
         def valid_chunk?: (String chunk) -> bool
+        private def consume_samples: (String chunk, Integer position) -> Integer?
         private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
         private def start_pass: -> void
-        private def consume_byte?: (Integer byte) -> bool
-        private def start_row?: (Integer filter) -> bool
+        private def consume_filtered_byte?: (Integer byte) -> bool
+        private def start_row: (Integer filter) -> Integer
+        private def consume_unfiltered?: (String samples) -> bool
         private def unfilter: (Integer byte, Integer position) -> Integer
         private def next_row: -> void
         private def predictor: (Integer above) -> Integer

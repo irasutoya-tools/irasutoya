@@ -39,40 +39,76 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
+    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * (8 * 1024 - 1)
-      scan = StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b)
+      scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
-      scan = StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b)
+      scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
     end
 
     it 'leaves the stream after a split marker and before the next segment' do
-      scan = StringIO.new(padding + "\xff\xff\xda\x00\x08".b)
+      scan = scan_buffer(StringIO.new(padding + "\xff\xff\xda\x00\x08".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
-      expect(scan.read).to eq("\x00\x08".b)
+      expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
     it 'leaves the stream after a marker found inside the chunk' do
-      scan = StringIO.new("\x43\xff\xda\x00\x08".b)
+      scan = scan_buffer(StringIO.new("\x43\xff\xda\x00\x08".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
-      expect(scan.read).to eq("\x00\x08".b)
+      expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
     it 'rejects a scan with only restart markers' do
-      scan = StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b)
+      scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
     end
 
     it 'rejects a scan truncated after a marker prefix' do
-      scan = StringIO.new(padding + "\xff\xff".b)
+      scan = scan_buffer(StringIO.new(padding + "\xff\xff".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+    end
+    it 'reads the short scans without rereading buffered bytes' do
+      bytes = frame + (scan_header + "\x11".b) * 10_000 + "\xff\xd9".b
+      file = StringIO.new(bytes)
+      bytes_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, *args|
+        read.call(*args).tap { |chunk| bytes_read += chunk.to_s.bytesize }
+      end
+
+      expect(valid_jpeg_structure?(file)).to be(true)
+      expect(bytes_read).to be <= bytes.bytesize
+    end
+
+    [3, 5].each do |header_bytes|
+      it "reads a following scan header split after #{header_bytes} bytes" do
+        data = "\x11".b * ((16 * 1024) - header_bytes)
+        bytes = frame + scan_header + data + scan_header + "\x11\xff\xd9".b
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      end
+    end
+
+    it 'rejects trailing bytes buffered after the end marker' do
+      bytes = frame + scan_header + "\x11\xff\xd9\x00".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+    end
+
+    def scan_buffer(file)
+      jpeg.const_get(:ScanBuffer).new(file)
+    end
+
+    def valid_jpeg_structure?(file)
+      file.seek(2)
+      buffer = scan_buffer(file)
+      !!(jpeg.send(:read_jpeg_frame, buffer) && jpeg.send(:jpeg_scans_valid?, buffer))
     end
   end
 
@@ -105,15 +141,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   {
-    'accepts out-of-range padding bits' => ["\x01\x12\x1d".b, true],
-    'rejects an out-of-range second sample in a full byte' => ["\x01\x13\x1c".b, false],
-    'rejects an out-of-range sample in the final byte' => ["\x01\x12\x2d".b, false]
-  }.each do |behavior, (scanline, valid)|
-    it "#{behavior} in an ordinary packed PNG row" do
-      ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
-      idat = png_chunk('IDAT', Zlib.deflate(scanline))
-      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat + png.byteslice(-12, 12)
-      expect(valid_image?(body)).to eq(valid)
+    'accepts out-of-range padding bits' => [[0x12, 0x2f], [0x12, 0x1d], true],
+    'rejects an out-of-range second sample in a full byte' => [[0x13, 0x2f], [0x13, 0x1c], false],
+    'rejects an out-of-range sample in the final byte' => [[0x12, 0x3f], [0x12, 0x2d], false]
+  }.each do |behavior, (unfiltered, sub_filtered, valid)|
+    { 'None' => [0, *unfiltered], 'Sub' => [1, *sub_filtered] }.each do |filter, scanline|
+      it "#{behavior} in a packed PNG row with the #{filter} filter" do
+        ihdr = [3, 1, 4, 3, 0, 0, 0].pack('NNCCCCC')
+        idat = png_chunk('IDAT', Zlib.deflate(scanline.pack('C*')))
+        body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 9) + idat +
+               png.byteslice(-12, 12)
+        expect(valid_image?(body)).to eq(valid)
+      end
+    end
+  end
+
+  [0, 32_767, nil].each do |invalid_position|
+    behavior = invalid_position ? "rejects an invalid index at #{invalid_position}" : 'accepts an Up-filtered row'
+    it "#{behavior} when the unfiltered row spans inflater chunks" do
+      width = 32_768
+      samples = "\x01".b * width
+      samples.setbyte(invalid_position, 2) if invalid_position
+      ihdr = [width, 2, 8, 3, 0, 0, 0].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate("\x00".b + samples + "\x02".b + ("\xff".b * width)))
+      body = png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+      expect(valid_image?(body)).to eq(invalid_position.nil?)
     end
   end
 

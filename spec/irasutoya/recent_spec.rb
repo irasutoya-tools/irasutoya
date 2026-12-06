@@ -8,7 +8,7 @@ RSpec.describe Irasutoya::Irasuto, '.recent' do
     http
   end
 
-  it 'returns links in publication order with one feed request' do
+  it 'selects post links after listing links and preserves publication order with one feed request' do
     http = stub_feed('recent_posts.json', limit: 10)
 
     links = described_class.recent
@@ -34,7 +34,7 @@ RSpec.describe Irasutoya::Irasuto, '.recent' do
     expect(described_class.recent(limit: 100)).to eq([])
   end
 
-  it 'skips malformed entries and accepts a trusted alternate URL' do
+  it 'skips malformed entries and entries without a trusted alternate post URL' do
     stub_feed('recent_posts_malformed_entries.json', limit: 10)
 
     url = 'http://www.irasutoya.com/2026/12/post.html'
@@ -47,7 +47,9 @@ RSpec.describe Irasutoya::Irasuto, '.recent' do
 
     link = described_class.recent(limit: 1).first
 
+    expect(http).to have_received(:request_get).once
     expect(link.fetch_irasuto).to have_attributes(url: link.show_url)
+    expect(http).to have_received(:request_get).with('/2014/03/blog-post_5924.html').once
   end
 
   it 'rejects invalid limits before fetching the feed' do
