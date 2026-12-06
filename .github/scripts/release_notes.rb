@@ -2,6 +2,7 @@
 
 def release_heading_indices(lines)
   closing_fence = nil
+  paragraph_start = nil
   lines.each_index.filter_map do |index|
     line = lines[index]
     if closing_fence
@@ -9,11 +10,25 @@ def release_heading_indices(lines)
     elsif (opening_fence = line.match(/\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/))
       markers = opening_fence[1] || opening_fence[2]
       closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
-    elsif line.start_with?('## ')
+    elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
+      paragraph_start = nil
       next index
+    elsif paragraph_start && line.match?(/\A {0,3}-+[ \t]*\r?\n?\z/)
+      heading_start = paragraph_start
+      paragraph_start = nil
+      next heading_start
+    elsif paragraph_line?(line)
+      paragraph_start ||= index
+      next
     end
-    nil
+    paragraph_start = nil
   end
+end
+
+def paragraph_line?(line)
+  !line.strip.empty? &&
+    !line.match?(/\A(?: {4}| {0,3}(?:\t|>|(?:\#{1,6}|[-+*]|\d{1,9}[.)])(?:[ \t]|\r?\n?\z)))/) &&
+    !line.match?(/\A {0,3}(?:=+[ \t]*|([-*_])(?:[ \t]*\1){2,}[ \t]*)\r?\n?\z/)
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s

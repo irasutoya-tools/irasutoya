@@ -56,6 +56,8 @@ RSpec.describe 'Release workflow' do
 
         ```markdown
         ## Example heading
+        Example Setext heading
+        ----------------------
         ```
 
           ~~~~markdown
@@ -66,6 +68,12 @@ RSpec.describe 'Release workflow' do
           ~~~~~
 
         - Release note.
+
+        ---
+
+        ### More details
+
+        More release notes.
       MARKDOWN
       changelog = <<~MARKDOWN
         ## [Unreleased]
@@ -76,7 +84,8 @@ RSpec.describe 'Release workflow' do
         ```
 
         #{expected_notes}
-        ## [2.0.4] - 2026-11-14
+          Older release
+          -------------
         - Older note.
       MARKDOWN
 
@@ -100,6 +109,8 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before an indented ATX heading' => "## [2.0.5] - 2026-12-01\n  ##\tOlder release ##\n- Older note.\n\n",
     'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
     'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n"
   }.each do |kind, entry|
