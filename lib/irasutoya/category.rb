@@ -56,7 +56,8 @@ module Irasutoya
       PageLoader.load_list(
         list_url,
         fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-        parse: ->(document:) { parse_list_page(document: document) }
+        parse: ->(document:) { parse_list_page(document: document) },
+        next_page_href: ->(document:) { parse_next_page_href(document: document) }
       )
     end
 
@@ -67,6 +68,7 @@ module Irasutoya
         list_url,
         fetch: ->(page_url) { fetch_page_and_parse(page_url) },
         parse: ->(document:) { list_page_entries(document: document) },
+        next_page_href: ->(document:) { parse_next_page_href(document: document) },
         max_pages: max_pages,
         &block
       )

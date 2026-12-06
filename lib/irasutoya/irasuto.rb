@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'tempfile'
+require_relative 'access_acl'
 require_relative 'image_validator'
 
 module Irasutoya
@@ -65,7 +66,7 @@ module Irasutoya
       destination = resolve_download_destination(path)
       Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
         bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        replace_download(file.path, destination)
+        replace_download(file, destination)
         bytes
       end
     end
@@ -94,7 +95,8 @@ module Irasutoya
             search_url(query),
             page: page,
             fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: ->(document:) { parse_list_page(document: document) }
+            parse: ->(document:) { parse_list_page(document: document) },
+            next_page_href: ->(document:) { parse_next_page_href(document: document) }
           )
         end
       end
@@ -106,6 +108,7 @@ module Irasutoya
           search_url(query),
           fetch: ->(page_url) { fetch_page_and_parse(page_url) },
           parse: ->(document:) { list_page_entries(document: document) },
+          next_page_href: ->(document:) { parse_next_page_href(document: document) },
           max_pages: max_pages,
           &block
         )
@@ -126,7 +129,7 @@ module Irasutoya
         title = entry['title']['$t']
         return unless title.is_a?(String) && !title.strip.empty?
 
-        url = alternate_url(entry)
+        url = alternate_url(entry, require_post_path: true)
         IrasutoLink.new(title: title, show_url: url) if url
       end
 
@@ -172,20 +175,25 @@ module Irasutoya
         )
       end
 
-      def alternate_url(entry)
+      def alternate_url(entry, require_post_path: false)
         links = entry&.[]('link')
         return nil unless links.is_a?(Array)
 
         link = links.find do |candidate|
-          candidate.is_a?(Hash) && candidate['rel'] == 'alternate' && trusted_feed_url?(candidate['href'])
+          next unless candidate.is_a?(Hash) && candidate['rel'] == 'alternate'
+
+          trusted_feed_url?(candidate['href'], require_post_path: require_post_path)
         end
         link&.fetch('href')
       end
 
-      def trusted_feed_url?(url)
+      def trusted_feed_url?(url, require_post_path:)
         return false unless url.is_a?(String)
 
-        Modules::HasDocumentFetcher.trusted_page_origin?(URI.parse(url))
+        uri = URI.parse(url)
+        return false unless Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+
+        !require_post_path || %r{\A/[0-9]{4}/(?:0[1-9]|1[0-2])/[^/]+\.html\z}.match?(uri.path.to_s)
       rescue URI::Error
         false
       end
@@ -221,22 +229,40 @@ module Irasutoya
       raise IOError, 'Image response body is empty' if bytes.zero?
       raise IOError, 'Image response body is not a supported image' unless ImageValidator.valid?(file, bytes)
 
-      file.close
+      file.flush
       bytes
     end
 
     def replace_download(source, destination)
-      stat = existing_file_stat(destination)
-      File.chown(nil, stat.gid, source) if stat && File.stat(source).gid != stat.gid
-      mode = stat ? stat.mode & 0o777 : 0o666 & ~File.umask
-      File.chmod(mode, source)
-      File.rename(source, destination)
+      existing = open_download_destination(destination)
+      if existing
+        preserve_download_permissions(source, existing)
+      else
+        source.chmod(0o666 & ~File.umask)
+      end
+      source.close
+      File.rename(source.path, destination)
+    ensure
+      existing&.close
     end
 
-    def existing_file_stat(path)
+    def preserve_download_permissions(source, existing)
+      stat = existing.stat
+      preserve_download_ownership(source.path, stat)
+      AccessACL.preserve(existing, source, stat.mode & 0o777)
+    end
+
+    def preserve_download_ownership(path, stat)
+      replacement = File.stat(path)
+      uid = stat.uid if AccessACL::LINUX && replacement.uid != stat.uid
+      gid = stat.gid if replacement.gid != stat.gid
+      File.chown(uid, gid, path) if uid || gid
+    end
+
+    def open_download_destination(path)
       return unless regular_download_destination?(path)
 
-      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW, &:stat)
+      File.open(path, File::WRONLY | File::NONBLOCK | File::NOFOLLOW)
     rescue Errno::ENOENT
       nil
     end

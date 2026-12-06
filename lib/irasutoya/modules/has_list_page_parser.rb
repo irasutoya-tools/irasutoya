@@ -12,6 +12,10 @@ module Irasutoya
           list_page_cards(document: document).to_a
         end
 
+        def parse_next_page_href(document:)
+          document.at_css('a.blog-pager-older-link[href]')&.[]('href')
+        end
+
         private
 
         def list_page_entries(document:)

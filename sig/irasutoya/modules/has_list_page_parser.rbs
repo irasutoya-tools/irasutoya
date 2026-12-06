@@ -7,6 +7,7 @@ module Irasutoya
 
       module Methods
         def parse_list_page: (document: untyped) -> Array[PageLoader::list_entry]
+        def parse_next_page_href: (document: untyped) -> String?
         private def list_page_entries: (document: untyped) -> (Array[PageLoader::list_entry] | Enumerator::Lazy[card, untyped])
         private def list_page_cards: (document: untyped) -> Enumerator::Lazy[card, untyped]
       end

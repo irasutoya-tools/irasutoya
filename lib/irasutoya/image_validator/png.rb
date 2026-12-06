@@ -214,14 +214,32 @@ module Irasutoya
           @samples_per_byte = 8 / depth
           @sample_tables = build_sample_tables(depth, palette_entries)
           @full_byte_table = @sample_tables.fetch(@samples_per_byte - 1)
+          invalid_bytes = @full_byte_table.each_index.reject { |byte| @full_byte_table.fetch(byte) }.pack('C*')
+          @invalid_samples = Regexp.new("[#{Regexp.escape(invalid_bytes)}]", Regexp::NOENCODING)
           start_pass
         end
 
         def valid_chunk?(chunk)
-          chunk.each_byte.all? { |byte| consume_byte?(byte) }
+          position = 0
+          while position < chunk.bytesize
+            consumed = consume_samples(chunk, position)
+            return false unless consumed
+
+            position += consumed
+          end
+          true
         end
 
         private
+
+        def consume_samples(chunk, position)
+          return start_row(chunk.getbyte(position).to_i) if @offset.zero?
+
+          samples = chunk.byteslice(position, @stride - @offset).to_s
+          return (samples.bytesize if consume_unfiltered?(samples)) if @filter.zero?
+
+          samples.bytesize if samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
+        end
 
         def build_sample_tables(depth, palette_entries)
           mask = (1 << depth) - 1
@@ -240,9 +258,7 @@ module Irasutoya
           @offset = 0
         end
 
-        def consume_byte?(byte)
-          return start_row?(byte) if @offset.zero?
-
+        def consume_filtered_byte?(byte)
           position = @offset - 1
           decoded = unfilter(byte, position)
           @offset += 1
@@ -253,10 +269,23 @@ module Irasutoya
           valid
         end
 
-        def start_row?(filter)
+        def start_row(filter)
           @filter = filter
           @left = @upper_left = 0
+          @previous.clear if filter.zero?
           @offset = 1
+        end
+
+        def consume_unfiltered?(samples)
+          @offset += samples.bytesize
+          row_complete = @offset == @stride
+          return false if row_complete && !@last_byte_table.fetch(samples.getbyte(-1).to_i)
+
+          full_bytes = row_complete ? samples.byteslice(0, samples.bytesize - 1).to_s : samples
+          return false if @invalid_samples.match?(full_bytes)
+
+          @previous << samples
+          next_row if row_complete
           true
         end
 
