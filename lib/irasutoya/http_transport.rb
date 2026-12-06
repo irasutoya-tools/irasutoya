@@ -25,7 +25,7 @@ module Irasutoya
 
       framing_limit_exceeded if remaining.zero?
       bounded_limit = [remaining, limit || remaining].min
-      line = super(terminator, *, limit: bounded_limit) # steep:ignore UnexpectedSuper
+      line = super(terminator, *, limit: bounded_limit) # steep:ignore UnexpectedSuper, UnknownRecordKey
       @framing_remaining = remaining - line.bytesize
       line
     rescue Net::ReadLimitExceeded # steep:ignore UnknownConstant
@@ -181,6 +181,34 @@ module Irasutoya
     private_class_method :read_encoded_body, :inflate_chunk, :inflate_members, :inflate_slice
   end
 
+  module DeflateResponse
+    def self.encoded?(response)
+      response.decode_content && !response['content-range'] && response['content-encoding']&.downcase == 'deflate'
+    end
+
+    def self.read(response, &)
+      # Match Net::HTTP's zlib and gzip autodetection.
+      inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 32)
+      response.decode_content = false
+      response.read_body { |chunk| inflate_chunk(inflater, chunk, &) }
+      inflater.finish if response.class.body_permitted? && !inflater.finished?
+      response.delete('content-encoding')
+    ensure
+      inflater&.close
+    end
+
+    def self.inflate_chunk(inflater, chunk)
+      return if inflater.finished?
+
+      inflater.inflate(chunk) do |decoded|
+        yield decoded
+        nil
+      end
+    end
+
+    private_class_method :inflate_chunk
+  end
+
   class SessionWaiters
     def initialize
       @queues = {}
@@ -244,13 +272,14 @@ module Irasutoya
     def stream_body(http, response, max_bytes)
       bytes = 0
       gzip = GzipResponse.encoded?(response)
-      read_response_body(http, response, gzip, max_bytes) do |chunk|
+      deflate = DeflateResponse.encoded?(response)
+      read_response_body(http, response, gzip, deflate, max_bytes) do |chunk|
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
         deliver_chunk(http) { yield chunk }
       end
-      response['content-length'] = bytes.to_s if gzip && response['content-length']
+      response['content-length'] = bytes.to_s if (gzip || deflate) && response['content-length']
       bytes
     end
 
@@ -266,19 +295,20 @@ module Irasutoya
       raise
     end
 
-    def read_response_body(http, response, gzip, max_bytes, &)
+    def read_response_body(http, response, gzip, deflate, max_bytes, &)
       socket = response.instance_variable_get(:@socket)
-      if response.chunked? && socket
-        socket.extend(ChunkedReadGuard).with_chunk_framing_budget do
-          read_payload(http, response, gzip, max_bytes, &)
-        end
-      else
-        read_payload(http, response, gzip, max_bytes, &)
+      return read_payload(http, response, gzip, deflate, max_bytes, &) unless response.chunked? && socket
+
+      socket.extend(ChunkedReadGuard).with_chunk_framing_budget do
+        read_payload(http, response, gzip, deflate, max_bytes, &)
       end
     end
 
-    def read_payload(http, response, gzip, max_bytes, &)
-      gzip ? GzipResponse.read(http, response, max_bytes, &) : response.read_body(&)
+    def read_payload(http, response, gzip, deflate, max_bytes, &)
+      return GzipResponse.read(http, response, max_bytes, &) if gzip
+      return DeflateResponse.read(response, &) if deflate
+
+      response.read_body(&)
     end
 
     def abort_download(http, max_bytes)
@@ -461,6 +491,8 @@ module Irasutoya
       raise Net::OpenTimeout, 'Connection deadline exceeded' unless remaining.positive?
 
       Timeout.timeout(remaining, Net::OpenTimeout, 'Connection deadline exceeded') { super }
+    rescue OpenSSL::SSL::SSLError => e
+      raise PinnedConnectionError, e.message
     end
   end
 
@@ -534,5 +566,6 @@ module Irasutoya
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
   private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
-                   :SessionWaiters, :HttpSessionPool, :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
+                   :DeflateResponse, :SessionWaiters, :HttpSessionPool, :ConnectionDeadline, :HttpSession,
+                   :HTTP_TRANSPORT, :ForkCleanup
 end

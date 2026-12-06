@@ -83,6 +83,30 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'rejects an incomplete deflate stream in a complete fixed-length response' do
+    compressed = Zlib.deflate('a' * 32_768).byteslice(0...-4)
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+    with_response(headers, compressed) do |url|
+      expect { described_class.get(url, max_bytes: 32_768) }.to raise_error(Zlib::BufError)
+    end
+  end
+
+  it 'rejects an incomplete deflate stream in a complete chunked response' do
+    compressed = Zlib.deflate('a' * 32_768).byteslice(0...-4)
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n0\r\n\r\n"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect { described_class.get(url, max_bytes: 32_768) }.to raise_error(Zlib::BufError)
+    end
+  end
+
+  it 'enforces the decoded limit on deflate before receiving the chunk terminator' do
+    compressed = Zlib.deflate('a' * 32_768)
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect { described_class.get(url, max_bytes: 128) }.to raise_error(Irasutoya::ResponseTooLargeError)
+    end
+  end
+
   it 'decodes a single gzip member at the byte limit' do
     compressed = Zlib.gzip('first')
     with_gzip_response(compressed) do |url|

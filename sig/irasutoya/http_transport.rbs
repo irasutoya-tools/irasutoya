@@ -56,6 +56,12 @@ module Irasutoya
     private def self.inflate_slice: (Zlib::Inflate, String) { (String) -> void } -> Integer
   end
 
+  module DeflateResponse
+    def self.encoded?: (Net::HTTPResponse) -> bool
+    def self.read: (Net::HTTPResponse) { (String) -> void } -> void
+    private def self.inflate_chunk: (Zlib::Inflate, String) { (String) -> void } -> void
+  end
+
   type origin = [Integer, String?, String?, Integer?, String?]
   type connection_key = [origin, String?]
 
@@ -83,8 +89,8 @@ module Irasutoya
     private
 
     def deliver_chunk: (Net::HTTP) { () -> void } -> void
-    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, Integer) { (String) -> void } -> void
-    def read_payload: (Net::HTTP, Net::HTTPResponse, bool, Integer) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, bool, Integer) { (String) -> void } -> void
+    def read_payload: (Net::HTTP, Net::HTTPResponse, bool, bool, Integer) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end
 

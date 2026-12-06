@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'pathname'
 require 'socket'
 require 'tempfile'
@@ -116,7 +117,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a GIF above the decoded pixel budget before validating frames and preserves the destination' do
+  it 'rejects a GIF with an oversized logical screen and a one-pixel frame, preserving the destination' do
     body = File.binread('spec/files/images/pixel.gif')
     body[6, 4] = [8192, 5121].pack('v2')
 
@@ -487,6 +488,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'a data sub-block that consumes the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
         "\x04\x44\x01\x00;",
       'a missing trailer after a complete image' => File.binread('spec/files/images/pixel.gif').byteslice(0...-1),
+      'an extension introducer without a label' =>
+        File.binread('spec/files/images/pixel.gif').byteslice(0...-1) + "\x21",
+      'a truncated comment extension after a complete image' =>
+        File.binread('spec/files/images/pixel.gif').byteslice(0...-1) + "\x21\xfe\x03ab".b,
       'an unknown block marker before the trailer' => File.binread('spec/files/images/pixel.gif').insert(-2, "\x01")
     }
   }.each do |format, invalid_bodies|
@@ -670,7 +675,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a WebP animation above the decoded pixel budget before validating frames and preserves the destination' do
+  it 'rejects a WebP animation with an oversized canvas and a one-pixel frame, preserving the destination' do
     chunks = animation_header.dup
     chunks[12, 6] = [8191, 5120].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
     chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
@@ -869,6 +874,95 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with Linux POSIX ACLs' do
+    before { skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux') }
+
+    let(:named_uid) { mapped_acl_id('uid', Process.uid) }
+    let(:named_gid) { mapped_acl_id('gid', Process.gid) }
+    let(:extended_acl) { "g::---,u:#{named_uid}:r--,g:#{named_gid}:---" }
+
+    it 'preserves named entries and the owning group permissions' do
+      with_destination do |path, _dir|
+        File.chmod(0o600, path)
+        set_access_acl(path, extended_acl)
+        original_acl = access_acl(path)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(access_acl(path)).to eq(original_acl)
+      end
+    end
+
+    it 'clears inherited named entries when the destination has a minimal ACL' do
+      with_destination do |path, dir|
+        File.chmod(0o640, path)
+        original_acl = access_acl(path)
+        set_access_acl(dir, "d:u:#{named_uid}:r--")
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(access_acl(path)).to eq(original_acl)
+      end
+    end
+
+    it 'leaves the original inode and ACL intact when applying the access ACL fails' do
+      with_destination do |path, dir|
+        set_access_acl(path, extended_acl)
+        original_acl = access_acl(path)
+        original = File.stat(path)
+        acl = Irasutoya.const_get(:AccessACL)
+        allow(acl).to receive(:fsetxattr).and_return(-1)
+        allow(FFI).to receive(:errno).and_return(Errno::EPERM::Errno)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EPERM, /set replacement access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, gid: original.gid, mode: original.mode)
+        expect(access_acl(path)).to eq(original_acl)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
+    def mapped_acl_id(kind, current)
+      candidate = current == 65_534 ? 65_533 : 65_534
+      mapped = File.foreach("/proc/self/#{kind}_map").any? do |line|
+        first, _, length = line.split.map(&:to_i)
+        candidate.between?(first, first + length - 1)
+      end
+      mapped ? candidate : current
+    rescue Errno::ENOENT
+      candidate
+    end
+
+    def set_access_acl(path, entries)
+      output, status = Open3.capture2e('setfacl', '-m', entries, path)
+      skip 'Filesystem does not support POSIX ACLs' if !status.success? && output.include?('Operation not supported')
+      expect(status).to be_success, output
+    rescue Errno::ENOENT
+      skip 'setfacl is required'
+    end
+
+    def access_acl(path)
+      output, status = Open3.capture2e('getfacl', '-cn', '--', path)
+      expect(status).to be_success, output
+      output
+    rescue Errno::ENOENT
+      skip 'getfacl is required'
+    end
+  end
+
   [0o640, 0o660].each do |mode|
     it "preserves the existing group and mode #{mode.to_s(8)} when new files have a different group" do
       with_destination do |path, _dir|
@@ -1030,14 +1124,40 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
-  it 'preserves the destination and removes the temporary file when trailers exceed the framing limit' do
-    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
-    png = File.binread('spec/files/images/pixel.png')
-    trailer = "X-Trailer: #{'a' * 30}\r\n"
-    body = "#{png.bytesize.to_s(16)}\r\n#{png}\r\n0\r\n#{trailer * 2}"
+  %w[identity deflate].each do |encoding|
+    it "preserves the destination and removes the temporary file when #{encoding} trailers exceed the framing limit" do
+      stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
+      payload = encoding == 'deflate' ? Zlib.deflate(png) : png
+      trailer = "X-Trailer: #{'a' * 30}\r\n"
+      body = "#{payload.bytesize.to_s(16)}\r\n#{payload}\r\n0\r\n#{trailer * 2}"
+      headers = "Content-Encoding: #{encoding}\r\nTransfer-Encoding: chunked"
 
-    expect_failed_download('Transfer-Encoding: chunked', body, Irasutoya::ResponseTooLargeError,
-                           message: /chunk framing/)
+      expect_failed_download(headers, body, Irasutoya::ResponseTooLargeError, message: /chunk framing/)
+    end
+  end
+
+  it 'preserves the destination when an incomplete deflate stream yields a valid PNG prefix' do
+    comment = "Comment\0"
+    padding = 16_384 - png.bytesize - png_chunk('tEXt', comment).bytesize
+    text = png_chunk('tEXt', comment + ('a' * padding))
+    body = png.byteslice(0...-12) + text + png.byteslice(-12..) + 'a'
+    compressed = Zlib.deflate(body).byteslice(0...-4)
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+
+    expect_failed_download(headers, compressed, Zlib::BufError)
+  end
+
+  it 'replaces the destination after a complete deflate response' do
+    compressed = Zlib.deflate(png)
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+    with_destination do |path, dir|
+      with_response(headers, compressed) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(File.binread(path)).to eq(png)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
   end
 
   it 'preserves the destination and removes the temporary file when the transfer is truncated' do
