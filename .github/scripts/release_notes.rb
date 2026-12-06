@@ -1,19 +1,276 @@
 # frozen_string_literal: true
 
+HTML_BLOCK_TAGS = %w[
+  address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt
+  fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link
+  main menu menuitem nav noframes ol optgroup option p param search section source summary table tbody td tfoot th
+  thead title tr track ul
+].freeze
+HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
+HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
+HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
+HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
+THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
+SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
+OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
+QUOTE_MARKER = / {0,3}>[ \t]?/
+QUOTE_PREFIX = /\A(?:#{QUOTE_MARKER})+/
+REFERENCE_BACKSLASH = /\\(?:[[:punct:]]|(?![[:punct:]]))/
+REFERENCE_DESTINATION_CHAR = /#{REFERENCE_BACKSLASH}|[^()\\\x00-\x20\x7f]/
+LINK_REFERENCE_DEFINITION = /
+  \G[ ]{0,3}\[(?![ \t\r\n]*\])(?:#{REFERENCE_BACKSLASH}|[^\[\]\\]){1,999}\]:
+  [ \t]*(?:\r?\n[ \t]*)?
+  (?:<(?:#{REFERENCE_BACKSLASH}|[^<>\\\r\n])*>|
+     (?!<)(?:#{REFERENCE_DESTINATION_CHAR}|(?<balanced>\((?:#{REFERENCE_DESTINATION_CHAR}|\g<balanced>)*\)))+)
+  (?:(?:[ \t]+|[ \t]*\r?\n[ \t]*)
+     (?:"(?:#{REFERENCE_BACKSLASH}|[^"\\])*"|
+        '(?:#{REFERENCE_BACKSLASH}|[^'\\])*'|
+        \((?:#{REFERENCE_BACKSLASH}|[^()\\])*\)))?
+  [ \t]*(?:\r?\n|\z)
+/x
+
 def release_heading_indices(lines)
   closing_fence = nil
+  closing_html = nil
+  paragraph_start = nil
+  table = false
+  list_indent = nil
+  list_paragraph = false
+  closing_list_block = nil
+  closing_list_quote_block = nil
+  nested_list = nil
+  quote_paragraph = false
+  closing_quote_block = nil
+  closing_nested_quote_block = nil
+  quoted_list = nil
+  quote_depth = 0
   lines.each_index.filter_map do |index|
     line = lines[index]
+    continuing_table = table
+    table = false
+    continuing_quote = quote_paragraph
+    quote_paragraph = false
+    quote_prefix = line[QUOTE_PREFIX]
+    depth = quote_prefix ? quote_prefix.count('>') : 0
+    if depth.zero? || depth < quote_depth
+      closing_quote_block = closing_nested_quote_block = quoted_list = nil
+    elsif closing_quote_block && depth > quote_depth
+      # Extra quote markers are part of the open block's content.
+      quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(quote_depth).join
+      depth = quote_depth
+    end
+    quote_depth = depth
+    blank = HTML_BLOCK_BLANK_LINE.match?(line)
+    content = list_indent && !blank && list_content(line, list_indent)
+    closing_list_block = nil unless list_indent && (blank || content)
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
-    elsif (opening_fence = line.match(/\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/))
-      markers = opening_fence[1] || opening_fence[2]
-      closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
-    elsif line.start_with?('## ')
+    elsif closing_html
+      closing_html = nil if block_closed?(closing_html, line)
+    elsif list_indent && (content || (blank && !list_paragraph.nil?))
+      list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
+        content || line, closing_list_block, closing_list_quote_block, nested_list, continuing: list_paragraph
+      )
+      next
+    elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
+      closing_html = nil if block_closed?(closing_html, line)
+    elsif (closing_fence = fence_end(line))
+      # The opening fence starts a new block.
+    elsif continuing_table && paragraph_line?(line, continuing: false)
+      table = true
+      next
+    elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
+      paragraph_start = nil
+      list_indent = nil
+      list_paragraph = false
       next index
+    elsif paragraph_start && SETEXT_LEVEL_TWO_UNDERLINE.match?(line)
+      heading_start = setext_heading_start(lines, paragraph_start, index)
+      if heading_start
+        paragraph_start = nil
+        next heading_start
+      end
+    elsif paragraph_start && table_delimiter?(lines[index - 1], line)
+      table = true
+    elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
+      paragraph_start = nil
+      list_indent, list_paragraph, closing_list_block, closing_list_quote_block, nested_list = item
+      next
+    elsif list_paragraph && paragraph_line?(line, continuing: true)
+      next
+    elsif quote_prefix
+      quote_paragraph, closing_quote_block, closing_nested_quote_block, quoted_list = list_block_state(
+        line[quote_prefix.length..], closing_quote_block, closing_nested_quote_block, quoted_list,
+        continuing: continuing_quote
+      )
+    elsif continuing_quote && paragraph_line?(line, continuing: true)
+      quote_paragraph = true
+    elsif paragraph_line?(line, continuing: !paragraph_start.nil?)
+      list_indent = nil
+      paragraph_start ||= index
+      next
     end
-    nil
+    paragraph_start = nil
+    list_indent = nil
+    list_paragraph = false
   end
+end
+
+def table_delimiter?(header, delimiter)
+  return unless paragraph_line?(delimiter, continuing: false)
+
+  cells = table_cells(delimiter)
+  !cells.empty? && cells.all? { |cell| cell.strip.match?(/\A:?-+:?\z/) } &&
+    cells.length == table_cells(header).length
+end
+
+def table_cells(line)
+  row = line.strip.delete_prefix('|').sub(/(?<!\\)\|\z/, '')
+  row.split(/(?<!\\)\|/, -1)
+end
+
+def setext_heading_start(lines, paragraph_start, underline)
+  paragraph = lines[paragraph_start...underline].join
+  offset = 0
+  while (definition = LINK_REFERENCE_DEFINITION.match(paragraph, offset))
+    offset = definition.end(0)
+  end
+  return if offset == paragraph.length
+
+  paragraph_start + paragraph[0...offset].count("\n")
+end
+
+def fence_end(line)
+  opening = line.match(OPENING_FENCE)
+  return unless opening
+
+  markers = opening[1] || opening[2]
+  /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
+end
+
+def html_block_end(line, continuing:)
+  opening = line.chomp[/\A {0,3}(<.*)/, 1]
+  return unless opening
+
+  return '-->' if opening.start_with?('<!--')
+  return /\?>/ if opening.start_with?('<?')
+  return /\]\]>/ if opening.start_with?('<![CDATA[')
+  return />/ if opening.match?(/\A<![A-Za-z]/)
+
+  tag = opening[/\A<(pre|script|style|textarea)(?=[ \t>]|\z)/i, 1]
+  return %r{</#{tag}>}i if tag
+
+  HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
+end
+
+def block_closed?(terminator, line)
+  terminator.is_a?(String) ? line.include?(terminator) : terminator.match?(line)
+end
+
+def paragraph_line?(line, continuing:)
+  return false if line.strip.empty? || OPENING_FENCE.match?(line)
+  return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
+  return false if continuing && line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/)
+
+  !line.match?(/\A {0,3}(?:>|\#{1,6}(?:[ \t]|\r?\n?\z))/) &&
+    !THEMATIC_BREAK.match?(line) &&
+    !list_marker(line, continuing: continuing)
+end
+
+def list_item(line, continuing:)
+  marker = list_marker(line, continuing: continuing)
+  return if !marker || THEMATIC_BREAK.match?(line)
+
+  width = marker[:prefix].length
+  padding = column_after(marker[:padding], width) - width
+  content = marker[:content]
+  # A nil paragraph marks an empty item whose first content cannot follow a blank line.
+  return [width + 1, nil] if content.strip.empty?
+  return [width + 1, false] unless (1..4).cover?(padding)
+
+  [width + padding, *list_block_state(content, nil, nil, nil, continuing: false)]
+end
+
+def list_block_state(content, closing_block, closing_quote_block, nested_list, continuing:)
+  if nested_list && (item = continue_nested_list(content, nested_list))
+    return [!!item[1], nil, nil, item]
+  end
+
+  continuing &&= nested_list.nil?
+  quote_prefix = content[QUOTE_PREFIX] unless closing_block
+  unless quote_prefix
+    item = list_item(content, continuing: continuing) unless closing_block
+    return [!!item[1], nil, nil, item] if item
+
+    return block_state(content, closing_block, continuing: continuing)
+  end
+
+  list_quote_block_state(content, quote_prefix, closing_quote_block, continuing: continuing)
+end
+
+def list_quote_block_state(content, quote_prefix, quoted_block, continuing:)
+  depth = quote_prefix.count('>')
+  block_depth, terminator = quoted_block
+  if block_depth && depth >= block_depth
+    quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(block_depth).join
+    depth = block_depth
+  else
+    terminator = nil
+  end
+
+  paragraph, terminator = block_state(content[quote_prefix.length..], terminator, continuing: continuing)
+  [paragraph, nil, terminator && [depth, terminator]]
+end
+
+def continue_nested_list(line, item)
+  indent, paragraph, closing_block, closing_quote_block, nested_list = item
+  blank = HTML_BLOCK_BLANK_LINE.match?(line)
+  return if blank && paragraph.nil?
+
+  content = blank ? line : list_content(line, indent)
+  if content
+    return [indent, *list_block_state(content, closing_block, closing_quote_block, nested_list, continuing: paragraph)]
+  end
+
+  item if paragraph && paragraph_line?(line, continuing: true) && !html_block_end(line, continuing: true)
+end
+
+def block_state(content, closing_block, continuing:)
+  closing_block ||= html_block_end(content, continuing: continuing)
+  return [false, block_closed?(closing_block, content) ? nil : closing_block] if closing_block
+  return [false, nil] if continuing && SETEXT_LEVEL_TWO_UNDERLINE.match?(content)
+
+  closing_fence = fence_end(content)
+  [!closing_fence && paragraph_line?(content, continuing: continuing), closing_fence]
+end
+
+def list_content(line, indent)
+  whitespace = line[/\A[ \t]*/]
+  width = column_after(whitespace, 0)
+  return if width < indent
+
+  (' ' * (width - indent)) + line[whitespace.length..]
+end
+
+def column_after(whitespace, column)
+  whitespace.each_char.reduce(column) { |width, char| width + (char == "\t" ? 4 - (width % 4) : 1) }
+end
+
+def list_marker(line, continuing:)
+  marker = line.match(
+    /\A(?<prefix> {0,3}(?:[-+*]|(?<number>\d{1,9})[.)]))(?=[ \t]|\r?\n?\z)(?<padding>[ \t]*)(?<content>.*)/
+  )
+  return marker unless marker && continuing
+  return if marker[:content].strip.empty? || (marker[:number] && marker[:number].to_i != 1)
+
+  marker
+end
+
+def release_note_line?(line)
+  return false if line.strip.empty?
+
+  marker = list_marker(line, continuing: false)
+  !marker || !marker[:content].strip.empty?
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
@@ -22,6 +279,6 @@ lines = File.readlines('CHANGELOG.md')
 start, finish = release_heading_indices(lines).drop_while { |index| !heading.match?(lines[index]) }
 notes = start ? lines[(start + 1)...finish] : []
 last_note = notes.rindex { |line| !line.strip.empty? }
-abort "CHANGELOG.md must contain release notes for #{version}." unless last_note
+abort "CHANGELOG.md must contain release notes for #{version}." unless notes.any? { |line| release_note_line?(line) }
 
 puts lines[start], notes[0..last_note]

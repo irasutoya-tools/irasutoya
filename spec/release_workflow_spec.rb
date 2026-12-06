@@ -56,6 +56,9 @@ RSpec.describe 'Release workflow' do
 
         ```markdown
         ## Example heading
+        Example Setext heading
+        ----------------------
+        <!-- An unclosed comment inside a fence
         ```
 
           ~~~~markdown
@@ -66,6 +69,71 @@ RSpec.describe 'Release workflow' do
           ~~~~~
 
         - Release note.
+
+        <!--
+        Hidden Setext heading
+        ---------------------
+        ## Hidden ATX heading
+        ~~~
+        -->
+
+        <!-- A single-line comment -->
+
+        More notes after the comments.
+
+          <PRE class="example">
+        Example text
+        ------------
+
+        ## Example heading inside HTML
+        </pre>
+
+        More notes after the HTML block.
+
+          <DIV class="example">
+        ## Example ATX heading inside a div
+        Example Setext heading inside a div
+        -----------------------------------
+        </DIV>
+        ## Still inside the Markdown HTML block
+
+        More notes after the blank line.
+
+        A release note before a source tag.
+          <SOURCE src="example.webm"
+            type="video/webm">
+        ## Example ATX heading inside a source block
+        Example Setext heading inside a source block
+        --------------------------------------------
+
+        - A release note with a continuation
+          that stays in the list.
+        ---
+        Notes after the first thematic break.
+
+        1. Another release note
+        with a lazy continuation.
+        ---
+        Notes after the second thematic break.
+
+        <custom-element data-example="a>b">
+        ## Example heading inside a custom element
+        </custom-element>
+
+            Indented code example
+        ---
+
+        ### More details
+
+        More release notes.
+
+        <!--
+        ## Hidden ATX heading
+        --!>
+        ## Still inside the Markdown comment
+        -->
+
+        More notes after the comment closes.
       MARKDOWN
       changelog = <<~MARKDOWN
         ## [Unreleased]
@@ -76,7 +144,12 @@ RSpec.describe 'Release workflow' do
         ```
 
         #{expected_notes}
-        ## [2.0.4] - 2026-11-14
+          Older release
+          <span>
+          2. Maintenance update
+              Compatibility details
+          1.
+          -------------
         - Older note.
       MARKDOWN
 
@@ -97,11 +170,335 @@ RSpec.describe 'Release workflow' do
     expect(status).to be_success, output
   end
 
+  it 'keeps comments in lists and quotes through the Markdown comment terminator' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - <!-- --!>
+        ## List comment example
+        -->
+
+      > <!-- --!>
+      > ## Quoted comment example
+      > -->
+    MARKDOWN
+
+    with_proposed_release("#{expected_notes}Older release\n-------------\n- Older note.\n") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'keeps release notes after a thematic break following link reference definitions' do
+    [
+      "[project]: /project\n",
+      "[project]: /project\n[docs]:\n  <https://example.com/docs>\n  \"Documentation\"\n"
+    ].each do |definitions|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{definitions}---\n- New release note.\n"
+      older_release = "[older]: /older\nOlder release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq("#{expected_notes}\n[older]: /older\n")
+      end
+    end
+  end
+
+  it 'keeps lazy block quote continuations before a thematic break' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      > A quoted release note
+      with a lazy continuation
+      and another continuation.
+      ---
+      More release notes.
+
+      > ```text
+      > Quoted code.
+    MARKDOWN
+    ["## Older release\n", "Older release\n-------------\n"].each do |heading|
+      with_proposed_release("#{expected_notes}#{heading}- Older note.\n") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'keeps headings inside list items and stops at an outdented release heading' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - A release note.
+        ## Details inside a bullet
+
+        Nested Setext heading
+        ---------------------
+
+        More details.
+
+      1. An ordered release note.
+
+         ## Details inside an ordered item
+
+         More ordered details.
+
+         ```markdown
+         ## Heading inside a fenced example
+         ```
+    MARKDOWN
+    ["  ## Older release\n", "  Older release\n  -------------\n"].each do |heading|
+      with_proposed_release("#{expected_notes}#{heading}\n- Older note.\n") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'keeps lazy block quote continuations inside list items before thematic breaks' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - > A quoted release note
+      with a lazy continuation.
+      ---
+      More release notes.
+
+      1. Another release note.
+         > A second quoted paragraph
+         with a continuation inside the item
+      and a continuation outside its indentation.
+      ---
+      Final release note.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'keeps lazy nested list continuations before thematic breaks' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - A release note
+        1. An ordered subitem
+           - A nested bullet
+      continuation outside all item indentation
+      ---
+      More release notes.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'keeps release notes after a thematic break immediately following a table' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      | Feature | Result |
+      | :------ | -----: |
+      | Lookup  | Faster |
+      ---
+      More release notes.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'keeps notes after a thematic break following an outdented quote paragraph' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      > > ```text
+      > > Nested code.
+      > Outer paragraph
+      continues without a quote marker.
+      ---
+      More release notes.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'stops at a top-level Setext heading after a quoted Setext heading with a short underline' do
+    %w[- --].each do |underline|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n> Quoted heading\n> #{underline}\n"
+      older_release = "Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'stops at a Setext heading after quoted code inside a list item' do
+    expected_notes = "## [2.0.5] - 2026-12-01\n\n- > ```text\n  > Quoted code.\n"
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'keeps an extra quote marker inside a fenced list quote' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - > ```markdown
+        > > ```
+        > Still inside the fence.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'stops at an outdented Setext heading after a list code fence' do
+    [
+      "- ```markdown\n  ## Fenced example\n\n  More code.\n",
+      "1. A release note.\n\n   ~~~markdown\n   ## Fenced example\n",
+      "- ```markdown\n  ## Fenced example\n  ```\n"
+    ].each do |list|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{list}"
+      changelog = "#{expected_notes}Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release(changelog) do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'stops at a top-level Setext heading after a code fence in a quoted list item' do
+    [
+      "> - ```markdown\n>   ## Fenced example\n",
+      "> 1. ~~~markdown\n>    ## Fenced example\n>    ~~~\n"
+    ].each do |quote|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{quote}"
+      older_release = "Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'stops at an outdented Setext heading after a list HTML block' do
+    [
+      "- <pre>Example</pre>\n",
+      "- <pre>\n  Example\n\n  </pre>\n",
+      "- A release note.\n  <pre>\n  Example\n  </pre>\n"
+    ].each do |list|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{list}"
+      changelog = "#{expected_notes}Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release(changelog) do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
+  it 'keeps immediate content in a list item and stops at a heading after an empty item' do
+    expected_notes = "## [2.0.5] - 2026-12-01\n\n-\n  Current note\n  ------------\n\n-\n"
+    changelog = "#{expected_notes}\n  Older release\n  -------------\n- Older note.\n"
+
+    with_proposed_release(changelog) do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'empty list item before an indented Setext heading' =>
+      "## [2.0.5] - 2026-12-01\n\n-\n\n  Older release\n  -------------\n- Older note.\n",
+    'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before a Setext heading with a reference-like line' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      Older release
+      [docs]: /docs
+      ---
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an invalid reference definition' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      [docs]: /docs "title" trailing text
+      ---
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading whose text is an equals sign' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      =
+      ---
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an empty ordered list marker' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+      1.
+      -------------
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an empty bullet marker' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+      *
+      -------------
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an indented continuation' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+          2. Maintenance update
+      ---------------------
+      - Older note.
+
+    MARKDOWN
+    'empty before an indented ATX heading' => "## [2.0.5] - 2026-12-01\n  ##\tOlder release ##\n- Older note.\n\n",
     'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
-    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n"
+    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n",
+    'commented out' => "<!--\n## [2.0.5] - 2026-12-01\n- Example note.\n-->\n"
   }.each do |kind, entry|
     it "rejects #{kind} changelog entries in CI and before publishing" do
       with_proposed_release("#{entry}## [2.0.4] - 2026-11-14\n- Older note.\n") do |directory|
