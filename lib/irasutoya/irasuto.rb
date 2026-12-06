@@ -95,7 +95,8 @@ module Irasutoya
             search_url(query),
             page: page,
             fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: ->(document:) { parse_list_page(document: document) }
+            parse: ->(document:) { parse_list_page(document: document) },
+            next_page_href: ->(document:) { parse_next_page_href(document: document) }
           )
         end
       end
@@ -107,6 +108,7 @@ module Irasutoya
           search_url(query),
           fetch: ->(page_url) { fetch_page_and_parse(page_url) },
           parse: ->(document:) { list_page_entries(document: document) },
+          next_page_href: ->(document:) { parse_next_page_href(document: document) },
           max_pages: max_pages,
           &block
         )

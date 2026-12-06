@@ -70,6 +70,34 @@ RSpec.describe 'Page loading overrides' do
 
     include_examples 'list loading with receiver overrides'
 
+    context 'with custom listing documents' do
+      let(:first_page) { Object.new }
+      let(:next_url) { 'https://www.irasutoya.com/search?q=cat&start=7' }
+
+      before do
+        allow(receiver).to receive(:fetch_page_and_parse).with(list_url).and_return(first_page)
+        allow(receiver).to receive(:fetch_page_and_parse).with(next_url).and_return(document)
+        allow(receiver).to receive(:parse_next_page_href).with(document: first_page).and_return('?q=cat&start=7')
+        allow(receiver).to receive(:parse_next_page_href).with(document: document).and_return(nil)
+        allow(receiver).to receive(:parse_list_page).with(document: first_page)
+                                                    .and_return([{ title: 'First link', show_url: detail_url }])
+        allow(receiver).to receive(:parse_list_page).with(document: document)
+                                                    .and_return([{ title: 'Second link', show_url: detail_url }])
+      end
+
+      it 'follows the custom href to the requested search page' do
+        expect(receiver.search(query: 'cat', page: 1).map(&:title)).to eq(['Second link'])
+      end
+
+      it 'returns no results when the listing ends before the requested search page' do
+        expect(receiver.search(query: 'cat', page: 2)).to be_empty
+      end
+
+      it 'enumerates links until the custom parser returns no next href' do
+        expect(receiver.each_search_result(query: 'cat').map(&:title)).to eq(['First link', 'Second link'])
+      end
+    end
+
     context 'when enumerating links' do
       let(:document) { Nokogiri::HTML.parse('<html></html>') }
       let(:links) { receiver.each_search_result(query: 'cat').to_a }
