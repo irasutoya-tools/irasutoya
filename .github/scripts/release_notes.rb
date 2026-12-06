@@ -20,6 +20,7 @@ def release_heading_indices(lines)
   paragraph_start = nil
   list_indent = nil
   list_paragraph = false
+  closing_list_fence = nil
   quote_paragraph = false
   closing_quote_block = nil
   lines.each_index.filter_map do |index|
@@ -28,15 +29,23 @@ def release_heading_indices(lines)
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
     closing_quote_block = nil unless quote_prefix
+    blank = HTML_BLOCK_BLANK_LINE.match?(line)
+    content = list_indent && list_content(line, list_indent)
+    closing_list_fence = nil unless list_indent && (blank || content)
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
       closing_html = nil if closing_html.match?(line)
-    elsif list_indent && HTML_BLOCK_BLANK_LINE.match?(line)
+    elsif list_indent && blank
       list_paragraph = false
       next
-    elsif list_indent && (content = list_content(line, list_indent))
-      list_paragraph = paragraph_line?(content, continuing: list_paragraph)
+    elsif list_indent && content
+      if closing_list_fence
+        closing_list_fence = nil if closing_list_fence.match?(content)
+      else
+        closing_list_fence = fence_end(content)
+        list_paragraph = !closing_list_fence && paragraph_line?(content, continuing: list_paragraph)
+      end
       next
     elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
       closing_html = nil if closing_html.match?(line)
@@ -53,7 +62,7 @@ def release_heading_indices(lines)
       next heading_start
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
-      list_indent, list_paragraph = item
+      list_indent, list_paragraph, closing_list_fence = item
       next
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
@@ -123,7 +132,8 @@ def list_item(line, continuing:)
   padding = column_after(marker[2], width) - width
   return [width + 1, false] if marker[3].strip.empty? || !(1..4).cover?(padding)
 
-  [width + padding, paragraph_line?(marker[3], continuing: false)]
+  content = marker[3]
+  [width + padding, paragraph_line?(content, continuing: false), fence_end(content)]
 end
 
 def list_content(line, indent)

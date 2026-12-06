@@ -211,6 +211,23 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'stops at an outdented Setext heading after a list code fence' do
+    [
+      "- ```markdown\n  ## Fenced example\n\n  More code.\n",
+      "1. A release note.\n\n   ~~~markdown\n   ## Fenced example\n",
+      "- ```markdown\n  ## Fenced example\n  ```\n"
+    ].each do |list|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{list}"
+      changelog = "#{expected_notes}Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release(changelog) do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
