@@ -58,6 +58,7 @@ RSpec.describe 'Release workflow' do
         ## Example heading
         Example Setext heading
         ----------------------
+        <!-- An unclosed comment inside a fence
         ```
 
           ~~~~markdown
@@ -68,6 +69,17 @@ RSpec.describe 'Release workflow' do
           ~~~~~
 
         - Release note.
+
+          <!--
+        Hidden Setext heading
+        ---------------------
+        ## Hidden ATX heading
+        ~~~
+        -->
+
+        <!-- A single-line comment -->
+
+        More notes after the comments.
 
         ---
 
@@ -112,7 +124,8 @@ RSpec.describe 'Release workflow' do
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
     'empty before an indented ATX heading' => "## [2.0.5] - 2026-12-01\n  ##\tOlder release ##\n- Older note.\n\n",
     'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
-    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n"
+    'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n",
+    'commented out' => "<!--\n## [2.0.5] - 2026-12-01\n- Example note.\n-->\n"
   }.each do |kind, entry|
     it "rejects #{kind} changelog entries in CI and before publishing" do
       with_proposed_release("#{entry}## [2.0.4] - 2026-11-14\n- Older note.\n") do |directory|

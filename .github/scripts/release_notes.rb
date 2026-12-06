@@ -2,11 +2,14 @@
 
 def release_heading_indices(lines)
   closing_fence = nil
+  in_html_comment = false
   paragraph_start = nil
   lines.each_index.filter_map do |index|
     line = lines[index]
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
+    elsif in_html_comment || line.match?(/\A {0,3}<!--/)
+      in_html_comment = !line.include?('-->')
     elsif (opening_fence = line.match(/\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/))
       markers = opening_fence[1] || opening_fence[2]
       closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
