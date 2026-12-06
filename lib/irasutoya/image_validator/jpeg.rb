@@ -6,10 +6,58 @@ module Irasutoya
   module ImageValidator
     module Jpeg
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
-      SCAN_MARKER = /\A(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
+      SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
       private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
+
+      class ScanBuffer
+        attr_accessor :offset
+
+        def initialize(file)
+          @file = file
+          @chunk = ''.b
+          @offset = 0
+        end
+
+        def scan_chunk
+          return @chunk unless exhausted?
+
+          @offset = 0
+          @chunk = @file.read(16 * 1024).to_s
+          @chunk unless @chunk.empty?
+        end
+
+        def getbyte
+          return @file.getbyte if exhausted?
+
+          byte = @chunk.getbyte(@offset)
+          @offset += 1
+          byte
+        end
+
+        def read(length)
+          return @file.read(length).to_s if exhausted?
+
+          buffered_length = [length, @chunk.bytesize - @offset].min.to_i
+          buffered = @chunk.byteslice(@offset, buffered_length).to_s
+          @offset += buffered_length
+          return buffered if buffered_length == length
+
+          buffered + @file.read(length - buffered_length).to_s
+        end
+
+        def eof?
+          exhausted? && @file.eof?
+        end
+
+        private
+
+        def exhausted?
+          @offset == @chunk.bytesize
+        end
+      end
+      private_constant :ScanBuffer
 
       class << self
         def matches?(header)
@@ -18,8 +66,9 @@ module Irasutoya
 
         def valid?(file)
           file.seek(2)
-          frame = read_jpeg_frame(file)
-          return false unless frame && jpeg_scans_valid?(file)
+          buffer = ScanBuffer.new(file)
+          frame = read_jpeg_frame(buffer)
+          return false unless frame && jpeg_scans_valid?(buffer)
 
           marker, precision = frame
           return true unless precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(marker)
@@ -36,57 +85,56 @@ module Irasutoya
           JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(marker))
         end
 
-        def read_jpeg_frame(file)
-          while (marker = read_jpeg_marker(file))
+        def read_jpeg_frame(buffer)
+          while (marker = read_jpeg_marker(buffer))
             return if marker == 0xda
 
-            segment = read_jpeg_segment(file, marker)
+            segment = read_jpeg_segment(buffer, marker)
             return unless segment
             return jpeg_frame_valid?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
           end
-          nil
         end
 
-        def jpeg_scans_valid?(file)
+        def jpeg_scans_valid?(buffer)
           # @type var marker: Integer?
-          marker = read_jpeg_marker(file)
+          marker = read_jpeg_marker(buffer)
           has_scan = false
           while marker && marker != 0xd9
-            segment = read_jpeg_segment(file, marker)
+            segment = read_jpeg_segment(buffer, marker)
             return false unless segment
 
             has_scan = true if marker == 0xda
-            marker = jpeg_segment_following_marker(file, marker, segment)
+            marker = jpeg_segment_following_marker(buffer, marker, segment)
           end
-          has_scan && marker == 0xd9 && file.eof?
+          has_scan && marker == 0xd9 && buffer.eof?
         end
 
-        def jpeg_segment_following_marker(file, marker, segment)
+        def jpeg_segment_following_marker(buffer, marker, segment)
           return nil if jpeg_frame_marker?(marker) && !jpeg_frame_valid?(segment)
-          return read_jpeg_marker(file) unless marker == 0xda
+          return read_jpeg_marker(buffer) unless marker == 0xda
 
-          read_jpeg_scan(file) if jpeg_scan_header_valid?(segment)
+          read_jpeg_scan(buffer) if jpeg_scan_header_valid?(segment)
         end
 
-        def read_jpeg_marker(file)
-          jpeg_marker_code(file) if file.getbyte == 0xff
+        def read_jpeg_marker(buffer)
+          jpeg_marker_code(buffer) if buffer.getbyte == 0xff
         end
 
-        def jpeg_marker_code(file)
+        def jpeg_marker_code(buffer)
           # @type var marker: Integer?
-          marker = file.getbyte
-          marker = file.getbyte while marker == 0xff
+          marker = buffer.getbyte
+          marker = buffer.getbyte while marker == 0xff
           marker
         end
 
-        def read_jpeg_segment(file, marker)
+        def read_jpeg_segment(buffer, marker)
           return ''.b if marker == 0x01 # TEM is a standalone marker.
           return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
-          length = file.read(2).to_s.unpack1('n')
+          length = buffer.read(2).unpack1('n')
           return unless length.is_a?(Integer) && length >= 2
 
-          segment = file.read(length - 2).to_s
+          segment = buffer.read(length - 2)
           segment if segment.bytesize == length - 2
         end
 
@@ -110,22 +158,27 @@ module Irasutoya
           !!(components&.positive? && segment.bytesize == 4 + (2 * components))
         end
 
-        def read_jpeg_scan(file) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
+        def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
           has_data = false
-          while (chunk = file.read(16 * 1024))
-            match = SCAN_MARKER.match(chunk)
-            has_data ||= !RESTART_MARKERS.match?(match ? match.pre_match : chunk)
+          while (chunk = buffer.scan_chunk)
+            match = SCAN_MARKER.match(chunk, buffer.offset)
+            boundary = match ? match.begin(0).to_i : chunk.bytesize
+            has_data ||= jpeg_scan_data?(chunk, buffer.offset...boundary)
+            # Consume the prefix before reading a marker code that may extend past this chunk.
+            buffer.offset = match ? boundary + 1 : boundary
             next unless match
 
-            # Resume just after the first prefix byte so fill bytes can extend past this chunk.
-            file.seek(match.begin(0).to_i + 1 - chunk.bytesize, IO::SEEK_CUR)
-            case (marker = jpeg_marker_code(file))
+            case (marker = jpeg_marker_code(buffer))
             when 0 then has_data = true
             when 0xd0..0xd7 then next
             else return has_data ? marker : nil
             end
           end
           nil
+        end
+
+        def jpeg_scan_data?(chunk, range)
+          !RESTART_MARKERS.match?(chunk.byteslice(range).to_s)
         end
       end
     end
