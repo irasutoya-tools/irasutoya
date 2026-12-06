@@ -54,7 +54,8 @@ RSpec.describe 'Irasutoya::Irasuto signatures' do
   end
 
   def return_type(method_name)
-    methods.fetch(method_name).method_types.fetch(0).type.return_type
+    type = methods.fetch(method_name).method_types.fetch(0).type.return_type
+    type.is_a?(RBS::Types::Alias) ? builder.expand_alias(type.name) : type
   end
 
   def list_entry_type(array_type)
