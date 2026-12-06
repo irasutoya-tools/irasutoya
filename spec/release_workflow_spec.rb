@@ -99,6 +99,16 @@ RSpec.describe 'Release workflow' do
 
         More notes after the blank line.
 
+        - A release note with a continuation
+          that stays in the list.
+        ---
+        Notes after the first thematic break.
+
+        1. Another release note
+        with a lazy continuation.
+        ---
+        Notes after the second thematic break.
+
         <custom-element data-example="a>b">
         ## Example heading inside a custom element
         </custom-element>

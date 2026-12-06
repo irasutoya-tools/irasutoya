@@ -10,11 +10,13 @@ HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
 HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
 HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
+THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 
 def release_heading_indices(lines)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
+  list_paragraph = false
   lines.each_index.filter_map do |index|
     line = lines[index]
     if closing_fence
@@ -26,16 +28,24 @@ def release_heading_indices(lines)
       closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
     elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
       paragraph_start = nil
+      list_paragraph = false
       next index
     elsif paragraph_start && line.match?(/\A {0,3}-+[ \t]*\r?\n?\z/)
       heading_start = paragraph_start
       paragraph_start = nil
       next heading_start
+    elsif list_paragraph_start?(line, continuing: !paragraph_start.nil?)
+      paragraph_start = nil
+      list_paragraph = true
+      next
+    elsif list_paragraph && paragraph_line?(line, continuing: true)
+      next
     elsif paragraph_line?(line, continuing: !paragraph_start.nil?)
       paragraph_start ||= index
       next
     end
     paragraph_start = nil
+    list_paragraph = false
   end
 end
 
@@ -59,8 +69,15 @@ def paragraph_line?(line, continuing:)
   return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
 
   !line.match?(/\A {0,3}(?:>|(?:\#{1,6}|[-+*])(?:[ \t]|\r?\n?\z))/) &&
-    !line.match?(/\A {0,3}(?:=+[ \t]*|([-*_])(?:[ \t]*\1){2,}[ \t]*)\r?\n?\z/) &&
+    !line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/) && !THEMATIC_BREAK.match?(line) &&
     !ordered_list_start?(line, continuing: continuing)
+end
+
+def list_paragraph_start?(line, continuing:)
+  return false if THEMATIC_BREAK.match?(line)
+  return false unless line.match?(/\A {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/)
+
+  line.match?(/\A {0,3}[-+*]/) || ordered_list_start?(line, continuing: continuing)
 end
 
 def ordered_list_start?(line, continuing:)
