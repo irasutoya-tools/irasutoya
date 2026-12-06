@@ -158,6 +158,28 @@ RSpec.describe 'Release workflow' do
     expect(status).to be_success, output
   end
 
+  it 'keeps lazy block quote continuations before a thematic break' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      > A quoted release note
+      with a lazy continuation
+      and another continuation.
+      ---
+      More release notes.
+
+      > ```text
+      > Quoted code.
+    MARKDOWN
+    ["## Older release\n", "Older release\n-------------\n"].each do |heading|
+      with_proposed_release("#{expected_notes}#{heading}- Older note.\n") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
   it 'keeps headings inside list items and stops at an outdented release heading' do
     expected_notes = <<~MARKDOWN
       ## [2.0.5] - 2026-12-01

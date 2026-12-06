@@ -12,6 +12,7 @@ HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
+QUOTE_PREFIX = /\A(?: {0,3}>[ \t]?)+/
 
 def release_heading_indices(lines)
   closing_fence = nil
@@ -19,8 +20,14 @@ def release_heading_indices(lines)
   paragraph_start = nil
   list_indent = nil
   list_paragraph = false
+  quote_paragraph = false
+  closing_quote_block = nil
   lines.each_index.filter_map do |index|
     line = lines[index]
+    continuing_quote = quote_paragraph
+    quote_paragraph = false
+    quote_prefix = line[QUOTE_PREFIX]
+    closing_quote_block = nil unless quote_prefix
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
@@ -31,11 +38,10 @@ def release_heading_indices(lines)
     elsif list_indent && (content = list_content(line, list_indent))
       list_paragraph = paragraph_line?(content, continuing: list_paragraph)
       next
-    elsif (closing_html = html_block_end(line, continuing: !paragraph_start.nil?))
+    elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
       closing_html = nil if closing_html.match?(line)
-    elsif (opening_fence = line.match(OPENING_FENCE))
-      markers = opening_fence[1] || opening_fence[2]
-      closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
+    elsif (closing_fence = fence_end(line))
+      # The opening fence starts a new block.
     elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
       paragraph_start = nil
       list_indent = nil
@@ -45,12 +51,25 @@ def release_heading_indices(lines)
       heading_start = paragraph_start
       paragraph_start = nil
       next heading_start
-    elsif (item = list_item(line, continuing: !paragraph_start.nil?))
+    elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
       list_indent, list_paragraph = item
       next
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
+    elsif quote_prefix
+      content = line[quote_prefix.length..]
+      if closing_quote_block
+        closing_quote_block = nil if closing_quote_block.match?(content)
+      elsif (closing_quote_block = html_block_end(content, continuing: continuing_quote))
+        closing_quote_block = nil if closing_quote_block.match?(content)
+      elsif (closing_quote_block = fence_end(content))
+        # A quoted fence can continue only on lines with a quote marker.
+      else
+        quote_paragraph = paragraph_line?(content, continuing: continuing_quote)
+      end
+    elsif continuing_quote && paragraph_line?(line, continuing: true)
+      quote_paragraph = true
     elsif paragraph_line?(line, continuing: !paragraph_start.nil?)
       list_indent = nil
       paragraph_start ||= index
@@ -60,6 +79,14 @@ def release_heading_indices(lines)
     list_indent = nil
     list_paragraph = false
   end
+end
+
+def fence_end(line)
+  opening = line.match(OPENING_FENCE)
+  return unless opening
+
+  markers = opening[1] || opening[2]
+  /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
 end
 
 def html_block_end(line, continuing:)
