@@ -253,6 +253,25 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'keeps release notes after a thematic break immediately following a table' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      | Feature | Result |
+      | :------ | -----: |
+      | Lookup  | Faster |
+      ---
+      More release notes.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   it 'stops at a Setext heading after quoted code inside a list item' do
     expected_notes = "## [2.0.5] - 2026-12-01\n\n- > ```text\n  > Quoted code.\n"
     older_release = "Older release\n-------------\n- Older note.\n"

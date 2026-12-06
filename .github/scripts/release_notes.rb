@@ -31,6 +31,7 @@ def release_heading_indices(lines)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
+  table = false
   list_indent = nil
   list_paragraph = false
   closing_list_block = nil
@@ -39,6 +40,8 @@ def release_heading_indices(lines)
   closing_quote_block = nil
   lines.each_index.filter_map do |index|
     line = lines[index]
+    continuing_table = table
+    table = false
     continuing_quote = quote_paragraph
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
@@ -64,6 +67,9 @@ def release_heading_indices(lines)
       closing_html = nil if closing_html.match?(line)
     elsif (closing_fence = fence_end(line))
       # The opening fence starts a new block.
+    elsif continuing_table && paragraph_line?(line, continuing: false)
+      table = true
+      next
     elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
       paragraph_start = nil
       list_indent = nil
@@ -75,6 +81,8 @@ def release_heading_indices(lines)
         paragraph_start = nil
         next heading_start
       end
+    elsif paragraph_start && table_delimiter?(lines[index - 1], line)
+      table = true
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
       list_indent, list_paragraph, closing_list_block, closing_list_quote_block = item
@@ -103,6 +111,19 @@ def release_heading_indices(lines)
     list_indent = nil
     list_paragraph = false
   end
+end
+
+def table_delimiter?(header, delimiter)
+  return unless paragraph_line?(delimiter, continuing: false)
+
+  cells = table_cells(delimiter)
+  !cells.empty? && cells.all? { |cell| cell.strip.match?(/\A:?-+:?\z/) } &&
+    cells.length == table_cells(header).length
+end
+
+def table_cells(line)
+  row = line.strip.delete_prefix('|').sub(/(?<!\\)\|\z/, '')
+  row.split(/(?<!\\)\|/, -1)
 end
 
 def setext_heading_start(lines, paragraph_start, underline)
