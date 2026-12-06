@@ -159,6 +159,22 @@ RSpec.describe 'Release workflow' do
     expect(status).to be_success, output
   end
 
+  it 'keeps release notes after a thematic break following link reference definitions' do
+    [
+      "[project]: /project\n",
+      "[project]: /project\n[docs]:\n  <https://example.com/docs>\n  \"Documentation\"\n"
+    ].each do |definitions|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{definitions}---\n- New release note.\n"
+      older_release = "[older]: /older\nOlder release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq("#{expected_notes}\n[older]: /older\n")
+      end
+    end
+  end
+
   it 'keeps lazy block quote continuations before a thematic break' do
     expected_notes = <<~MARKDOWN
       ## [2.0.5] - 2026-12-01
@@ -250,6 +266,19 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before a Setext heading with a reference-like line' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      Older release
+      [docs]: /docs
+      ---
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an invalid reference definition' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+      [docs]: /docs "title" trailing text
+      ---
+      - Older note.
+    MARKDOWN
     'empty before a Setext heading whose text is an equals sign' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
       =

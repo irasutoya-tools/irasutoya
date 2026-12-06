@@ -13,6 +13,19 @@ HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
 QUOTE_PREFIX = /\A(?: {0,3}>[ \t]?)+/
+REFERENCE_BACKSLASH = /\\(?:[[:punct:]]|(?![[:punct:]]))/
+REFERENCE_DESTINATION_CHAR = /#{REFERENCE_BACKSLASH}|[^()\\\x00-\x20\x7f]/
+LINK_REFERENCE_DEFINITION = /
+  \G[ ]{0,3}\[(?![ \t\r\n]*\])(?:#{REFERENCE_BACKSLASH}|[^\[\]\\]){1,999}\]:
+  [ \t]*(?:\r?\n[ \t]*)?
+  (?:<(?:#{REFERENCE_BACKSLASH}|[^<>\\\r\n])*>|
+     (?!<)(?:#{REFERENCE_DESTINATION_CHAR}|(?<balanced>\((?:#{REFERENCE_DESTINATION_CHAR}|\g<balanced>)*\)))+)
+  (?:(?:[ \t]+|[ \t]*\r?\n[ \t]*)
+     (?:"(?:#{REFERENCE_BACKSLASH}|[^"\\])*"|
+        '(?:#{REFERENCE_BACKSLASH}|[^'\\])*'|
+        \((?:#{REFERENCE_BACKSLASH}|[^()\\])*\)))?
+  [ \t]*(?:\r?\n|\z)
+/x
 
 def release_heading_indices(lines)
   closing_fence = nil
@@ -53,9 +66,11 @@ def release_heading_indices(lines)
       list_paragraph = false
       next index
     elsif paragraph_start && line.match?(/\A {0,3}-+[ \t]*\r?\n?\z/)
-      heading_start = paragraph_start
-      paragraph_start = nil
-      next heading_start
+      heading_start = setext_heading_start(lines, paragraph_start, index)
+      if heading_start
+        paragraph_start = nil
+        next heading_start
+      end
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
       paragraph_start = nil
       list_indent, list_paragraph, closing_list_block = item
@@ -84,6 +99,17 @@ def release_heading_indices(lines)
     list_indent = nil
     list_paragraph = false
   end
+end
+
+def setext_heading_start(lines, paragraph_start, underline)
+  paragraph = lines[paragraph_start...underline].join
+  offset = 0
+  while (definition = LINK_REFERENCE_DEFINITION.match(paragraph, offset))
+    offset = definition.end(0)
+  end
+  return if offset == paragraph.length
+
+  paragraph_start + paragraph[0...offset].count("\n")
 end
 
 def fence_end(line)
