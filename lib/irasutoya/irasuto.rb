@@ -193,7 +193,10 @@ module Irasutoya
         uri = URI.parse(url)
         return false unless Modules::HasDocumentFetcher.trusted_page_origin?(uri)
 
-        !require_post_path || %r{\A/[0-9]{4}/(?:0[1-9]|1[0-2])/[^/]+\.html\z}.match?(uri.path.to_s)
+        path = uri.path.to_s
+        return %r{\A/[0-9]{4}/(?:0[1-9]|1[0-2])/[^/]+\.html\z}.match?(path) if require_post_path
+
+        !%r{\A(?:/?|/search(?:/.*)?)\z}.match?(path)
       rescue URI::Error
         false
       end
