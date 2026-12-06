@@ -137,6 +137,7 @@ RSpec.describe 'Release workflow' do
           <span>
           2. Maintenance update
               Compatibility details
+          1.
           -------------
         - Older note.
       MARKDOWN
@@ -232,6 +233,22 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before a Setext heading with an empty ordered list marker' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+      1.
+      -------------
+      - Older note.
+    MARKDOWN
+    'empty before a Setext heading with an empty bullet marker' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+      *
+      -------------
+      - Older note.
+    MARKDOWN
     'empty before a Setext heading with an indented continuation' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 

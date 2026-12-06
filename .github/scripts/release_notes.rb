@@ -117,22 +117,20 @@ def paragraph_line?(line, continuing:)
   return false if line.strip.empty? || OPENING_FENCE.match?(line)
   return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
 
-  !line.match?(/\A {0,3}(?:>|(?:\#{1,6}|[-+*])(?:[ \t]|\r?\n?\z))/) &&
+  !line.match?(/\A {0,3}(?:>|\#{1,6}(?:[ \t]|\r?\n?\z))/) &&
     !line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/) && !THEMATIC_BREAK.match?(line) &&
-    !ordered_list_start?(line, continuing: continuing)
+    !list_marker(line, continuing: continuing)
 end
 
 def list_item(line, continuing:)
-  marker = line.match(/\A( {0,3}(?:[-+*]|\d{1,9}[.)]))(?=[ \t]|\r?\n?\z)([ \t]*)(.*)/)
+  marker = list_marker(line, continuing: continuing)
   return if !marker || THEMATIC_BREAK.match?(line)
-  return if continuing && marker[3].strip.empty?
-  return if continuing && marker[1].match?(/\d/) && !ordered_list_start?(line, continuing: true)
 
-  width = marker[1].length
-  padding = column_after(marker[2], width) - width
-  return [width + 1, false] if marker[3].strip.empty? || !(1..4).cover?(padding)
+  width = marker[:prefix].length
+  padding = column_after(marker[:padding], width) - width
+  content = marker[:content]
+  return [width + 1, false] if content.strip.empty? || !(1..4).cover?(padding)
 
-  content = marker[3]
   [width + padding, paragraph_line?(content, continuing: false), fence_end(content)]
 end
 
@@ -148,10 +146,14 @@ def column_after(whitespace, column)
   whitespace.each_char.reduce(column) { |width, char| width + (char == "\t" ? 4 - (width % 4) : 1) }
 end
 
-def ordered_list_start?(line, continuing:)
-  marker = line.match(/\A {0,3}(\d{1,9})[.)](?:[ \t]|\r?\n?\z)/)
-  # Only a list starting with 1 can interrupt a paragraph.
-  marker && (!continuing || marker[1].to_i == 1)
+def list_marker(line, continuing:)
+  marker = line.match(
+    /\A(?<prefix> {0,3}(?:[-+*]|(?<number>\d{1,9})[.)]))(?=[ \t]|\r?\n?\z)(?<padding>[ \t]*)(?<content>.*)/
+  )
+  return marker unless marker && continuing
+  return if marker[:content].strip.empty? || (marker[:number] && marker[:number].to_i != 1)
+
+  marker
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
