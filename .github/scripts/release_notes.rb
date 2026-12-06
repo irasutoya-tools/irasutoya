@@ -13,7 +13,8 @@ HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
-QUOTE_PREFIX = /\A(?: {0,3}>[ \t]?)+/
+QUOTE_MARKER = / {0,3}>[ \t]?/
+QUOTE_PREFIX = /\A(?:#{QUOTE_MARKER})+/
 REFERENCE_BACKSLASH = /\\(?:[[:punct:]]|(?![[:punct:]]))/
 REFERENCE_DESTINATION_CHAR = /#{REFERENCE_BACKSLASH}|[^()\\\x00-\x20\x7f]/
 LINK_REFERENCE_DEFINITION = /
@@ -42,6 +43,7 @@ def release_heading_indices(lines)
   closing_quote_block = nil
   closing_nested_quote_block = nil
   quoted_list = nil
+  quote_depth = 0
   lines.each_index.filter_map do |index|
     line = lines[index]
     continuing_table = table
@@ -49,7 +51,15 @@ def release_heading_indices(lines)
     continuing_quote = quote_paragraph
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
-    closing_quote_block = closing_nested_quote_block = quoted_list = nil unless quote_prefix
+    depth = quote_prefix ? quote_prefix.count('>') : 0
+    if depth.zero? || depth < quote_depth
+      closing_quote_block = closing_nested_quote_block = quoted_list = nil
+    elsif closing_quote_block && depth > quote_depth
+      # Extra quote markers are part of the open block's content.
+      quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(quote_depth).join
+      depth = quote_depth
+    end
+    quote_depth = depth
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
     content = list_indent && list_content(line, list_indent)
     closing_list_block = nil unless list_indent && (blank || content)

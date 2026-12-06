@@ -316,6 +316,26 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'keeps notes after a thematic break following an outdented quote paragraph' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      > > ```text
+      > > Nested code.
+      > Outer paragraph
+      continues without a quote marker.
+      ---
+      More release notes.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   it 'stops at a top-level Setext heading after a quoted Setext heading with a short underline' do
     %w[- --].each do |underline|
       expected_notes = "## [2.0.5] - 2026-12-01\n\n> Quoted heading\n> #{underline}\n"
