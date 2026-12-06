@@ -1124,6 +1124,30 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
+  it 'preserves the destination when an incomplete deflate stream yields a valid PNG prefix' do
+    comment = "Comment\0"
+    padding = 16_384 - png.bytesize - png_chunk('tEXt', comment).bytesize
+    text = png_chunk('tEXt', comment + ('a' * padding))
+    body = png.byteslice(0...-12) + text + png.byteslice(-12..) + 'a'
+    compressed = Zlib.deflate(body).byteslice(0...-4)
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+
+    expect_failed_download(headers, compressed, Zlib::BufError)
+  end
+
+  it 'replaces the destination after a complete deflate response' do
+    compressed = Zlib.deflate(png)
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+    with_destination do |path, dir|
+      with_response(headers, compressed) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(File.binread(path)).to eq(png)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'preserves the destination and removes the temporary file when the transfer is truncated' do
     expect_failed_download('Content-Length: 65000', 'a' * 32_768, EOFError, close_after_write: true)
   end
