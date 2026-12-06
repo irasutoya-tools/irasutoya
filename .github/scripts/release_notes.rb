@@ -20,7 +20,7 @@ def release_heading_indices(lines)
       heading_start = paragraph_start
       paragraph_start = nil
       next heading_start
-    elsif paragraph_line?(line)
+    elsif paragraph_line?(line, continuing: !paragraph_start.nil?)
       paragraph_start ||= index
       next
     end
@@ -28,10 +28,17 @@ def release_heading_indices(lines)
   end
 end
 
-def paragraph_line?(line)
+def paragraph_line?(line, continuing:)
   !line.strip.empty? &&
-    !line.match?(/\A(?: {4}| {0,3}(?:\t|>|(?:\#{1,6}|[-+*]|\d{1,9}[.)])(?:[ \t]|\r?\n?\z)))/) &&
-    !line.match?(/\A {0,3}(?:=+[ \t]*|([-*_])(?:[ \t]*\1){2,}[ \t]*)\r?\n?\z/)
+    !line.match?(/\A(?: {4}| {0,3}(?:\t|>|(?:\#{1,6}|[-+*])(?:[ \t]|\r?\n?\z)))/) &&
+    !line.match?(/\A {0,3}(?:=+[ \t]*|([-*_])(?:[ \t]*\1){2,}[ \t]*)\r?\n?\z/) &&
+    !ordered_list_start?(line, continuing: continuing)
+end
+
+def ordered_list_start?(line, continuing:)
+  marker = line.match(/\A {0,3}(\d{1,9})[.)](?:[ \t]|\r?\n?\z)/)
+  # Only a list starting with 1 can interrupt a paragraph.
+  marker && (!continuing || marker[1].to_i == 1)
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s

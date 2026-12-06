@@ -97,6 +97,7 @@ RSpec.describe 'Release workflow' do
 
         #{expected_notes}
           Older release
+          2. Maintenance update
           -------------
         - Older note.
       MARKDOWN
@@ -122,6 +123,15 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
+    'empty before a multiline Setext heading' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      Older release
+      2. Maintenance update
+      ---------------------
+      - Older note.
+
+    MARKDOWN
     'empty before an indented ATX heading' => "## [2.0.5] - 2026-12-01\n  ##\tOlder release ##\n- Older note.\n\n",
     'malformed' => "## [2.0.5] - 2026/12/01\n- Release note.\n",
     'fenced' => "~~~markdown\n## [2.0.5] - 2026-12-01\n- Example note.\n~~~\n",
