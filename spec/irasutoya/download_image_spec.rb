@@ -487,6 +487,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'a data sub-block that consumes the trailer' => File.binread('spec/files/images/pixel.gif').byteslice(0, 68) +
         "\x04\x44\x01\x00;",
       'a missing trailer after a complete image' => File.binread('spec/files/images/pixel.gif').byteslice(0...-1),
+      'an extension introducer without a label' =>
+        File.binread('spec/files/images/pixel.gif').byteslice(0...-1) + "\x21",
+      'a truncated comment extension after a complete image' =>
+        File.binread('spec/files/images/pixel.gif').byteslice(0...-1) + "\x21\xfe\x03ab".b,
       'an unknown block marker before the trailer' => File.binread('spec/files/images/pixel.gif').insert(-2, "\x01")
     }
   }.each do |format, invalid_bodies|
