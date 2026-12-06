@@ -159,10 +159,14 @@ irasuto.download_image('illustration.png') #=> downloads image_url to disk
 **Unreleased.** For page and feed requests, the
 [development version](#install-the-development-version) reads proxy settings from the environment:
 
-- `https_proxy` sets the proxy for HTTPS requests. If it is unset, HTTPS requests fall back to `http_proxy`.
+- `https_proxy` sets the proxy for HTTPS requests. If it selects no proxy, HTTPS requests also check `http_proxy` using the HTTPS destination port.
 - `http_proxy` sets the proxy for HTTP requests. Use an `http://` proxy URL for either variable.
-- `no_proxy` lists destinations that should connect directly. Use a host and port such as
-  `www.irasutoya.com:443` to bypass the proxy for that endpoint.
+- `no_proxy` lists destinations that should connect directly. A host and port such as
+  `www.irasutoya.com:443` bypasses both proxy settings for that endpoint.
+
+For an authenticated proxy, include the username and password in the proxy URL, for example
+`http://alice:p%40ss@proxy.example:8080`. The development version percent-decodes the
+credentials before connecting, so `p%40ss` is sent as `p@ss`.
 
 Image downloads always connect directly.
 

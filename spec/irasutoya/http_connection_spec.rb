@@ -73,7 +73,7 @@ RSpec.describe 'Illustration HTTP connections' do
       certificate.not_after = Time.now + 3600
       extensions = OpenSSL::X509::ExtensionFactory.new
       extensions.subject_certificate = extensions.issuer_certificate = certificate
-      certificate.add_extension(extensions.create_extension('subjectAltName', 'IP:127.0.0.1'))
+      certificate.add_extension(extensions.create_extension('subjectAltName', 'IP:127.0.0.1,DNS:images.example'))
       certificate.sign(key, OpenSSL::Digest.new('SHA256'))
 
       context = OpenSSL::SSL::SSLContext.new
@@ -107,6 +107,74 @@ RSpec.describe 'Illustration HTTP connections' do
 
       expect(Irasutoya::Irasuto.random.title).to eq('太った少年のイラスト（肥満）')
       expect(Array.new(3) { requests.pop }.uniq.size).to eq(1)
+    end
+
+    context 'with a pinned address that closes during the TLS handshake' do
+      let(:port) { listener.addr[1] }
+      let(:image) { File.binread('spec/files/images/pixel.png') }
+      let(:illustration) do
+        Irasutoya::Irasuto.new(url: "#{trusted_origin}/detail", title: 'Illustration', description: '',
+                               image_urls: ["https://images.example:#{port}/image.png"])
+      end
+
+      around do |example|
+        TCPServer.open('127.0.0.1', 0) do |closing_server|
+          @closing_port = closing_server.addr[1]
+          worker = Thread.new do
+            2.times do |attempt|
+              closing_server.accept.tap do |client|
+                client.readpartial(16_384)
+                client.write("HTTP/1.1 400 Bad Request\r\n\r\n") if attempt == 1
+              ensure
+                client.close
+              end
+            end
+          end
+          example.run
+        ensure
+          worker&.kill&.join
+        end
+      end
+
+      before do
+        allow(Net::HTTP).to receive(:new).with('images.example', port, nil, nil, nil, nil)
+                                         .and_wrap_original do |new_http, *args|
+          new_http.call(*args).tap do |http|
+            http.cert_store = OpenSSL::X509::Store.new.tap { |store| store.add_cert(certificate) }
+          end
+        end
+        addresses = %w[8.8.8.8 8.8.4.4].map { |ip| Addrinfo.tcp(ip, port) }
+        expect(Addrinfo).to receive(:getaddrinfo).with('images.example', port, nil, :STREAM).and_return(addresses)
+        expect_image_connection('8.8.8.8', @closing_port)
+      end
+
+      it 'downloads over verified TLS from the next validated address' do
+        expect_image_connection('8.8.4.4', port)
+        allow(self).to receive(:response_for).with('/image.png').and_return(http_response('200 OK', image, 'image/png'))
+
+        Tempfile.create('irasuto-image') do |file|
+          expect(illustration.download_image(file.path)).to eq(image.bytesize)
+          expect(File.binread(file.path)).to eq(image)
+        end
+      end
+
+      it 'raises the final SSL error and preserves the destination when both handshakes fail' do
+        expect_image_connection('8.8.4.4', @closing_port)
+
+        Tempfile.create('irasuto-image') do |file|
+          File.binwrite(file.path, 'existing image')
+          expect { illustration.download_image(file.path) }
+            .to raise_error(OpenSSL::SSL::SSLError, /wrong version number/)
+          expect(File.binread(file.path)).to eq('existing image')
+        end
+      end
+
+      def expect_image_connection(ip, local_port)
+        connection = expect(TCPSocket).to receive(:open).with(ip, port, any_args).ordered
+        connection.and_wrap_original do |open, _, _, *args, **kwargs|
+          open.call('127.0.0.1', local_port, *args, **kwargs)
+        end
+      end
     end
   end
 

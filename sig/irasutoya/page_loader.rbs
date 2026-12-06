@@ -7,12 +7,15 @@ module Irasutoya
     type list_entry = { title: String, show_url: String, ?thumbnail_url: String? }
     type list_parser = ^(document: untyped) -> (Array[list_entry] | Enumerator::Lazy[list_entry, untyped])
 
+    type pagination_parser = ^(document: untyped) -> String?
+
     def self.fetch_document: (String, fetch: ^(String) -> untyped) -> untyped
 
     def self.load_list: (
       String,
       fetch: ^(String) -> untyped,
       parse: list_parser,
+      next_page_href: pagination_parser,
       ?page: Integer
     ) -> Array[IrasutoLink]
 
@@ -20,6 +23,7 @@ module Irasutoya
       String,
       fetch: ^(String) -> untyped,
       parse: list_parser,
+      next_page_href: pagination_parser,
       max_pages: Integer
     ) { (IrasutoLink) -> void } -> void
 
@@ -31,11 +35,11 @@ module Irasutoya
 
     def self.effective_url: (untyped, String) -> String
 
-    private def self.fetch_list_page: (String, Integer, ^(String) -> untyped) -> [untyped, String]?
+    private def self.fetch_list_page: (String, Integer, ^(String) -> untyped, pagination_parser) -> [untyped, String]?
     private def self.each_page_link: (untyped, String, list_parser) { (IrasutoLink) -> void } -> void
     private def self.bounded_fetch: (^(String) -> untyped, Integer) -> ^(String) -> untyped
-    private def self.each_list_page: (String, ^(String) -> untyped) { (untyped, String) -> void } -> void
-    private def self.older_page_url: (untyped, String) -> String?
+    private def self.each_list_page: (String, ^(String) -> untyped, pagination_parser) { (untyped, String) -> void } -> void
+    private def self.older_page_url: (String, String?) -> String?
     private def self.request_key: (String) -> String
     private def self.without_fragment: (String) -> String
     private def self.resolve_trusted_href: (String, String) -> String?

@@ -591,6 +591,16 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         expect(described_class.random.url).to eq(show_url)
       end
 
+      it 'reports the feed error when the refreshed entry points to the homepage' do
+        homepage_url = 'https://www.irasutoya.com/'
+        refreshed_response = jsonp_response(feed_body.sub(listing_url, homepage_url))
+        expect(page_http).not_to receive(:request_get).with('/')
+        expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
+        expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(refreshed_response)
+
+        expect { described_class.random }.to raise_error(RuntimeError, 'Illustration feed has no usable post URL')
+      end
+
       context 'with a post alternate after the listing' do
         let(:alternates) { [listing_url, show_url] }
 

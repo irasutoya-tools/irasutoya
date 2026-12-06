@@ -10,8 +10,8 @@ module Irasutoya
       Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
     end
 
-    def self.load_list(url, fetch:, parse:, page: 0)
-      listing = fetch_list_page(url, page, fetch)
+    def self.load_list(url, fetch:, parse:, next_page_href:, page: 0)
+      listing = fetch_list_page(url, page, fetch, next_page_href)
       return [] unless listing
 
       document, page_url = listing
@@ -21,8 +21,8 @@ module Irasutoya
       links
     end
 
-    def self.each_list_link(url, fetch:, parse:, max_pages:, &)
-      each_list_page(url, bounded_fetch(fetch, max_pages)) do |document, page_url|
+    def self.each_list_link(url, fetch:, parse:, next_page_href:, max_pages:, &)
+      each_list_page(url, bounded_fetch(fetch, max_pages), next_page_href) do |document, page_url|
         each_page_link(document, page_url, parse, &)
       end
     end
@@ -53,8 +53,8 @@ module Irasutoya
     end
     private_class_method :each_page_link
 
-    def self.fetch_list_page(url, page, fetch)
-      each_list_page(url, fetch) do |document, page_url|
+    def self.fetch_list_page(url, page, fetch, next_page_href)
+      each_list_page(url, fetch, next_page_href) do |document, page_url|
         return [document, page_url] if page <= 0
 
         page -= 1
@@ -76,7 +76,7 @@ module Irasutoya
     end
     private_class_method :bounded_fetch
 
-    def self.each_list_page(first_url, fetch)
+    def self.each_list_page(first_url, fetch, next_page_href)
       # @type var url: String?
       url = without_fragment(first_url)
       visited = Set.new
@@ -88,7 +88,7 @@ module Irasutoya
         break if request_key(page_url) != request_key(url) && !visited.add?(request_key(page_url))
 
         yield document, page_url
-        url = older_page_url(document, page_url)
+        url = older_page_url(page_url, next_page_href.call(document: document))
       end
     end
     private_class_method :each_list_page
@@ -98,8 +98,7 @@ module Irasutoya
     end
     private_class_method :request_key
 
-    def self.older_page_url(document, page_url)
-      href = document.at_css('a.blog-pager-older-link[href]')&.[]('href')
+    def self.older_page_url(page_url, href)
       return unless href
 
       resolve_trusted_href(page_url, href)&.then { |url| without_fragment(url) }
