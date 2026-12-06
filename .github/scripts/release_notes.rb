@@ -11,40 +11,53 @@ HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\
 HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
+OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
 
 def release_heading_indices(lines)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
+  list_indent = nil
   list_paragraph = false
   lines.each_index.filter_map do |index|
     line = lines[index]
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
-    elsif (closing_html ||= html_block_end(line, continuing: !paragraph_start.nil?))
+    elsif closing_html
       closing_html = nil if closing_html.match?(line)
-    elsif (opening_fence = line.match(/\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/))
+    elsif list_indent && HTML_BLOCK_BLANK_LINE.match?(line)
+      list_paragraph = false
+      next
+    elsif list_indent && (content = list_content(line, list_indent))
+      list_paragraph = paragraph_line?(content, continuing: list_paragraph)
+      next
+    elsif (closing_html = html_block_end(line, continuing: !paragraph_start.nil?))
+      closing_html = nil if closing_html.match?(line)
+    elsif (opening_fence = line.match(OPENING_FENCE))
       markers = opening_fence[1] || opening_fence[2]
       closing_fence = /\A {0,3}#{markers[0]}{#{markers.length},}[ \t]*\r?\n?\z/
     elsif line.match?(/\A {0,3}##(?:[ \t]|\r?\n?\z)/)
       paragraph_start = nil
+      list_indent = nil
       list_paragraph = false
       next index
     elsif paragraph_start && line.match?(/\A {0,3}-+[ \t]*\r?\n?\z/)
       heading_start = paragraph_start
       paragraph_start = nil
       next heading_start
-    elsif list_paragraph_start?(line, continuing: !paragraph_start.nil?)
+    elsif (item = list_item(line, continuing: !paragraph_start.nil?))
       paragraph_start = nil
-      list_paragraph = true
+      list_indent, list_paragraph = item
       next
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
     elsif paragraph_line?(line, continuing: !paragraph_start.nil?)
+      list_indent = nil
       paragraph_start ||= index
       next
     end
     paragraph_start = nil
+    list_indent = nil
     list_paragraph = false
   end
 end
@@ -65,7 +78,7 @@ def html_block_end(line, continuing:)
 end
 
 def paragraph_line?(line, continuing:)
-  return false if line.strip.empty?
+  return false if line.strip.empty? || OPENING_FENCE.match?(line)
   return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
 
   !line.match?(/\A {0,3}(?:>|(?:\#{1,6}|[-+*])(?:[ \t]|\r?\n?\z))/) &&
@@ -73,11 +86,29 @@ def paragraph_line?(line, continuing:)
     !ordered_list_start?(line, continuing: continuing)
 end
 
-def list_paragraph_start?(line, continuing:)
-  return false if THEMATIC_BREAK.match?(line)
-  return false unless line.match?(/\A {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+\S/)
+def list_item(line, continuing:)
+  marker = line.match(/\A( {0,3}(?:[-+*]|\d{1,9}[.)]))(?=[ \t]|\r?\n?\z)([ \t]*)(.*)/)
+  return if !marker || THEMATIC_BREAK.match?(line)
+  return if continuing && marker[3].strip.empty?
+  return if continuing && marker[1].match?(/\d/) && !ordered_list_start?(line, continuing: true)
 
-  line.match?(/\A {0,3}[-+*]/) || ordered_list_start?(line, continuing: continuing)
+  width = marker[1].length
+  padding = column_after(marker[2], width) - width
+  return [width + 1, false] if marker[3].strip.empty? || !(1..4).cover?(padding)
+
+  [width + padding, paragraph_line?(marker[3], continuing: false)]
+end
+
+def list_content(line, indent)
+  whitespace = line[/\A[ \t]*/]
+  width = column_after(whitespace, 0)
+  return if width < indent
+
+  (' ' * (width - indent)) + line[whitespace.length..]
+end
+
+def column_after(whitespace, column)
+  whitespace.each_char.reduce(column) { |width, char| width + (char == "\t" ? 4 - (width % 4) : 1) }
 end
 
 def ordered_list_start?(line, continuing:)

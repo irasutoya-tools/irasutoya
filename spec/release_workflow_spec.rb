@@ -70,7 +70,7 @@ RSpec.describe 'Release workflow' do
 
         - Release note.
 
-          <!--
+        <!--
         Hidden Setext heading
         ---------------------
         ## Hidden ATX heading
@@ -156,6 +156,37 @@ RSpec.describe 'Release workflow' do
   it 'validates the current gemspec version in CI' do
     output, status = run_step(validation_step, project)
     expect(status).to be_success, output
+  end
+
+  it 'keeps headings inside list items and stops at an outdented release heading' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - A release note.
+        ## Details inside a bullet
+
+        Nested Setext heading
+        ---------------------
+
+        More details.
+
+      1. An ordered release note.
+
+         ## Details inside an ordered item
+
+         More ordered details.
+
+         ```markdown
+         ## Heading inside a fenced example
+         ```
+    MARKDOWN
+    ["  ## Older release\n", "  Older release\n  -------------\n"].each do |heading|
+      with_proposed_release("#{expected_notes}#{heading}\n- Older note.\n") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
   end
 
   {
