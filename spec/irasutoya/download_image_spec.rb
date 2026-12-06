@@ -1124,6 +1124,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
+  %w[identity deflate].each do |encoding|
+    it "preserves the destination and removes the temporary file when #{encoding} trailers exceed the framing limit" do
+      stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
+      payload = encoding == 'deflate' ? Zlib.deflate(png) : png
+      trailer = "X-Trailer: #{'a' * 30}\r\n"
+      body = "#{payload.bytesize.to_s(16)}\r\n#{payload}\r\n0\r\n#{trailer * 2}"
+      headers = "Content-Encoding: #{encoding}\r\nTransfer-Encoding: chunked"
+
+      expect_failed_download(headers, body, Irasutoya::ResponseTooLargeError, message: /chunk framing/)
+    end
+  end
+
   it 'preserves the destination when an incomplete deflate stream yields a valid PNG prefix' do
     comment = "Comment\0"
     padding = 16_384 - png.bytesize - png_chunk('tEXt', comment).bytesize

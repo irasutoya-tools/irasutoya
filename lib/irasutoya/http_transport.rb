@@ -10,8 +10,33 @@ module Irasutoya
   class PinnedConnectionError < StandardError; end
 
   module ChunkedReadGuard
-    def read(...)
+    MAX_FRAMING_BYTES = 10 * 1024 * 1024
+
+    def with_chunk_framing_budget
+      @framing_remaining = MAX_FRAMING_BYTES
+      yield
+    ensure
+      @framing_remaining = nil
+    end
+
+    def readuntil(terminator, *, limit: nil)
+      remaining = @framing_remaining
+      return super unless remaining # steep:ignore UnexpectedSuper
+
+      framing_limit_exceeded if remaining.zero?
+      bounded_limit = [remaining, limit || remaining].min
+      line = super(terminator, *, limit: bounded_limit) # steep:ignore UnexpectedSuper, UnknownRecordKey
+      @framing_remaining = remaining - line.bytesize
+      line
+    rescue Net::ReadLimitExceeded # steep:ignore UnknownConstant
+      framing_limit_exceeded if bounded_limit && bounded_limit == remaining
+      raise
+    end
+
+    def read(length, *args)
       abort_chunk_cleanup
+      # Net::HTTP passes a destination for payload reads and omits it for chunk terminators.
+      count_chunk_terminator(length) if args.empty?
       begin
         super # steep:ignore UnexpectedSuper
       rescue ResponseTooLargeError, Zlib::Error => e
@@ -21,6 +46,18 @@ module Irasutoya
     end
 
     private
+
+    def count_chunk_terminator(length)
+      return unless (remaining = @framing_remaining)
+
+      framing_limit_exceeded if length > remaining
+      @framing_remaining = remaining - length
+    end
+
+    def framing_limit_exceeded
+      close
+      raise ResponseTooLargeError, "HTTP chunk framing exceeds the #{MAX_FRAMING_BYTES}-byte limit"
+    end
 
     def abort_chunk_cleanup
       # Net::HTTP reads the chunk terminator in an ensure block.
@@ -259,7 +296,15 @@ module Irasutoya
     end
 
     def read_response_body(http, response, gzip, deflate, max_bytes, &)
-      response.instance_variable_get(:@socket).extend(ChunkedReadGuard) if response.chunked?
+      socket = response.instance_variable_get(:@socket)
+      return read_payload(http, response, gzip, deflate, max_bytes, &) unless response.chunked? && socket
+
+      socket.extend(ChunkedReadGuard).with_chunk_framing_budget do
+        read_payload(http, response, gzip, deflate, max_bytes, &)
+      end
+    end
+
+    def read_payload(http, response, gzip, deflate, max_bytes, &)
       return GzipResponse.read(http, response, max_bytes, &) if gzip
       return DeflateResponse.read(response, &) if deflate
 
