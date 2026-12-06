@@ -228,6 +228,42 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'keeps lazy block quote continuations inside list items before thematic breaks' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - > A quoted release note
+      with a lazy continuation.
+      ---
+      More release notes.
+
+      1. Another release note.
+         > A second quoted paragraph
+         with a continuation inside the item
+      and a continuation outside its indentation.
+      ---
+      Final release note.
+    MARKDOWN
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}\n#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
+  it 'stops at a Setext heading after quoted code inside a list item' do
+    expected_notes = "## [2.0.5] - 2026-12-01\n\n- > ```text\n  > Quoted code.\n"
+    older_release = "Older release\n-------------\n- Older note.\n"
+
+    with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   it 'stops at an outdented Setext heading after a list code fence' do
     [
       "- ```markdown\n  ## Fenced example\n\n  More code.\n",
