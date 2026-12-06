@@ -185,7 +185,9 @@ module Irasutoya
       def trusted_feed_url?(url)
         return false unless url.is_a?(String)
 
-        Modules::HasDocumentFetcher.trusted_page_origin?(URI.parse(url))
+        uri = URI.parse(url)
+        Modules::HasDocumentFetcher.trusted_page_origin?(uri) &&
+          !%r{\A(?:/?|/search(?:/.*)?)\z}.match?(uri.path.to_s)
       rescue URI::Error
         false
       end

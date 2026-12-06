@@ -566,6 +566,43 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       end
     end
 
+    context 'when the selected feed entry has a listing alternate URL' do
+      let(:feed_count) { 1 }
+      let(:listing_url) { 'https://www.irasutoya.com/search?q=cat' }
+      let(:alternates) { [listing_url] }
+      let(:feed_body) do
+        feed = {
+          'openSearch$totalResults' => { '$t' => feed_count.to_s },
+          'entry' => [{ 'link' => alternates.map { |url| { 'rel' => 'alternate', 'href' => url } } }]
+        }
+        "callback(#{JSON.generate('feed' => feed)});"
+      end
+
+      before do
+        expect(page_http).not_to receive(:request_get).with(URI.parse(listing_url).request_uri)
+      end
+
+      it 'refreshes the feed count and selects a post once more' do
+        refreshed_response = jsonp_response(feed_body.sub(listing_url, show_url))
+        expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
+        expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(refreshed_response)
+        expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
+
+        expect(described_class.random.url).to eq(show_url)
+      end
+
+      context 'with a post alternate after the listing' do
+        let(:alternates) { [listing_url, show_url] }
+
+        it 'loads the post on the first attempt' do
+          expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
+          expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
+
+          expect(described_class.random.url).to eq(show_url)
+        end
+      end
+    end
+
     it 'uses the next alternate link when the first has a malformed URL' do
       feed = {
         'openSearch$totalResults' => { '$t' => feed_count.to_s },
