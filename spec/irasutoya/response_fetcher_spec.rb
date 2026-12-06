@@ -45,6 +45,35 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'closes a response whose chunk extensions cumulatively exceed the framing limit' do
+    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
+    chunk = "1;name=#{'a' * 30}\r\nx\r\n"
+
+    with_response('Transfer-Encoding: chunked', chunk * 2) do |url|
+      expect { described_class.get(url, max_bytes: 2) }
+        .to raise_error(Irasutoya::ResponseTooLargeError, /chunk framing/)
+    end
+  end
+
+  it 'accepts extensions and trailers at the framing limit with a payload at its own limit' do
+    body = "2;name=value\r\nok\r\n0\r\nX-Trailer: value\r\n\r\n"
+    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', body.bytesize - 2)
+
+    with_response('Transfer-Encoding: chunked', body) do |url|
+      expect(described_class.get(url, max_bytes: 2)).to eq(['ok', nil])
+    end
+  end
+
+  it 'counts chunk terminators in the same framing budget as extensions and trailers' do
+    body = "2;name=value\r\nok\r\n0\r\nX-Trailer: value\r\n\r\n"
+    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', body.bytesize - 3)
+
+    with_response('Transfer-Encoding: chunked', body) do |url|
+      expect { described_class.get(url, max_bytes: 2) }
+        .to raise_error(Irasutoya::ResponseTooLargeError, /chunk framing/)
+    end
+  end
+
   it 'enforces the limit on decompressed bytes' do
     compressed = Zlib.gzip('a' * 1024)
     headers = "Content-Encoding: gzip\r\nContent-Length: #{compressed.bytesize}"

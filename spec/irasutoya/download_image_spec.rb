@@ -1030,6 +1030,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
+  it 'preserves the destination and removes the temporary file when trailers exceed the framing limit' do
+    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
+    png = File.binread('spec/files/images/pixel.png')
+    trailer = "X-Trailer: #{'a' * 30}\r\n"
+    body = "#{png.bytesize.to_s(16)}\r\n#{png}\r\n0\r\n#{trailer * 2}"
+
+    expect_failed_download('Transfer-Encoding: chunked', body, Irasutoya::ResponseTooLargeError,
+                           message: /chunk framing/)
+  end
+
   it 'preserves the destination and removes the temporary file when the transfer is truncated' do
     expect_failed_download('Content-Length: 65000', 'a' * 32_768, EOFError, close_after_write: true)
   end
