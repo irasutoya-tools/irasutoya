@@ -56,14 +56,14 @@ def release_heading_indices(lines)
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
     elsif closing_html
-      closing_html = nil if closing_html.match?(line)
+      closing_html = nil if block_closed?(closing_html, line)
     elsif list_indent && (blank || content)
       list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
         content || line, closing_list_block, closing_list_quote_block, nested_list, continuing: list_paragraph
       )
       next
     elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
-      closing_html = nil if closing_html.match?(line)
+      closing_html = nil if block_closed?(closing_html, line)
     elsif (closing_fence = fence_end(line))
       # The opening fence starts a new block.
     elsif continuing_table && paragraph_line?(line, continuing: false)
@@ -142,7 +142,7 @@ def html_block_end(line, continuing:)
   opening = line.chomp[/\A {0,3}(<.*)/, 1]
   return unless opening
 
-  return /-->/ if opening.start_with?('<!--')
+  return '-->' if opening.start_with?('<!--')
   return /\?>/ if opening.start_with?('<?')
   return /\]\]>/ if opening.start_with?('<![CDATA[')
   return />/ if opening.match?(/\A<![A-Za-z]/)
@@ -151,6 +151,10 @@ def html_block_end(line, continuing:)
   return %r{</#{tag}>}i if tag
 
   HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
+end
+
+def block_closed?(terminator, line)
+  terminator.is_a?(String) ? line.include?(terminator) : terminator.match?(line)
 end
 
 def paragraph_line?(line, continuing:)
@@ -207,7 +211,7 @@ end
 
 def block_state(content, closing_block, continuing:)
   closing_block ||= html_block_end(content, continuing: continuing)
-  return [false, closing_block.match?(content) ? nil : closing_block] if closing_block
+  return [false, block_closed?(closing_block, content) ? nil : closing_block] if closing_block
   return [false, nil] if continuing && SETEXT_LEVEL_TWO_UNDERLINE.match?(content)
 
   closing_fence = fence_end(content)

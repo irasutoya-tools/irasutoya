@@ -163,6 +163,26 @@ RSpec.describe 'Release workflow' do
     expect(status).to be_success, output
   end
 
+  it 'keeps comments in lists and quotes through the Markdown comment terminator' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      - <!-- --!>
+        ## List comment example
+        -->
+
+      > <!-- --!>
+      > ## Quoted comment example
+      > -->
+    MARKDOWN
+
+    with_proposed_release("#{expected_notes}Older release\n-------------\n- Older note.\n") do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+    end
+  end
+
   it 'keeps release notes after a thematic break following link reference definitions' do
     [
       "[project]: /project\n",
