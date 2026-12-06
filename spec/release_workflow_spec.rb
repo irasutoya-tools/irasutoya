@@ -95,6 +95,10 @@ RSpec.describe 'Release workflow' do
         ### More details
 
         More release notes.
+
+        <!--
+        ## Hidden ATX heading
+        --!>
       MARKDOWN
       changelog = <<~MARKDOWN
         ## [Unreleased]

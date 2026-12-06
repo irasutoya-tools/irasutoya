@@ -29,7 +29,7 @@ def release_heading_indices(lines)
 end
 
 def html_block_end(line)
-  return /-->/ if line.match?(/\A {0,3}<!--/)
+  return /--!?>/ if line.match?(/\A {0,3}<!--/)
 
   tag = line[/\A {0,3}<(pre|script|style|textarea)(?=[ \t>]|\r?\n?\z)/i, 1]
   %r{</#{tag}>}i if tag
