@@ -126,7 +126,7 @@ module Irasutoya
         title = entry['title']['$t']
         return unless title.is_a?(String) && !title.strip.empty?
 
-        url = alternate_url(entry)
+        url = alternate_url(entry, require_post_path: true)
         IrasutoLink.new(title: title, show_url: url) if url
       end
 
@@ -172,20 +172,25 @@ module Irasutoya
         )
       end
 
-      def alternate_url(entry)
+      def alternate_url(entry, require_post_path: false)
         links = entry&.[]('link')
         return nil unless links.is_a?(Array)
 
         link = links.find do |candidate|
-          candidate.is_a?(Hash) && candidate['rel'] == 'alternate' && trusted_feed_url?(candidate['href'])
+          next unless candidate.is_a?(Hash) && candidate['rel'] == 'alternate'
+
+          trusted_feed_url?(candidate['href'], require_post_path: require_post_path)
         end
         link&.fetch('href')
       end
 
-      def trusted_feed_url?(url)
+      def trusted_feed_url?(url, require_post_path:)
         return false unless url.is_a?(String)
 
-        Modules::HasDocumentFetcher.trusted_page_origin?(URI.parse(url))
+        uri = URI.parse(url)
+        return false unless Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+
+        !require_post_path || %r{\A/[0-9]{4}/(?:0[1-9]|1[0-2])/[^/]+\.html\z}.match?(uri.path.to_s)
       rescue URI::Error
         false
       end

@@ -6,6 +6,14 @@
       { "title": { "$t": " " } },
       { "title": { "$t": "Missing links" } },
       {
+        "title": { "$t": "Search listing" },
+        "link": [{ "rel": "alternate", "href": "https://www.irasutoya.com/search?q=cat" }]
+      },
+      {
+        "title": { "$t": "Category listing" },
+        "link": [{ "rel": "alternate", "href": "https://www.irasutoya.com/search/label/cat" }]
+      },
+      {
         "title": { "$t": "Untrusted URL" },
         "link": [
           { "rel": "self", "href": "https://www.irasutoya.com/feeds/posts/summary" },
