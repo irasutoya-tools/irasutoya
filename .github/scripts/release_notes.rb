@@ -39,6 +39,8 @@ def release_heading_indices(lines)
   nested_list = nil
   quote_paragraph = false
   closing_quote_block = nil
+  closing_nested_quote_block = nil
+  quoted_list = nil
   lines.each_index.filter_map do |index|
     line = lines[index]
     continuing_table = table
@@ -46,7 +48,7 @@ def release_heading_indices(lines)
     continuing_quote = quote_paragraph
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
-    closing_quote_block = nil unless quote_prefix
+    closing_quote_block = closing_nested_quote_block = quoted_list = nil unless quote_prefix
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
     content = list_indent && list_content(line, list_indent)
     closing_list_block = nil unless list_indent && (blank || content)
@@ -86,16 +88,10 @@ def release_heading_indices(lines)
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
     elsif quote_prefix
-      content = line[quote_prefix.length..]
-      if closing_quote_block
-        closing_quote_block = nil if closing_quote_block.match?(content)
-      elsif (closing_quote_block = html_block_end(content, continuing: continuing_quote))
-        closing_quote_block = nil if closing_quote_block.match?(content)
-      elsif (closing_quote_block = fence_end(content))
-        # A quoted fence can continue only on lines with a quote marker.
-      else
-        quote_paragraph = paragraph_line?(content, continuing: continuing_quote)
-      end
+      quote_paragraph, closing_quote_block, closing_nested_quote_block, quoted_list = list_block_state(
+        line[quote_prefix.length..], closing_quote_block, closing_nested_quote_block, quoted_list,
+        continuing: continuing_quote
+      )
     elsif continuing_quote && paragraph_line?(line, continuing: true)
       quote_paragraph = true
     elsif paragraph_line?(line, continuing: !paragraph_start.nil?)

@@ -320,6 +320,22 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'stops at a top-level Setext heading after a code fence in a quoted list item' do
+    [
+      "> - ```markdown\n>   ## Fenced example\n",
+      "> 1. ~~~markdown\n>    ## Fenced example\n>    ~~~\n"
+    ].each do |quote|
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{quote}"
+      older_release = "Older release\n-------------\n- Older note.\n"
+
+      with_proposed_release("#{expected_notes}#{older_release}") do |directory|
+        output, status = run_step(validation_step, directory)
+        expect(status).to be_success, output
+        expect(output).to eq(expected_notes)
+      end
+    end
+  end
+
   it 'stops at an outdented Setext heading after a list HTML block' do
     [
       "- <pre>Example</pre>\n",
