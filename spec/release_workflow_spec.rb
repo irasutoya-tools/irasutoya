@@ -123,6 +123,10 @@ RSpec.describe 'Release workflow' do
         <!--
         ## Hidden ATX heading
         --!>
+        ## Still inside the Markdown comment
+        -->
+
+        More notes after the comment closes.
       MARKDOWN
       changelog = <<~MARKDOWN
         ## [Unreleased]

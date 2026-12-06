@@ -142,7 +142,7 @@ def html_block_end(line, continuing:)
   opening = line.chomp[/\A {0,3}(<.*)/, 1]
   return unless opening
 
-  return /--!?>/ if opening.start_with?('<!--')
+  return /-->/ if opening.start_with?('<!--')
   return /\?>/ if opening.start_with?('<?')
   return /\]\]>/ if opening.start_with?('<![CDATA[')
   return />/ if opening.match?(/\A<![A-Za-z]/)
