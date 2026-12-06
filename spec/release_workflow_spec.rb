@@ -90,6 +90,7 @@ RSpec.describe 'Release workflow' do
 
         More notes after the HTML block.
 
+            Indented code example
         ---
 
         ### More details
@@ -111,6 +112,7 @@ RSpec.describe 'Release workflow' do
         #{expected_notes}
           Older release
           2. Maintenance update
+              Compatibility details
           -------------
         - Older note.
       MARKDOWN
@@ -136,11 +138,11 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
-    'empty before a multiline Setext heading' => <<~MARKDOWN,
+    'empty before a Setext heading with an indented continuation' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
       Older release
-      2. Maintenance update
+          2. Maintenance update
       ---------------------
       - Older note.
 
