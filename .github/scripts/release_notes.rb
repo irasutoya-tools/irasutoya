@@ -3,8 +3,8 @@
 HTML_BLOCK_TAGS = %w[
   address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt
   fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link
-  main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead
-  title tr track ul
+  main menu menuitem nav noframes ol optgroup option p param search section source summary table tbody td tfoot th
+  thead title tr track ul
 ].freeze
 HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
 HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/

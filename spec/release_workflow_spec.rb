@@ -99,6 +99,13 @@ RSpec.describe 'Release workflow' do
 
         More notes after the blank line.
 
+        A release note before a source tag.
+          <SOURCE src="example.webm"
+            type="video/webm">
+        ## Example ATX heading inside a source block
+        Example Setext heading inside a source block
+        --------------------------------------------
+
         - A release note with a continuation
           that stays in the list.
         ---
