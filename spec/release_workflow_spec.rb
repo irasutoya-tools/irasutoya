@@ -90,6 +90,19 @@ RSpec.describe 'Release workflow' do
 
         More notes after the HTML block.
 
+          <DIV class="example">
+        ## Example ATX heading inside a div
+        Example Setext heading inside a div
+        -----------------------------------
+        </DIV>
+        ## Still inside the Markdown HTML block
+
+        More notes after the blank line.
+
+        <custom-element data-example="a>b">
+        ## Example heading inside a custom element
+        </custom-element>
+
             Indented code example
         ---
 
@@ -111,6 +124,7 @@ RSpec.describe 'Release workflow' do
 
         #{expected_notes}
           Older release
+          <span>
           2. Maintenance update
               Compatibility details
           -------------

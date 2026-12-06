@@ -1,5 +1,16 @@
 # frozen_string_literal: true
 
+HTML_BLOCK_TAGS = %w[
+  address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt
+  fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link
+  main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead
+  title tr track ul
+].freeze
+HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
+HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
+HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
+HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
+
 def release_heading_indices(lines)
   closing_fence = nil
   closing_html = nil
@@ -8,7 +19,7 @@ def release_heading_indices(lines)
     line = lines[index]
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
-    elsif (closing_html ||= html_block_end(line))
+    elsif (closing_html ||= html_block_end(line, continuing: !paragraph_start.nil?))
       closing_html = nil if closing_html.match?(line)
     elsif (opening_fence = line.match(/\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/))
       markers = opening_fence[1] || opening_fence[2]
@@ -28,11 +39,19 @@ def release_heading_indices(lines)
   end
 end
 
-def html_block_end(line)
-  return /--!?>/ if line.match?(/\A {0,3}<!--/)
+def html_block_end(line, continuing:)
+  opening = line.chomp[/\A {0,3}(<.*)/, 1]
+  return unless opening
 
-  tag = line[/\A {0,3}<(pre|script|style|textarea)(?=[ \t>]|\r?\n?\z)/i, 1]
-  %r{</#{tag}>}i if tag
+  return /--!?>/ if opening.start_with?('<!--')
+  return /\?>/ if opening.start_with?('<?')
+  return /\]\]>/ if opening.start_with?('<![CDATA[')
+  return />/ if opening.match?(/\A<![A-Za-z]/)
+
+  tag = opening[/\A<(pre|script|style|textarea)(?=[ \t>]|\z)/i, 1]
+  return %r{</#{tag}>}i if tag
+
+  HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
 end
 
 def paragraph_line?(line, continuing:)
