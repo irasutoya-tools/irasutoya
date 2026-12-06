@@ -117,7 +117,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a GIF above the decoded pixel budget before validating frames and preserves the destination' do
+  it 'rejects a GIF with an oversized logical screen and a one-pixel frame, preserving the destination' do
     body = File.binread('spec/files/images/pixel.gif')
     body[6, 4] = [8192, 5121].pack('v2')
 
@@ -675,7 +675,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a WebP animation above the decoded pixel budget before validating frames and preserves the destination' do
+  it 'rejects a WebP animation with an oversized canvas and a one-pixel frame, preserving the destination' do
     chunks = animation_header.dup
     chunks[12, 6] = [8191, 5120].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
     chunks += 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
