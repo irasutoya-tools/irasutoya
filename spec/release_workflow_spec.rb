@@ -174,6 +174,8 @@ RSpec.describe 'Release workflow' do
     expected_notes = <<~MARKDOWN
       ## [2.0.5] - 2026-12-01
 
+      A visible release note.
+
       - <!-- --!>
         ## List comment example
         -->
@@ -187,6 +189,36 @@ RSpec.describe 'Release workflow' do
       output, status = run_step(validation_step, directory)
       expect(status).to be_success, output
       expect(output).to eq(expected_notes)
+    end
+  end
+
+  {
+    'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
+    'a visible note following a comment on the same line' => "<!-- Placeholder --> A visible release note.\n",
+    'a visible note after another comment on the closing line' =>
+      "<!-- Draft --!>\nHidden note.\n--> <!-- Another comment --> A visible release note.\n",
+    'a visible note after consecutive multiline comments' => <<~MARKDOWN,
+      <!-- First comment
+      --> <!-- Second comment
+      ## Hidden heading
+      --> A visible release note.
+    MARKDOWN
+    'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n"
+  }.each do |kind, notes|
+    it "preserves #{kind} in CI and the job summary" do
+      expected_notes = "## [2.0.5] - 2026-12-01\n\n#{notes}"
+
+      with_proposed_release("#{expected_notes}\n## Older release\n- Older note.\n") do |directory|
+        Tempfile.create do |summary|
+          output, status = run_step(validation_step, directory)
+          expect(status).to be_success, output
+          expect(output).to eq(expected_notes)
+
+          output, status = run_step(notes_step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+          expect(status).to be_success, output
+          expect(summary.read).to eq(expected_notes)
+        end
+      end
     end
   end
 
@@ -448,6 +480,35 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
+    'multiline comment followed by a comment on the closing line' =>
+      "## [2.0.5] - 2026-12-01\n\n<!-- Draft --!>\nHidden note.\n--> <!-- Another comment -->\n",
+    'consecutive comments with a multiline second comment' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      <!-- First comment --> <!--
+      - Hidden note.
+      ## Hidden heading
+      -->
+    MARKDOWN
+    'multiline comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      <!--
+      ## Hidden heading
+
+      - Hidden note.
+      -->
+    MARKDOWN
+    'list and quote comments only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      - <!--
+        Hidden list note.
+        -->
+
+      > <!-- Hidden quoted note. -->
+    MARKDOWN
     'empty list item before an indented Setext heading' =>
       "## [2.0.5] - 2026-12-01\n\n-\n\n  Older release\n  -------------\n- Older note.\n",
     'empty before a Setext heading' => "## [2.0.5] - 2026-12-01\n\nOlder release\n-------------\n- Older note.\n\n",
