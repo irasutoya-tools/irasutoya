@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
-require 'tempfile'
 require_relative 'access_acl'
 require_relative 'image_validator'
 
 module Irasutoya
+  autoload :ImageStaging, 'irasutoya/image_staging'
+
   class Irasuto
     include Modules::HasDocumentFetcher
     include Modules::HasListPageParser
@@ -64,9 +65,9 @@ module Irasutoya
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = resolve_download_destination(path)
-      Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
+      ImageStaging.publish(destination) do |file|
         bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        replace_download(file, destination)
+        apply_download_permissions(file, destination)
         bytes
       end
     end
@@ -236,30 +237,28 @@ module Irasutoya
       bytes
     end
 
-    def replace_download(source, destination)
+    def apply_download_permissions(source, destination)
       existing = open_download_destination(destination)
       if existing
         preserve_download_permissions(source, existing)
       else
         source.chmod(0o666 & ~File.umask)
       end
-      source.close
-      File.rename(source.path, destination)
     ensure
       existing&.close
     end
 
     def preserve_download_permissions(source, existing)
       stat = existing.stat
-      preserve_download_ownership(source.path, stat)
+      preserve_download_ownership(source, stat)
       AccessACL.preserve(existing, source, stat.mode & 0o777)
     end
 
-    def preserve_download_ownership(path, stat)
-      replacement = File.stat(path)
+    def preserve_download_ownership(source, stat)
+      replacement = source.stat
       uid = stat.uid if AccessACL::LINUX && replacement.uid != stat.uid
       gid = stat.gid if replacement.gid != stat.gid
-      File.chown(uid, gid, path) if uid || gid
+      source.chown(uid, gid) if uid || gid
     end
 
     def open_download_destination(path)

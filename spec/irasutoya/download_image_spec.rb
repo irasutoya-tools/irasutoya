@@ -861,15 +861,39 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the access permissions of an existing image when replacing it' do
-    body = png
+  it 'publishes the validated image when a writer replaces the visible staging path' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      File.chmod(0o777, dir)
+      allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+        staging = Dir.glob(File.join(dir, '.irasuto-image-*')).fetch(0)
+        write.call(png)
+        File.rename(staging, File.join(dir, 'moved'))
+        if File.directory?(File.join(dir, 'moved'))
+          Dir.mkdir(staging)
+          File.binwrite(File.join(staging, 'image'), 'unvalidated image')
+        else
+          File.binwrite(staging, 'unvalidated image')
+        end
+        png.bytesize
+      end
+
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+    end
+  end
+
+  it 'atomically replaces the destination and preserves its access permissions' do
     with_destination do |path, _dir|
       File.chmod(0o640, path)
-      with_response("Content-Length: #{body.bytesize}", body) do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(body.bytesize)
-        expect(File.binread(path)).to eq(body)
-        expect(File.stat(path).mode & 0o777).to eq(0o640)
+        File.open(path, 'rb') do |existing|
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(existing.read).to eq('existing image')
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path).mode & 0o777).to eq(0o640)
+        end
       end
     end
   end
@@ -984,14 +1008,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     with_destination do |path, dir|
       File.chmod(0o660, path)
       original = File.stat(path)
-      temporary_path = %r{/\.irasuto-image-}
-      allow(File).to receive(:stat).and_call_original
-      allow(File).to receive(:stat).with(temporary_path).and_wrap_original do |stat, source|
-        stat.call(source).tap { |metadata| allow(metadata).to receive(:gid).and_return(original.gid + 1) }
-      end
-      allow(File).to receive(:chown).with(nil, original.gid, temporary_path) do |_, _, source|
-        expect(File.lstat(source).mode & 0o070).to eq(0)
-        raise Errno::EPERM
+      allow(image_validator).to receive(:valid?).and_wrap_original do |validate, file, bytes|
+        metadata = file.stat
+        allow(metadata).to receive(:gid).and_return(original.gid + 1)
+        allow(file).to receive(:stat).and_return(metadata)
+        expect(file).to receive(:chown).with(nil, original.gid) do
+          expect(file.stat.mode & 0o070).to eq(0)
+          raise Errno::EPERM
+        end
+        validate.call(file, bytes)
       end
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
