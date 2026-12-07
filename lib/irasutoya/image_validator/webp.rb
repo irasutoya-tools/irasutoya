@@ -183,8 +183,17 @@ module Irasutoya
 
           payload_end = file.pos + length
           return if payload_end + (length % 2) > end_offset
+          return if length.odd? && !webp_padding_valid?(file, payload_end)
 
           [type, length, payload_end]
+        end
+
+        def webp_padding_valid?(file, payload_end)
+          payload_start = file.pos
+          file.seek(payload_end)
+          padding = file.read(1)
+          file.seek(payload_start)
+          padding == "\0"
         end
 
         def webp_animation_valid?(file, end_offset, canvas)
