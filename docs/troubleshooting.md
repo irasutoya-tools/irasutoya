@@ -35,10 +35,15 @@ or an image URL also raises `ArgumentError`.
 ## Why did `download_image` raise `ArgumentError`?
 
 **Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
-The `index` keyword must be a valid index into `image_urls`. Check
-`illustration.image_urls.size` (or use the default `index: 0`) before
-downloading an image at another index. Downloads also raise `ArgumentError` when the image URL
-or a redirect points to a blocked address, such as a loopback, link-local, or private-network address.
+- **Image selection.** Check `illustration.image_urls` before choosing an index.
+  The default `index: 0` selects the first image, and `index: -1` selects the last.
+  An index outside the array raises `ArgumentError`.
+- **Image URL.** The initial URL must use HTTPS. Every destination, including a
+  redirect target, must resolve only to public IP addresses. A blocked address,
+  such as a loopback, link-local, or private-network address, raises `ArgumentError`.
+  A redirect to a non-HTTPS URL raises `IOError`.
+- **Output path.** Choose a new file path or an existing regular file. If the path
+  is a symbolic link, the same rule applies to its target.
 
 ## Why did `download_image` raise `Irasutoya::ResponseTooLargeError`?
 
