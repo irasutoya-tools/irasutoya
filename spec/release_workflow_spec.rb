@@ -195,6 +195,8 @@ RSpec.describe 'Release workflow' do
   {
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
     'a visible note following a comment on the same line' => "<!-- Placeholder --> A visible release note.\n",
+    'a visible note after another comment on the closing line' =>
+      "<!-- Draft --!>\nHidden note.\n--> <!-- Another comment --> A visible release note.\n",
     'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n"
   }.each do |kind, notes|
     it "preserves #{kind} in CI and the job summary" do
@@ -473,6 +475,8 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
+    'multiline comment followed by a comment on the closing line' =>
+      "## [2.0.5] - 2026-12-01\n\n<!-- Draft --!>\nHidden note.\n--> <!-- Another comment -->\n",
     'multiline comment only' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 

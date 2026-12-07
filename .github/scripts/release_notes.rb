@@ -9,7 +9,6 @@ HTML_BLOCK_TAGS = %w[
 HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
 HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
 HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
-HTML_COMMENT_END = /-->/
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
@@ -155,7 +154,7 @@ def html_block_end(line, continuing:)
   opening = line.chomp[/\A {0,3}(<.*)/, 1]
   return unless opening
 
-  return HTML_COMMENT_END if opening.start_with?('<!--')
+  return :html_comment if opening.start_with?('<!--')
   return /\?>/ if opening.start_with?('<?')
   return /\]\]>/ if opening.start_with?('<![CDATA[')
   return />/ if opening.match?(/\A<![A-Za-z]/)
@@ -167,12 +166,23 @@ def html_block_end(line, continuing:)
 end
 
 def remaining_html_block(terminator, line)
-  closing = terminator.match(line)
-  if terminator == HTML_COMMENT_END
-    trailing_text = closing&.post_match.to_s.gsub(/<!--.*?(?:-->|\z)/, '')
-    yield if trailing_text.strip.empty?
+  return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
+
+  # Markdown comment blocks end at the first literal "-->".
+  closing = line.index('-->')
+  yield if closing.nil? || comment_tail_empty?(line, closing + 3)
+  :html_comment unless closing
+end
+
+def comment_tail_empty?(line, offset)
+  offset = line.match(/\G[ \t\r\n\v\f\0]*/, offset).end(0)
+  while line[offset, 4] == '<!--'
+    closing = line.index('-->', offset + 4)
+    return true unless closing
+
+    offset = line.match(/\G[ \t\r\n\v\f\0]*/, closing + 3).end(0)
   end
-  terminator unless closing
+  offset == line.length
 end
 
 def paragraph_line?(line, continuing:)
