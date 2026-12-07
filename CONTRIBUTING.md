@@ -14,8 +14,15 @@ bundle install --jobs 4
 
 ## Run the checks
 
-Install the TurboJPEG and libwebp shared libraries to run the decoder specs
-(the `libturbojpeg` and `libwebp7` packages on Ubuntu 24.04).
+Install the TurboJPEG and libwebp shared libraries for the decoder specs. On Linux,
+the POSIX ACL specs also use `setfacl` and `getfacl` from the `acl` package.
+On Ubuntu 24.04, install these dependencies before running the checks.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libturbojpeg libwebp7 acl
+```
+
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh
