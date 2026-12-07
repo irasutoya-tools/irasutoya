@@ -34,6 +34,20 @@ RSpec.describe Irasutoya::Irasuto, '.recent' do
     expect(described_class.recent(limit: 100)).to eq([])
   end
 
+  it 'returns no links when the feed entry is not an array' do
+    stub_html(stub_page_http, '{"feed":{"entry":{"title":{"$t":"Unexpected object"}}}}',
+              path: '/feeds/posts/summary?max-results=10&orderby=published&alt=json', content_type: 'application/json')
+
+    expect(described_class.recent).to eq([])
+  end
+
+  it 'raises a JSON parsing error for a truncated feed' do
+    stub_html(stub_page_http, '{"feed":{"entry":[',
+              path: '/feeds/posts/summary?max-results=10&orderby=published&alt=json', content_type: 'application/json')
+
+    expect { described_class.recent }.to raise_error(JSON::ParserError)
+  end
+
   it 'skips malformed entries and entries without a trusted alternate post URL' do
     stub_feed('recent_posts_malformed_entries.json', limit: 10)
 
