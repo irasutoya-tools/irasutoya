@@ -168,21 +168,17 @@ end
 def remaining_html_block(terminator, line)
   return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
 
-  # Markdown comment blocks end at the first literal "-->".
   closing = line.index('-->')
-  yield if closing.nil? || comment_tail_empty?(line, closing + 3)
-  :html_comment unless closing
-end
-
-def comment_tail_empty?(line, offset)
-  offset = line.match(/\G[ \t\r\n\v\f\0]*/, offset).end(0)
-  while line[offset, 4] == '<!--'
-    closing = line.index('-->', offset + 4)
-    return true unless closing
-
+  while closing
     offset = line.match(/\G[ \t\r\n\v\f\0]*/, closing + 3).end(0)
+    break if offset == line.length
+    return unless line[offset, 4] == '<!--'
+
+    closing = line.index('-->', offset + 4)
   end
-  offset == line.length
+
+  yield
+  :html_comment unless closing
 end
 
 def paragraph_line?(line, continuing:)
