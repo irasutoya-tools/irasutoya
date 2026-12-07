@@ -65,7 +65,9 @@ The downloader supports PNG (static only), JPEG, GIF (still or animated), and We
 It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
-Static PNG downloads reject images with more than 80 MiB of decompressed scanline data, including filter bytes.
+Static PNG downloads allow up to 41,943,040 pixels (width × height) and, independently,
+up to 80 MiB of decompressed scanline data, including filter bytes.
+Exceeding either limit raises `IOError` and preserves any existing destination file.
 Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
 GIF downloads allow up to 41,943,040 pixels in total, summed across all frame rectangles.
 The GIF logical screen may also contain up to 41,943,040 pixels, independently of the frame areas.
