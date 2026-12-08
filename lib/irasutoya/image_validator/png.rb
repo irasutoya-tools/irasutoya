@@ -133,12 +133,12 @@ module Irasutoya
             chunk = read_png_data_chunk(file, end_offset)
             return unless chunk
 
-            type, data = chunk
-            return [data, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
+            type, length, data = chunk
+            return [data, chunk_sizes['PLTE']&.div(3)] if data
             next unless %w[PLTE tRNS].include?(type)
-            return unless png_color_chunk_valid?(type, data.bytesize, ihdr, chunk_sizes)
+            return unless png_color_chunk_valid?(type, length, ihdr, chunk_sizes)
 
-            chunk_sizes[type] = data.bytesize
+            chunk_sizes[type] = length
           end
         end
 
@@ -160,9 +160,9 @@ module Irasutoya
         def read_png_remaining_data_chunks?(file, end_offset)
           idat_end = file.pos
           while (offset = file.pos) < end_offset
-            type, data = read_png_data_chunk(file, end_offset)
-            return false if !data || %w[PLTE tRNS].include?(type)
-            next unless type == 'IDAT'
+            type, _length, data = read_png_data_chunk(file, end_offset)
+            return false if !type || %w[PLTE tRNS].include?(type)
+            next unless data
             return false unless idat_end == offset
 
             yield data
@@ -189,6 +189,18 @@ module Irasutoya
         end
 
         def read_png_data_chunk(file, end_offset)
+          header = read_png_chunk_header(file, end_offset)
+          return unless header
+
+          type, length = header
+          return [type, length, nil] if type != 'IDAT' && png_metadata_crc_valid?(file, length, type)
+          return unless type == 'IDAT'
+
+          data = read_png_chunk_payload(file, length, type)
+          [type, length, data] if data
+        end
+
+        def read_png_chunk_header(file, end_offset)
           header = file.read(8).to_s
           length = header.unpack1('N')
           type = header.byteslice(4, 4)
@@ -197,8 +209,20 @@ module Irasutoya
           return if %w[acTL fcTL fdAT].include?(type)
           return if file.pos + length + 4 > end_offset
 
-          data = read_png_chunk_payload(file, length, type)
-          [type, data] if data
+          [type, length]
+        end
+
+        def png_metadata_crc_valid?(file, length, type)
+          crc = Zlib.crc32(type)
+          buffer = ''.b
+          while length.positive?
+            size = [length, 16 * 1024].min
+            return false unless file.read(size, buffer)&.bytesize == size
+
+            crc = Zlib.crc32(buffer, crc)
+            length -= size
+          end
+          crc == file.read(4).to_s.unpack1('N')
         end
 
         def read_png_chunk_payload(file, length, type)
