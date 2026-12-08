@@ -132,19 +132,21 @@ as needed and yield `IrasutoLink` objects. Use `take` or `find` to stop early, a
 
 **Unreleased.** `from_url` requires the [development version](#install-the-development-version).
 
-Pass an absolute post URL on `www.irasutoya.com` to `Irasutoya::Irasuto.from_url`.
-The URL can come from a pasted link or a previously selected illustration:
+Save this example as `open_illustration.rb`. Run `bundle exec ruby open_illustration.rb`
+followed by a saved or shared post URL.
 
 ```ruby
-saved_url = irasuto.url
-reopened = Irasutoya::Irasuto.from_url(saved_url)
+require 'irasutoya'
+
+reopened = Irasutoya::Irasuto.from_url(ARGV.fetch(0))
 puts reopened.title
 puts reopened.description
 puts reopened.image_url
 ```
 
-`from_url` raises `ArgumentError` for relative paths, URLs outside the trusted origin,
-and pages that load successfully but do not contain an illustration post.
+`from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port
+and no embedded credentials. It fetches the page over HTTPS. It raises `ArgumentError` for
+invalid URLs, URLs outside the trusted origin, and pages that lack a post title or usable image URL.
 
 ### Download an illustration
 
