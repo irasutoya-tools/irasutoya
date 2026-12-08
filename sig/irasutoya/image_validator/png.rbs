@@ -24,7 +24,9 @@ module Irasutoya
       private def self.read_png_remaining_data_chunks?: (image_io file, Integer end_offset) { (String) -> void } -> bool
       private def self.png_palette_size_valid?: (Integer size, String ihdr) -> bool
       private def self.png_transparency_size_valid?: (Integer size, String ihdr, Integer? palette_entries) -> bool
-      private def self.read_png_data_chunk: (image_io file, Integer end_offset) -> [String, String]?
+      private def self.read_png_data_chunk: (image_io file, Integer end_offset) -> [String, Integer, String?]?
+      private def self.read_png_chunk_header: (image_io file, Integer end_offset) -> [String, Integer]?
+      private def self.png_metadata_crc_valid?: (image_io file, Integer length, String type) -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
 
       class PngIndexedRows

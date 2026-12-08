@@ -19,6 +19,37 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  describe 'PNG metadata CRCs' do
+    let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
+    let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }
+    let(:comment) { png_chunk('tEXt', "Comment\0" + ('a' * (9 * 1024 * 1024))) }
+
+    it 'accepts a PNG with a 9 MiB comment using bounded reads' do
+      bytes = png.byteslice(0, 8) + ihdr + comment + idat + png.byteslice(-12, 12)
+      file = StringIO.new(bytes)
+      largest_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, size, *args|
+        largest_read = size if size > largest_read
+        read.call(size, *args)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(largest_read).to be <= 16 * 1024
+    end
+
+    it 'rejects an incorrect CRC on a comment after IDAT' do
+      comment.setbyte(-1, comment.getbyte(-1) ^ 1)
+      bytes = png.byteslice(0, 8) + ihdr + idat + comment + png.byteslice(-12, 12)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'rejects a truncated comment payload before an intact IEND' do
+      truncated_comment = comment.byteslice(0, comment.bytesize - 5)
+      bytes = png.byteslice(0, 8) + ihdr + idat + truncated_comment + png.byteslice(-12, 12)
+      expect(valid_image?(bytes)).to be(false)
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
