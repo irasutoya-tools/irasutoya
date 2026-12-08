@@ -28,12 +28,13 @@ Run the same tests, lint, formatting, type checks, and gem build used by [CI](.g
 ```sh
 bundle exec rspec
 bundle exec rubocop lib
-bundle exec rubocop --only Layout
+bundle exec rubocop --lint .github/scripts
+bundle exec rubocop --only Layout . .github/scripts
 bundle exec steep check --jobs=2
 gem build irasutoya.gemspec
 ```
 
-Run `bundle exec rubocop --fix-layout` to apply Ruby formatting corrections.
+Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/files/). When changing a parser, update or add a fixture and a spec if needed to cover the behavior.
 
