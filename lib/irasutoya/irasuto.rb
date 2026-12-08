@@ -146,6 +146,8 @@ module Irasutoya
 
       def load_initial_random_post(url)
         load_detail(url) if url
+      rescue PageLoader::InvalidDetailPageError
+        nil
       rescue OpenURI::HTTPError => e
         raise unless %w[404 410].include?(e.io.status.first)
 

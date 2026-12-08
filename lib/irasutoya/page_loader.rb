@@ -4,6 +4,8 @@ module Irasutoya
   class PageLimitExceededError < StandardError; end
 
   module PageLoader
+    class InvalidDetailPageError < ArgumentError; end
+
     DEFAULT_MAX_PAGES = 100
 
     def self.fetch_document(url, fetch:)
@@ -32,7 +34,9 @@ module Irasutoya
       parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
-      raise ArgumentError, 'URL does not point to an Irasutoya illustration post' if title.empty? || !image_urls.first
+      if title.empty? || !image_urls.first
+        raise InvalidDetailPageError, 'URL does not point to an Irasutoya illustration post'
+      end
 
       Irasuto.new(url: url, title: title, description: parsed.fetch(:description), image_urls: image_urls,
                   categories: parsed.fetch(:categories, []), published_on: parsed.fetch(:published_on, nil))
