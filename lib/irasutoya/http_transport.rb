@@ -36,13 +36,14 @@ module Irasutoya
     def read(length, *args)
       abort_chunk_cleanup
       # Net::HTTP passes a destination for payload reads and omits it for chunk terminators.
-      count_chunk_terminator(length) if args.empty?
-      begin
-        super # steep:ignore UnexpectedSuper
-      rescue ResponseTooLargeError, Zlib::Error => e
-        @chunk_read_error = e
-        raise
-      end
+      terminator = @framing_remaining && args.empty?
+      count_chunk_terminator(length) if terminator
+      result = super # steep:ignore UnexpectedSuper
+      validate_chunk_terminator(result) if terminator
+      result
+    rescue StandardError => e
+      @chunk_read_error = e if @framing_remaining && !args.empty?
+      raise
     end
 
     private
@@ -57,6 +58,13 @@ module Irasutoya
     def framing_limit_exceeded
       close
       raise ResponseTooLargeError, "HTTP chunk framing exceeds the #{MAX_FRAMING_BYTES}-byte limit"
+    end
+
+    def validate_chunk_terminator(bytes)
+      return if bytes == "\r\n"
+
+      close
+      raise Net::HTTPBadResponse, 'Invalid HTTP chunk terminator'
     end
 
     def abort_chunk_cleanup
