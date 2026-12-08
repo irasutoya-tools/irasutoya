@@ -16,6 +16,9 @@ RSpec.describe 'Release workflow' do
   let(:notes_step) do
     workflow.dig('jobs', 'push', 'steps').find { |step| step['name'] == 'Write release notes to the job summary' }
   end
+  let(:tag_step) do
+    workflow.dig('jobs', 'push', 'steps').find { |step| step['name'] == 'Verify release tag' }
+  end
 
   it 'runs on version tag pushes' do
     expect(workflow.fetch('on')).to eq('push' => { 'tags' => ['v*'] })
@@ -23,15 +26,14 @@ RSpec.describe 'Release workflow' do
 
   it 'accepts the gem version and rejects mismatched or malformed tags before publishing' do
     steps = workflow.dig('jobs', 'push', 'steps')
-    check = steps.find { |step| step['name'] == 'Verify release tag' }
     publish = steps.find { |step| step['uses']&.start_with?('rubygems/release-gem@') }
 
-    expect(steps.index(check)).to be < steps.index(publish)
+    expect(steps.index(tag_step)).to be < steps.index(publish)
     version = Gem::Specification.load(File.join(project, 'irasutoya.gemspec')).version
-    expect(run_tag_check(check, "v#{version}")).to be_success
+    expect(run_tag_check(tag_step, "v#{version}")).to be_success
     different_version = "v#{version.segments.first + 1}.0.0"
     ["v#{version}.1", "v#{version}.pre", different_version].each do |tag|
-      expect(run_tag_check(check, tag)).not_to be_success
+      expect(run_tag_check(tag_step, tag)).not_to be_success
     end
   end
 
@@ -161,6 +163,9 @@ RSpec.describe 'Release workflow' do
         output, status = run_step(validation_step, directory)
         expect(status).to be_success, output
         expect(output).to eq(expected_notes)
+
+        output, status = run_step(tag_step, directory, 'GITHUB_REF_NAME' => 'v2.0.5')
+        expect(status).to be_success, output
       end
     end
   end
@@ -168,6 +173,20 @@ RSpec.describe 'Release workflow' do
   it 'validates the current gemspec version in CI' do
     output, status = run_step(validation_step, project)
     expect(status).to be_success, output
+  end
+
+  it 'rejects a prerelease gemspec with matching nonempty notes and tag' do
+    version = '2.0.5.pre'
+    changelog = "## [#{version}] - 2026-12-08\n\n- Release note.\n"
+    with_proposed_release(changelog, version: version) do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).not_to be_success
+      expect(output).to include('must be a stable MAJOR.MINOR.PATCH version')
+
+      output, status = run_step(tag_step, directory, 'GITHUB_REF_NAME' => "v#{version}")
+      expect(status).not_to be_success
+      expect(output).to include('must be a stable version matching the gemspec')
+    end
   end
 
   it 'keeps comments in lists and quotes through the Markdown comment terminator' do
@@ -591,12 +610,11 @@ RSpec.describe 'Release workflow' do
     Open3.capture2e(env, 'bash', '-e', '-c', step.fetch('run'), chdir: directory)
   end
 
-  def with_proposed_release(changelog)
+  def with_proposed_release(changelog, version: '2.0.5')
     Dir.mktmpdir do |directory|
-      script = '.github/scripts/release_notes.rb'
-      FileUtils.mkdir_p(File.join(directory, File.dirname(script)))
-      FileUtils.cp(File.join(project, script), File.join(directory, script))
-      gemspec = "Gem::Specification.new { |spec| spec.version = '2.0.5' }\n"
+      FileUtils.mkdir_p(File.join(directory, '.github'))
+      FileUtils.cp_r(File.join(project, '.github/scripts'), File.join(directory, '.github'))
+      gemspec = "Gem::Specification.new { |spec| spec.version = #{version.inspect} }\n"
       File.write(File.join(directory, 'irasutoya.gemspec'), gemspec)
       File.write(File.join(directory, 'CHANGELOG.md'), changelog)
       yield directory
