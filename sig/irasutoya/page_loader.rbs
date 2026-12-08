@@ -3,6 +3,9 @@ module Irasutoya
   end
 
   module PageLoader
+    class InvalidDetailPageError < ArgumentError
+    end
+
     DEFAULT_MAX_PAGES: Integer
     type list_entry = { title: String, show_url: String, ?thumbnail_url: String? }
     type list_parser = ^(document: untyped) -> (Array[list_entry] | Enumerator::Lazy[list_entry, untyped])
