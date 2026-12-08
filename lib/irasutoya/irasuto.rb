@@ -91,27 +91,14 @@ module Irasutoya
 
       def search(query:, page: 0)
         with_fetch_timeout do
-          PageLoader.load_list(
-            search_url(query),
-            page: page,
-            fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: ->(document:) { parse_list_page(document: document) },
-            next_page_href: ->(document:) { parse_next_page_href(document: document) }
-          )
+          PageLoader.load_list(search_url(query), page: page, **listing_callbacks)
         end
       end
 
       def each_search_result(query:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
         return enum_for(:each_search_result, query: query, max_pages: max_pages) unless block
 
-        PageLoader.each_list_link(
-          search_url(query),
-          fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-          parse: ->(document:) { list_page_entries(document: document) },
-          next_page_href: ->(document:) { parse_next_page_href(document: document) },
-          max_pages: max_pages,
-          &block
-        )
+        PageLoader.each_list_link(search_url(query), max_pages: max_pages, **listing_callbacks(lazy: true), &block)
       end
 
       private

@@ -5,9 +5,14 @@ module Irasutoya
 
       type card = { title: String, show_url: String, thumbnail_url: String? }
 
-      module Methods
+      module Methods : HasDocumentFetcher::Methods
         def parse_list_page: (document: untyped) -> Array[PageLoader::list_entry]
         def parse_next_page_href: (document: untyped) -> String?
+        private def listing_callbacks: (?lazy: bool) -> {
+          fetch: ^(String) -> untyped,
+          parse: PageLoader::list_parser,
+          next_page_href: PageLoader::pagination_parser
+        }
         private def list_page_entries: (document: untyped) -> (Array[PageLoader::list_entry] | Enumerator::Lazy[card, untyped])
         private def list_page_cards: (document: untyped) -> Enumerator::Lazy[card, untyped]
       end
