@@ -106,7 +106,11 @@ module Irasutoya
       def recent_entries(limit)
         url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
         body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        entries = JSON.parse(body).fetch('feed')['entry']
+        feed_entries(JSON.parse(body).fetch('feed'))
+      end
+
+      def feed_entries(feed)
+        entries = feed['entry']
         entries.is_a?(Array) ? entries : []
       end
 
@@ -194,7 +198,7 @@ module Irasutoya
 
         index = Random.rand(count) + 1
         feed = index == 1 && first_feed ? first_feed : fetch_feed(index)
-        [feed.fetch('entry', []).first, count]
+        [feed_entries(feed).first, count]
       end
 
       def fetch_feed_count
