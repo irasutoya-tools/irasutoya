@@ -18,6 +18,14 @@ module Irasutoya
 
         private
 
+        def listing_callbacks(lazy: false)
+          {
+            fetch: ->(url) { fetch_page_and_parse(url) },
+            parse: ->(document:) { lazy ? list_page_entries(document: document) : parse_list_page(document: document) },
+            next_page_href: ->(document:) { parse_next_page_href(document: document) }
+          }
+        end
+
         def list_page_entries(document:)
           return parse_list_page(document: document) unless method(:parse_list_page).owner == Methods
 
