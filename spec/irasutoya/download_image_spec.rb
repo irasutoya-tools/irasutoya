@@ -1124,6 +1124,22 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
   end
 
+  it 'preserves the destination and closes a keep-alive connection when a chunk terminator is invalid' do
+    headers = "Content-Type: image/png\r\nTransfer-Encoding: chunked"
+    body = "#{png.bytesize.to_s(16)}\r\n#{png}\n\r0\r\n\r\n"
+
+    expect_failed_download(headers, body, Net::HTTPBadResponse, message: 'Invalid HTTP chunk terminator',
+                                                                connection: 'keep-alive')
+  end
+
+  it 'preserves an error raised while consuming a chunk before validating its terminator' do
+    error = RuntimeError.new('Could not consume the payload')
+    with_response('Transfer-Encoding: chunked', "2\r\nok\n\r0\r\n\r\n") do |url|
+      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 2) { raise error } }
+        .to raise_error(RuntimeError) { |raised| expect(raised).to equal(error) }
+    end
+  end
+
   %w[identity deflate].each do |encoding|
     it "preserves the destination and removes the temporary file when #{encoding} trailers exceed the framing limit" do
       stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
@@ -1488,7 +1504,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
+  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK', connection: 'close',
                     host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil, stall_connection: false)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
@@ -1497,7 +1513,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")
-        socket.write("HTTP/1.1 #{status}\r\nConnection: close\r\n#{headers}\r\n\r\n", body)
+        socket.write("HTTP/1.1 #{status}\r\nConnection: #{connection}\r\n#{headers}\r\n\r\n", body)
         after_write&.call(socket)
         socket.read unless close_after_write
       ensure
