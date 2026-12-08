@@ -289,13 +289,34 @@ def release_note_line?(line)
   !marker || !marker[:content].strip.empty?
 end
 
+def release_notes?(lines, note_indices, comment_lines)
+  note_indices.slice_after { |index| HTML_BLOCK_BLANK_LINE.match?(lines[index]) }.any? do |block_indices|
+    release_notes_in_block?(lines, block_indices, comment_lines)
+  end
+end
+
+def release_notes_in_block?(lines, note_indices, comment_lines)
+  markdown = lines[note_indices.first..note_indices.last].join
+  offset = definition_end = 0
+  note_indices.any? do |index|
+    line = lines[index]
+    line_start = offset
+    offset += line.length
+    next false if line_start < definition_end || comment_lines[index] || !release_note_line?(line)
+
+    definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
+    definition_end = definition.end(0) if definition
+    !definition
+  end
+end
+
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
 comment_lines = []
 start, finish = release_heading_indices(lines, comment_lines).drop_while { |index| !heading.match?(lines[index]) }
 note_indices = start ? (start + 1)...(finish || lines.length) : (0...0)
-has_notes = note_indices.any? { |index| !comment_lines[index] && release_note_line?(lines[index]) }
+has_notes = release_notes?(lines, note_indices, comment_lines)
 abort "CHANGELOG.md must contain release notes for #{version}." unless has_notes
 
 notes = lines[note_indices]

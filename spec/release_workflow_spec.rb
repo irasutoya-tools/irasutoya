@@ -193,6 +193,15 @@ RSpec.describe 'Release workflow' do
   end
 
   {
+    'a visible note using a reference link' => <<~MARKDOWN,
+      [project]:
+        <https://example.com/project>
+        "Project documentation"
+
+      See the [project][project] for details.
+    MARKDOWN
+    'reference-like text with trailing content' => "[project]: /project trailing text\n",
+    'a visible note after an incomplete reference title' => "[project]: /project\n\"Draft\n\nA visible note.\"\n",
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
     'a visible note following a comment on the same line' => "<!-- Placeholder --> A visible release note.\n",
     'a visible note after another comment on the closing line' =>
@@ -508,6 +517,20 @@ RSpec.describe 'Release workflow' do
         -->
 
       > <!-- Hidden quoted note. -->
+    MARKDOWN
+    'single-line link reference definition only' =>
+      "## [2.0.5] - 2026-12-01\n\n[project]: https://example.com/project\n",
+    'multiline link reference definitions and a comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      [project]: /project
+      [docs]:
+        <https://example.com/docs>
+        "Documentation for
+        the project"
+
+      <!-- Draft placeholder -->
+      [help]: /help
     MARKDOWN
     'empty list item before an indented Setext heading' =>
       "## [2.0.5] - 2026-12-01\n\n-\n\n  Older release\n  -------------\n- Older note.\n",
