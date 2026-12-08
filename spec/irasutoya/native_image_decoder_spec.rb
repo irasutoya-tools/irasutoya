@@ -43,6 +43,43 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  context 'with libwebp available' do
+    let(:decoder) { Irasutoya.const_get(:WebPDecoder) }
+    let(:alpha_pair) { "ALPH\x02\0\0\0\0\x40" + File.binread('spec/files/images/pixel.webp').byteslice(12..) }
+
+    before do
+      require 'irasutoya/webp_decoder'
+    rescue LoadError
+      skip 'libwebp is unavailable'
+    end
+
+    it 'rejects a second large lossless chunk before native decoding' do
+      chunk = File.binread('spec/files/images/large-lossless.webp').byteslice(12..)
+      expect(decoder).to receive(:valid?).with(anything, 8193, 4096).once.and_call_original
+
+      expect(valid_image?(webp_chunk('RIFF', 'WEBP' + chunk * 2))).to be(false)
+    end
+
+    it 'rejects a second alpha-paired image in an extended still before native decoding' do
+      expect(decoder).to receive(:valid?).with(anything, 1, 1).once.and_call_original
+
+      expect(valid_image?(extended_webp(alpha_pair * 2, 0x10))).to be(false)
+    end
+
+    it 'rejects a second lossy chunk within an animation frame before native decoding' do
+      chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+      expect(decoder).to receive(:valid?).with(anything, 1, 1).once.and_call_original
+
+      expect(valid_image?(animated_webp(chunk * 2))).to be(false)
+    end
+
+    it 'decodes the image in each valid animation frame' do
+      expect(decoder).to receive(:valid?).with(anything, 1, 1).twice.and_call_original
+
+      expect(valid_image?(animated_webp(alpha_pair, flags: 0x10))).to be(true)
+    end
+  end
+
   context 'without the WebP decoder' do
     before do
       loader = described_class.const_get(:Webp).const_get(:DECODER)

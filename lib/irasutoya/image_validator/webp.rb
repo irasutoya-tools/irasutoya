@@ -68,19 +68,21 @@ module Irasutoya
         def webp_chunks_valid?(file, end_offset, dimensions: nil)
           has_image = false
           while file.pos < end_offset
-            image = webp_chunk_result(file, end_offset, dimensions)
-            return false if image == false || (has_image && image == true)
+            image = webp_chunk_result(file, end_offset, dimensions, has_image: has_image)
+            return false if image == false
 
             has_image ||= image == true
           end
           has_image
         end
 
-        def webp_chunk_result(file, end_offset, dimensions)
+        def webp_chunk_result(file, end_offset, dimensions, has_image:)
           chunk = read_webp_chunk(file, end_offset)
           return false unless chunk
 
           type, length, payload_end = chunk
+          return false if has_image && ['ALPH', 'VP8 ', 'VP8L'].include?(type)
+
           return webp_alpha_frame_valid?(file, length, end_offset, dimensions) if type == 'ALPH'
 
           return webp_frame_valid?(file, chunk, dimensions) if ['VP8 ', 'VP8L'].include?(type)
