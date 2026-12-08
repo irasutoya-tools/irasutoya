@@ -27,10 +27,10 @@ jobs:
           ruby-version: .ruby-version
       - name: Verify release tag
         run: |
-          ruby -e '
+          ruby -r ./.github/scripts/release_version -e '
             tag = ENV.fetch("GITHUB_REF_NAME")
             version = Gem::Specification.load("irasutoya.gemspec").version.to_s
-            unless tag.match?(/\Av(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\z/) && tag == "v#{version}"
+            unless ReleaseVersion.stable?(version) && tag == "v#{version}"
               abort "Release tag #{tag.inspect} must be a stable version matching the gemspec (v#{version})."
             end
           '

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'release_version'
+
 HTML_BLOCK_TAGS = %w[
   address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt
   fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link
@@ -311,6 +313,8 @@ def release_notes_in_block?(lines, note_indices, comment_lines)
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
+abort "Gemspec version #{version.inspect} must be a stable MAJOR.MINOR.PATCH version." unless ReleaseVersion.stable?(version)
+
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
 comment_lines = []
