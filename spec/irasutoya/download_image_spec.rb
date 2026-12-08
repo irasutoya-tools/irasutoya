@@ -813,6 +813,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
     'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
+    'nonzero padding in a standalone lossless chunk' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(-1, 1) },
+    'nonzero padding in an ancillary chunk' => animation_header + 'TEST' + [1].pack('V') + "x\x01" +
+      lossless_frame,
+    'nonzero padding in an animation frame subchunk' => animation_header +
+      lossless_frame.dup.tap { |frame| frame.setbyte(-1, 1) },
     'an animation frame after a still image' => vp8l_chunk + lossless_frame,
     'top-level still image data after an animation frame' => animation_header + lossless_frame + vp8l_chunk,
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)
@@ -861,15 +866,39 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'preserves the access permissions of an existing image when replacing it' do
-    body = png
+  it 'publishes the validated image when a writer replaces the visible staging path' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      File.chmod(0o777, dir)
+      allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+        staging = Dir.glob(File.join(dir, '.irasuto-image-*')).fetch(0)
+        write.call(png)
+        File.rename(staging, File.join(dir, 'moved'))
+        if File.directory?(File.join(dir, 'moved'))
+          Dir.mkdir(staging)
+          File.binwrite(File.join(staging, 'image'), 'unvalidated image')
+        else
+          File.binwrite(staging, 'unvalidated image')
+        end
+        png.bytesize
+      end
+
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+    end
+  end
+
+  it 'atomically replaces the destination and preserves its access permissions' do
     with_destination do |path, _dir|
       File.chmod(0o640, path)
-      with_response("Content-Length: #{body.bytesize}", body) do |url|
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(body.bytesize)
-        expect(File.binread(path)).to eq(body)
-        expect(File.stat(path).mode & 0o777).to eq(0o640)
+        File.open(path, 'rb') do |existing|
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(existing.read).to eq('existing image')
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path).mode & 0o777).to eq(0o640)
+        end
       end
     end
   end
@@ -1016,14 +1045,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     with_destination do |path, dir|
       File.chmod(0o660, path)
       original = File.stat(path)
-      temporary_path = %r{/\.irasuto-image-}
-      allow(File).to receive(:stat).and_call_original
-      allow(File).to receive(:stat).with(temporary_path).and_wrap_original do |stat, source|
-        stat.call(source).tap { |metadata| allow(metadata).to receive(:gid).and_return(original.gid + 1) }
-      end
-      allow(File).to receive(:chown).with(nil, original.gid, temporary_path) do |_, _, source|
-        expect(File.lstat(source).mode & 0o070).to eq(0)
-        raise Errno::EPERM
+      allow(image_validator).to receive(:valid?).and_wrap_original do |validate, file, bytes|
+        metadata = file.stat
+        allow(metadata).to receive(:gid).and_return(original.gid + 1)
+        allow(file).to receive(:stat).and_return(metadata)
+        expect(file).to receive(:chown).with(nil, original.gid) do
+          expect(file.stat.mode & 0o070).to eq(0)
+          raise Errno::EPERM
+        end
+        validate.call(file, bytes)
       end
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
@@ -1063,6 +1093,29 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(Dir.children(dir)).to eq(['image.png'])
       end
     end
+  end
+
+  it 'creates a new image when the existing destination disappears just before it is opened' do
+    previous_umask = File.umask(0o027)
+    with_destination do |path, dir|
+      File.chmod(0o600, path)
+      allow(File).to receive(:open).and_call_original
+      flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
+      expect(File).to receive(:open).with(path, flags).and_wrap_original do |open, *args|
+        File.unlink(path)
+        open.call(*args)
+      end
+
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+      end
+      expect(File.binread(path)).to eq(png)
+      expect(File.stat(path).mode & 0o777).to eq(0o640)
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  ensure
+    File.umask(previous_umask)
   end
 
   it 'updates the target of a relative symbolic link while preserving the link' do
@@ -1154,6 +1207,22 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination and removes the temporary file when chunked gzip decoding fails' do
     headers = "Content-Encoding: gzip\r\nTransfer-Encoding: chunked"
     expect_failed_download(headers, "4\r\noops", Zlib::DataError)
+  end
+
+  it 'preserves the destination and closes a keep-alive connection when a chunk terminator is invalid' do
+    headers = "Content-Type: image/png\r\nTransfer-Encoding: chunked"
+    body = "#{png.bytesize.to_s(16)}\r\n#{png}\n\r0\r\n\r\n"
+
+    expect_failed_download(headers, body, Net::HTTPBadResponse, message: 'Invalid HTTP chunk terminator',
+                                                                connection: 'keep-alive')
+  end
+
+  it 'preserves an error raised while consuming a chunk before validating its terminator' do
+    error = RuntimeError.new('Could not consume the payload')
+    with_response('Transfer-Encoding: chunked', "2\r\nok\n\r0\r\n\r\n") do |url|
+      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 2) { raise error } }
+        .to raise_error(RuntimeError) { |raised| expect(raised).to equal(error) }
+    end
   end
 
   %w[identity deflate].each do |encoding|
@@ -1520,7 +1589,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK',
+  def with_response(headers, body, close_after_write: false, after_write: nil, status: '200 OK', connection: 'close',
                     host: 'images.example', ip: '8.8.8.8', unreachable_ip: nil, stall_connection: false)
     TCPServer.open('127.0.0.1', 0) do |server|
       port = server.addr[1]
@@ -1529,7 +1598,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       worker = Thread.new do
         socket = server.accept
         socket.gets("\r\n\r\n")
-        socket.write("HTTP/1.1 #{status}\r\nConnection: close\r\n#{headers}\r\n\r\n", body)
+        socket.write("HTTP/1.1 #{status}\r\nConnection: #{connection}\r\n#{headers}\r\n\r\n", body)
         after_write&.call(socket)
         socket.read unless close_after_write
       ensure

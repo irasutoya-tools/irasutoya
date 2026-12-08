@@ -19,6 +19,37 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  describe 'PNG metadata CRCs' do
+    let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
+    let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }
+    let(:comment) { png_chunk('tEXt', "Comment\0" + ('a' * (9 * 1024 * 1024))) }
+
+    it 'accepts a PNG with a 9 MiB comment using bounded reads' do
+      bytes = png.byteslice(0, 8) + ihdr + comment + idat + png.byteslice(-12, 12)
+      file = StringIO.new(bytes)
+      largest_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, size, *args|
+        largest_read = size if size > largest_read
+        read.call(size, *args)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(largest_read).to be <= 16 * 1024
+    end
+
+    it 'rejects an incorrect CRC on a comment after IDAT' do
+      comment.setbyte(-1, comment.getbyte(-1) ^ 1)
+      bytes = png.byteslice(0, 8) + ihdr + idat + comment + png.byteslice(-12, 12)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'rejects a truncated comment payload before an intact IEND' do
+      truncated_comment = comment.byteslice(0, comment.bytesize - 5)
+      bytes = png.byteslice(0, 8) + ihdr + idat + truncated_comment + png.byteslice(-12, 12)
+      expect(valid_image?(bytes)).to be(false)
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
@@ -156,6 +187,46 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG filter boundaries' do
+    [1, 2].each do |width|
+      stride = width + 1
+      height = 10_000
+
+      it "checks filters around an inflater chunk boundary with stride #{stride}" do
+        rows = (0..4).map { |filter| [filter].pack('C') + "\n\xff".b.byteslice(0, width) }
+        scanlines = rows.join * (height / rows.size)
+        inflater = Zlib::Inflate.new
+        boundary = nil
+        inflater.inflate(Zlib.deflate(scanlines)) { |chunk| boundary ||= chunk.bytesize }
+        expect(boundary).to be < scanlines.bytesize
+        first_row = (boundary + stride - 1) / stride
+        expect(valid_image?(grayscale_png(width, height, scanlines))).to be(true)
+
+        [first_row - 1, first_row].each do |row_index|
+          invalid = scanlines.dup
+          invalid.setbyte(row_index * stride, 5)
+          expect(valid_image?(grayscale_png(width, height, invalid))).to be(false)
+        end
+      ensure
+        inflater&.close
+      end
+    end
+
+    it 'checks filter offsets at the start of each nonempty Adam7 pass' do
+      passes = [[2, 1], [2, 1], [2, 2], [3, 1], [2, 3], [4, 2]]
+      scanlines = passes.map { |stride, rows| ("\x04".b + ("\xff".b * (stride - 1))) * rows }.join
+      expect(valid_image?(grayscale_png(3, 5, scanlines, interlace: 1))).to be(true)
+
+      pass_start = 0
+      passes.each do |stride, rows|
+        invalid = scanlines.dup
+        invalid.setbyte(pass_start, 255)
+        expect(valid_image?(grayscale_png(3, 5, invalid, interlace: 1))).to be(false)
+        pass_start += stride * rows
+      end
+    end
+  end
+
   [0, 32_767, nil].each do |invalid_position|
     behavior = invalid_position ? "rejects an invalid index at #{invalid_position}" : 'accepts an Up-filtered row'
     it "#{behavior} when the unfiltered row spans inflater chunks" do
@@ -207,6 +278,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   def valid_image?(bytes)
     described_class.valid?(StringIO.new(bytes), bytes.bytesize)
+  end
+
+  def grayscale_png(width, height, scanlines, interlace: 0)
+    ihdr = [width, height, 8, 0, 0, 0, interlace].pack('NNCCCCC')
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
   end
 
   def png_chunk(type, data)

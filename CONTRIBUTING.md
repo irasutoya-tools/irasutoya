@@ -14,19 +14,27 @@ bundle install --jobs 4
 
 ## Run the checks
 
-Install the TurboJPEG and libwebp shared libraries to run the decoder specs
-(the `libturbojpeg` and `libwebp7` packages on Ubuntu 24.04).
+Install the TurboJPEG and libwebp shared libraries for the decoder specs. On Linux,
+the POSIX ACL specs also use `setfacl` and `getfacl` from the `acl` package.
+On Ubuntu 24.04, install these dependencies before running the checks.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libturbojpeg libwebp7 acl
+```
+
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh
 bundle exec rspec
 bundle exec rubocop lib
-bundle exec rubocop --only Layout
+bundle exec rubocop --lint .github/scripts
+bundle exec rubocop --only Layout . .github/scripts
 bundle exec steep check --jobs=2
 gem build irasutoya.gemspec
 ```
 
-Run `bundle exec rubocop --fix-layout` to apply Ruby formatting corrections.
+Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/files/). When changing a parser, update or add a fixture and a spec if needed to cover the behavior.
 

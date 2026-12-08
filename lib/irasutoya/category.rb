@@ -53,25 +53,13 @@ module Irasutoya
     end
 
     def fetch_irasuto_links
-      PageLoader.load_list(
-        list_url,
-        fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-        parse: ->(document:) { parse_list_page(document: document) },
-        next_page_href: ->(document:) { parse_next_page_href(document: document) }
-      )
+      PageLoader.load_list(list_url, **listing_callbacks)
     end
 
     def each_irasuto_link(max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
       return enum_for(:each_irasuto_link, max_pages: max_pages) unless block
 
-      PageLoader.each_list_link(
-        list_url,
-        fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-        parse: ->(document:) { list_page_entries(document: document) },
-        next_page_href: ->(document:) { parse_next_page_href(document: document) },
-        max_pages: max_pages,
-        &block
-      )
+      PageLoader.each_list_link(list_url, max_pages: max_pages, **listing_callbacks(lazy: true), &block)
     end
   end
 end

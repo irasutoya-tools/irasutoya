@@ -68,19 +68,21 @@ module Irasutoya
         def webp_chunks_valid?(file, end_offset, dimensions: nil)
           has_image = false
           while file.pos < end_offset
-            image = webp_chunk_result(file, end_offset, dimensions)
-            return false if image == false || (has_image && image == true)
+            image = webp_chunk_result(file, end_offset, dimensions, has_image: has_image)
+            return false if image == false
 
             has_image ||= image == true
           end
           has_image
         end
 
-        def webp_chunk_result(file, end_offset, dimensions)
+        def webp_chunk_result(file, end_offset, dimensions, has_image:)
           chunk = read_webp_chunk(file, end_offset)
           return false unless chunk
 
           type, length, payload_end = chunk
+          return false if has_image && ['ALPH', 'VP8 ', 'VP8L'].include?(type)
+
           return webp_alpha_frame_valid?(file, length, end_offset, dimensions) if type == 'ALPH'
 
           return webp_frame_valid?(file, chunk, dimensions) if ['VP8 ', 'VP8L'].include?(type)
@@ -183,8 +185,17 @@ module Irasutoya
 
           payload_end = file.pos + length
           return if payload_end + (length % 2) > end_offset
+          return if length.odd? && !webp_padding_valid?(file, payload_end)
 
           [type, length, payload_end]
+        end
+
+        def webp_padding_valid?(file, payload_end)
+          payload_start = file.pos
+          file.seek(payload_end)
+          padding = file.read(1)
+          file.seek(payload_start)
+          padding == "\0"
         end
 
         def webp_animation_valid?(file, end_offset, canvas)

@@ -177,6 +177,22 @@ RSpec.describe 'Page loading overrides' do
 
       include_examples 'list loading with receiver overrides'
       include_examples 'a deadline for the fetch override'
+
+      it 'uses the receiver pagination override to follow the next category page' do
+        category_url = 'https://www.irasutoya.com/search/label/Cats'
+        category = receiver.class.new(title: 'Cats', list_url: category_url)
+        next_url = "#{category_url}?page=2"
+        next_document = Object.new
+        allow(category).to receive(:fetch_page_and_parse).with(category_url).and_return(document)
+        allow(category).to receive(:fetch_page_and_parse).with(next_url).and_return(next_document)
+        allow(category).to receive(:parse_next_page_href).with(document: document).and_return('?page=2')
+        allow(category).to receive(:parse_next_page_href).with(document: next_document).and_return(nil)
+        allow(category).to receive(:parse_list_page).with(document: document).and_return([])
+        entries = [{ title: 'Second page link', show_url: detail_url }]
+        allow(category).to receive(:parse_list_page).with(document: next_document).and_return(entries)
+
+        expect(category.each_irasuto_link.map(&:title)).to eq(['Second page link'])
+      end
     end
   end
 

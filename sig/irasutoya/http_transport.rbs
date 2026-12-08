@@ -14,7 +14,7 @@ module Irasutoya
 
   module ChunkedReadGuard : _ChunkSocket
     MAX_FRAMING_BYTES: Integer
-    @chunk_read_error: (ResponseTooLargeError | Zlib::Error)?
+    @chunk_read_error: StandardError?
     @framing_remaining: Integer?
 
     def with_chunk_framing_budget: [Result] () { () -> Result } -> Result
@@ -22,6 +22,7 @@ module Irasutoya
     def read: (Integer, *untyped) -> untyped
     private def count_chunk_terminator: (Integer) -> void
     private def framing_limit_exceeded: () -> bot
+    private def validate_chunk_terminator: (String) -> void
     private def abort_chunk_cleanup: () -> void
   end
 

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'release_version'
+
 HTML_BLOCK_TAGS = %w[
   address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt
   fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link
@@ -29,7 +31,7 @@ LINK_REFERENCE_DEFINITION = /
   [ \t]*(?:\r?\n|\z)
 /x
 
-def release_heading_indices(lines)
+def release_heading_indices(lines, comment_lines)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
@@ -46,6 +48,7 @@ def release_heading_indices(lines)
   quote_depth = 0
   lines.each_index.filter_map do |index|
     line = lines[index]
+    mark_comment = -> { comment_lines[index] = true }
     continuing_table = table
     table = false
     continuing_quote = quote_paragraph
@@ -63,17 +66,18 @@ def release_heading_indices(lines)
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
     content = list_indent && !blank && list_content(line, list_indent)
     closing_list_block = nil unless list_indent && (blank || content)
+    continuing_list = list_indent && (content || (blank && !list_paragraph.nil?))
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
-    elsif closing_html
-      closing_html = nil if block_closed?(closing_html, line)
-    elsif list_indent && (content || (blank && !list_paragraph.nil?))
+    elsif closing_html || (!continuing_list &&
+          (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?)))
+      closing_html = remaining_html_block(closing_html, line, &mark_comment)
+    elsif continuing_list
       list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
-        content || line, closing_list_block, closing_list_quote_block, nested_list, continuing: list_paragraph
+        content || line, closing_list_block, closing_list_quote_block, nested_list,
+        continuing: list_paragraph, &mark_comment
       )
       next
-    elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
-      closing_html = nil if block_closed?(closing_html, line)
     elsif (closing_fence = fence_end(line))
       # The opening fence starts a new block.
     elsif continuing_table && paragraph_line?(line, continuing: false)
@@ -92,7 +96,7 @@ def release_heading_indices(lines)
       end
     elsif paragraph_start && table_delimiter?(lines[index - 1], line)
       table = true
-    elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?))
+    elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?, &mark_comment))
       paragraph_start = nil
       list_indent, list_paragraph, closing_list_block, closing_list_quote_block, nested_list = item
       next
@@ -101,7 +105,7 @@ def release_heading_indices(lines)
     elsif quote_prefix
       quote_paragraph, closing_quote_block, closing_nested_quote_block, quoted_list = list_block_state(
         line[quote_prefix.length..], closing_quote_block, closing_nested_quote_block, quoted_list,
-        continuing: continuing_quote
+        continuing: continuing_quote, &mark_comment
       )
     elsif continuing_quote && paragraph_line?(line, continuing: true)
       quote_paragraph = true
@@ -152,7 +156,7 @@ def html_block_end(line, continuing:)
   opening = line.chomp[/\A {0,3}(<.*)/, 1]
   return unless opening
 
-  return '-->' if opening.start_with?('<!--')
+  return :html_comment if opening.start_with?('<!--')
   return /\?>/ if opening.start_with?('<?')
   return /\]\]>/ if opening.start_with?('<![CDATA[')
   return />/ if opening.match?(/\A<![A-Za-z]/)
@@ -163,8 +167,20 @@ def html_block_end(line, continuing:)
   HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
 end
 
-def block_closed?(terminator, line)
-  terminator.is_a?(String) ? line.include?(terminator) : terminator.match?(line)
+def remaining_html_block(terminator, line)
+  return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
+
+  closing = line.index('-->')
+  while closing
+    offset = line.match(/\G[ \t\r\n\v\f\0]*/, closing + 3).end(0)
+    break if offset == line.length
+    return unless line[offset, 4] == '<!--'
+
+    closing = line.index('-->', offset + 4)
+  end
+
+  yield
+  :html_comment unless closing
 end
 
 def paragraph_line?(line, continuing:)
@@ -177,7 +193,7 @@ def paragraph_line?(line, continuing:)
     !list_marker(line, continuing: continuing)
 end
 
-def list_item(line, continuing:)
+def list_item(line, continuing:, &mark_comment)
   marker = list_marker(line, continuing: continuing)
   return if !marker || THEMATIC_BREAK.match?(line)
 
@@ -188,27 +204,27 @@ def list_item(line, continuing:)
   return [width + 1, nil] if content.strip.empty?
   return [width + 1, false] unless (1..4).cover?(padding)
 
-  [width + padding, *list_block_state(content, nil, nil, nil, continuing: false)]
+  [width + padding, *list_block_state(content, nil, nil, nil, continuing: false, &mark_comment)]
 end
 
-def list_block_state(content, closing_block, closing_quote_block, nested_list, continuing:)
-  if nested_list && (item = continue_nested_list(content, nested_list))
+def list_block_state(content, closing_block, closing_quote_block, nested_list, continuing:, &mark_comment)
+  if nested_list && (item = continue_nested_list(content, nested_list, &mark_comment))
     return [!!item[1], nil, nil, item]
   end
 
   continuing &&= nested_list.nil?
   quote_prefix = content[QUOTE_PREFIX] unless closing_block
   unless quote_prefix
-    item = list_item(content, continuing: continuing) unless closing_block
+    item = list_item(content, continuing: continuing, &mark_comment) unless closing_block
     return [!!item[1], nil, nil, item] if item
 
-    return block_state(content, closing_block, continuing: continuing)
+    return block_state(content, closing_block, continuing: continuing, &mark_comment)
   end
 
-  list_quote_block_state(content, quote_prefix, closing_quote_block, continuing: continuing)
+  list_quote_block_state(content, quote_prefix, closing_quote_block, continuing: continuing, &mark_comment)
 end
 
-def list_quote_block_state(content, quote_prefix, quoted_block, continuing:)
+def list_quote_block_state(content, quote_prefix, quoted_block, continuing:, &mark_comment)
   depth = quote_prefix.count('>')
   block_depth, terminator = quoted_block
   if block_depth && depth >= block_depth
@@ -218,26 +234,28 @@ def list_quote_block_state(content, quote_prefix, quoted_block, continuing:)
     terminator = nil
   end
 
-  paragraph, terminator = block_state(content[quote_prefix.length..], terminator, continuing: continuing)
+  paragraph, terminator = block_state(content[quote_prefix.length..], terminator, continuing: continuing, &mark_comment)
   [paragraph, nil, terminator && [depth, terminator]]
 end
 
-def continue_nested_list(line, item)
+def continue_nested_list(line, item, &mark_comment)
   indent, paragraph, closing_block, closing_quote_block, nested_list = item
   blank = HTML_BLOCK_BLANK_LINE.match?(line)
   return if blank && paragraph.nil?
 
   content = blank ? line : list_content(line, indent)
   if content
-    return [indent, *list_block_state(content, closing_block, closing_quote_block, nested_list, continuing: paragraph)]
+    state = list_block_state(content, closing_block, closing_quote_block, nested_list,
+                             continuing: paragraph, &mark_comment)
+    return [indent, *state]
   end
 
   item if paragraph && paragraph_line?(line, continuing: true) && !html_block_end(line, continuing: true)
 end
 
-def block_state(content, closing_block, continuing:)
+def block_state(content, closing_block, continuing:, &mark_comment)
   closing_block ||= html_block_end(content, continuing: continuing)
-  return [false, block_closed?(closing_block, content) ? nil : closing_block] if closing_block
+  return [false, remaining_html_block(closing_block, content, &mark_comment)] if closing_block
   return [false, nil] if continuing && SETEXT_LEVEL_TWO_UNDERLINE.match?(content)
 
   closing_fence = fence_end(content)
@@ -273,12 +291,41 @@ def release_note_line?(line)
   !marker || !marker[:content].strip.empty?
 end
 
+def release_notes?(lines, note_indices, comment_lines)
+  note_indices.slice_after { |index| HTML_BLOCK_BLANK_LINE.match?(lines[index]) }.any? do |block_indices|
+    release_notes_in_block?(lines, block_indices, comment_lines)
+  end
+end
+
+def release_notes_in_block?(lines, note_indices, comment_lines)
+  markdown = lines[note_indices.first..note_indices.last].join
+  offset = definition_end = 0
+  note_indices.any? do |index|
+    line = lines[index]
+    line_start = offset
+    offset += line.length
+    next false if line_start < definition_end || comment_lines[index] || !release_note_line?(line)
+
+    definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
+    definition_end = definition.end(0) if definition
+    !definition
+  end
+end
+
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
+unless ReleaseVersion.stable?(version)
+  abort "Gemspec version #{version.inspect} must be a stable MAJOR.MINOR.PATCH version."
+end
+
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
-start, finish = release_heading_indices(lines).drop_while { |index| !heading.match?(lines[index]) }
-notes = start ? lines[(start + 1)...finish] : []
+comment_lines = []
+start, finish = release_heading_indices(lines, comment_lines).drop_while { |index| !heading.match?(lines[index]) }
+note_indices = start ? (start + 1)...(finish || lines.length) : (0...0)
+has_notes = release_notes?(lines, note_indices, comment_lines)
+abort "CHANGELOG.md must contain release notes for #{version}." unless has_notes
+
+notes = lines[note_indices]
 last_note = notes.rindex { |line| !line.strip.empty? }
-abort "CHANGELOG.md must contain release notes for #{version}." unless notes.any? { |line| release_note_line?(line) }
 
 puts lines[start], notes[0..last_note]

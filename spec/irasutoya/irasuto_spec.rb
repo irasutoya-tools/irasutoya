@@ -299,6 +299,29 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       2.times { expect(described_class.random.url).to eq(show_url) }
     end
 
+    context 'when the entry collection is an object' do
+      let(:feed_count) { 1 }
+      let(:feed_body) do
+        'callback({"feed":{"openSearch$totalResults":{"$t":"1"},"entry":{"title":{"$t":"Unexpected object"}}}});'
+      end
+
+      it 'refreshes once and returns the illustration from the refreshed feed' do
+        body = File.read('spec/files/posts_summary.jsonp').sub('22312', '1')
+        expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(feed_response)
+        expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(jsonp_response(body))
+        expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).ordered
+
+        expect(described_class.random.url).to eq(show_url)
+      end
+
+      it 'reports the feed error when the refreshed collection is also an object' do
+        expect(page_http).to receive(:request_get).with(feed_path(1)).twice.and_yield(feed_response)
+        expect(page_http).not_to receive(:request_get).with(URI.parse(show_url).request_uri)
+
+        expect { described_class.random }.to raise_error(RuntimeError, 'Illustration feed has no usable post URL')
+      end
+    end
+
     context 'when the selected feed entry has no usable alternate URL' do
       let(:feed_count) { 1 }
       let(:feed_body) do
@@ -378,6 +401,7 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
 
       expect(described_class.random.title).to eq('太った少年のイラスト（肥満）')
       expect(page_http).to have_received(:request_get).with(target_path).once
+      expect(page_http).to have_received(:request_get).with(feed_path(1)).once
     end
 
     it 'raises a type error when the feed has no JSON payload' do
@@ -473,7 +497,7 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
     end
 
     context 'when the selected post fails to load' do
-      let(:missing_path) { '/deleted.html' }
+      let(:missing_path) { '/2014/03/deleted.html' }
       let(:feed_count) { 1 }
       let(:feed_body) { post_feed("https://www.irasutoya.com#{missing_path}") }
       let(:refreshed_response) { jsonp_response(post_feed(show_url)) }
@@ -500,6 +524,23 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
       it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
 
+      it 'loads the refreshed selection after the first post redirects to a listing' do
+        expect_listing_redirect(missing_path)
+        expect_feed_refresh
+        expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
+
+        expect(described_class.random.url).to eq(show_url)
+      end
+
+      it 'raises when the refreshed selection also redirects to a listing' do
+        expect_listing_redirect(missing_path)
+        expect_feed_refresh
+        expect_listing_redirect(URI.parse(show_url).request_uri)
+
+        expect { described_class.random }
+          .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
+      end
+
       it 'propagates the second missing response after one refresh' do
         expect_detail_error(missing_path, Net::HTTPNotFound, '404', 'Not Found')
         expect_feed_refresh
@@ -516,6 +557,18 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
 
       def expect_feed_refresh
         expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(refreshed_response)
+      end
+
+      def expect_listing_redirect(path)
+        redirect = Net::HTTPFound.new('1.1', '302', 'Found')
+        redirect['Location'] = '/search'
+        html = File.read('spec/files/list.html')
+        listing = Net::HTTPOK.new('1.1', '200', 'OK')
+        allow(listing).to receive(:body).and_return(html)
+        allow(listing).to receive(:read_body).and_yield(html)
+
+        expect(page_http).to receive(:request_get).with(path).once.ordered.and_yield(redirect)
+        expect(page_http).to receive(:request_get).with('/search').once.ordered.and_yield(listing).and_return(listing)
       end
 
       def post_feed(url)

@@ -73,8 +73,9 @@ RSpec.describe 'Illustration fetch deadlines' do
         image_urls: ["#{trusted_url}/broken.png", "#{trusted_url}/next.png"]
       )
       write_error = error_class.new
-      allow(Tempfile).to receive(:create).and_wrap_original do |create, *args, **kwargs, &download|
-        create.call(*args, **kwargs) do |file|
+      staging = Irasutoya.const_get(:ImageStaging)
+      allow(staging).to receive(:publish).and_wrap_original do |publish, destination, &download|
+        publish.call(destination) do |file|
           allow(file).to receive(:write).and_raise(write_error)
           download.call(file)
         end
@@ -89,7 +90,7 @@ RSpec.describe 'Illustration fetch deadlines' do
         expect(File.binread(path)).to eq('existing image')
         expect(Dir.children(dir)).to eq(['image.png'])
 
-        allow(Tempfile).to receive(:create).and_call_original
+        allow(staging).to receive(:publish).and_call_original
         expect(illustration.download_image(path, index: 1)).to eq(image.bytesize)
         expect(File.binread(path)).to eq(image)
       end

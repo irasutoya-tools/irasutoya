@@ -16,6 +16,7 @@ target :lib do
   library 'socket'
   library 'stringio'
   library 'tempfile'
+  library 'tmpdir'
   library 'timeout'
   library 'zlib'
   check 'lib'

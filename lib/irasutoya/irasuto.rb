@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
-require 'tempfile'
 require_relative 'access_acl'
 require_relative 'image_validator'
 
 module Irasutoya
+  autoload :ImageStaging, 'irasutoya/image_staging'
+
   class Irasuto
     include Modules::HasDocumentFetcher
     include Modules::HasListPageParser
@@ -64,9 +65,9 @@ module Irasutoya
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = resolve_download_destination(path)
-      Tempfile.create('.irasuto-image-', File.dirname(destination), binmode: true) do |file|
+      ImageStaging.publish(destination) do |file|
         bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        replace_download(file, destination)
+        apply_download_permissions(file, destination)
         bytes
       end
     end
@@ -91,27 +92,14 @@ module Irasutoya
 
       def search(query:, page: 0)
         with_fetch_timeout do
-          PageLoader.load_list(
-            search_url(query),
-            page: page,
-            fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: ->(document:) { parse_list_page(document: document) },
-            next_page_href: ->(document:) { parse_next_page_href(document: document) }
-          )
+          PageLoader.load_list(search_url(query), page: page, **listing_callbacks)
         end
       end
 
       def each_search_result(query:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
         return enum_for(:each_search_result, query: query, max_pages: max_pages) unless block
 
-        PageLoader.each_list_link(
-          search_url(query),
-          fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-          parse: ->(document:) { list_page_entries(document: document) },
-          next_page_href: ->(document:) { parse_next_page_href(document: document) },
-          max_pages: max_pages,
-          &block
-        )
+        PageLoader.each_list_link(search_url(query), max_pages: max_pages, **listing_callbacks(lazy: true), &block)
       end
 
       private
@@ -119,7 +107,11 @@ module Irasutoya
       def recent_entries(limit)
         url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
         body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        entries = JSON.parse(body).fetch('feed')['entry']
+        feed_entries(JSON.parse(body).fetch('feed'))
+      end
+
+      def feed_entries(feed)
+        entries = feed['entry']
         entries.is_a?(Array) ? entries : []
       end
 
@@ -155,6 +147,8 @@ module Irasutoya
 
       def load_initial_random_post(url)
         load_detail(url) if url
+      rescue PageLoader::InvalidDetailPageError
+        nil
       rescue OpenURI::HTTPError => e
         raise unless %w[404 410].include?(e.io.status.first)
 
@@ -207,7 +201,7 @@ module Irasutoya
 
         index = Random.rand(count) + 1
         feed = index == 1 && first_feed ? first_feed : fetch_feed(index)
-        [feed.fetch('entry', []).first, count]
+        [feed_entries(feed).first, count]
       end
 
       def fetch_feed_count
@@ -236,15 +230,13 @@ module Irasutoya
       bytes
     end
 
-    def replace_download(source, destination)
+    def apply_download_permissions(source, destination)
       existing = open_download_destination(destination)
       if existing
         preserve_download_permissions(source, existing)
       else
         apply_new_download_permissions(source, File.dirname(destination))
       end
-      source.close
-      File.rename(source.path, destination)
     ensure
       existing&.close
     end
@@ -263,15 +255,15 @@ module Irasutoya
 
     def preserve_download_permissions(source, existing)
       stat = existing.stat
-      preserve_download_ownership(source.path, stat)
+      preserve_download_ownership(source, stat)
       AccessACL.preserve(existing, source, stat.mode & 0o777)
     end
 
-    def preserve_download_ownership(path, stat)
-      replacement = File.stat(path)
+    def preserve_download_ownership(source, stat)
+      replacement = source.stat
       uid = stat.uid if AccessACL::LINUX && replacement.uid != stat.uid
       gid = stat.gid if replacement.gid != stat.gid
-      File.chown(uid, gid, path) if uid || gid
+      source.chown(uid, gid) if uid || gid
     end
 
     def open_download_destination(path)

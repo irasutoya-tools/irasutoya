@@ -50,6 +50,19 @@ RSpec.describe Irasutoya::Category do
     expect(http).not_to have_received(:request_get).with(next_path)
   end
 
+  it 'parses only the first card when taking one link' do
+    html = File.read('spec/files/category_first_page.html')
+    document = Nokogiri::HTML.parse(html)
+    unused_card = document.at_css('.box').dup
+    document.at_css('.box').add_next_sibling(unused_card)
+    expect(category).to receive(:fetch_page_and_parse).with(category.list_url).once.and_return(document)
+    card_parser = Irasutoya::Modules::HasListPageParser::PrivateMethods
+    expect(card_parser).to receive(:parse_card).once.and_call_original
+    expect(category).not_to receive(:parse_next_page_href)
+
+    expect(category.each_irasuto_link.take(1).map(&:title)).to eq(['Sleeping cat'])
+  end
+
   it 'yields the current category results and stops at an off-origin older link' do
     html = File.read('spec/files/category_first_page.html')
     html = html.sub(/href="\?[^"]+"/, 'href="//example.com/search/label/cat"')
