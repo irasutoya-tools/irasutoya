@@ -19,7 +19,12 @@ module Irasutoya
         [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]
       ]
       PNG_ADAM7_PASSES = adam7_passes.each(&:freeze).freeze
+      # Batch the strides with the most rows per chunk using binary, non-backtracking patterns.
+      PNG_FILTER_PATTERNS = (2..16).to_h do |stride|
+        [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
+      end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+      private_constant :PNG_FILTER_PATTERNS
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -124,7 +129,18 @@ module Irasutoya
           # Offsets are relative to the current output chunk.
           first_filter = pass_start.negative? ? pass_start % stride : pass_start
           last_byte = [pass_end, decoded.bytesize].min.to_i - 1
+          pattern = PNG_FILTER_PATTERNS[stride]
+          return png_filter_batch_valid?(decoded, first_filter, last_byte, stride, pattern) if pattern
+
           first_filter.step(last_byte, stride).all? { |position| decoded.getbyte(position)&.between?(0, 4) }
+        end
+
+        def png_filter_batch_valid?(decoded, first_filter, last_byte, stride, pattern)
+          return true if first_filter > last_byte
+
+          # End at the last filter byte, even if its row continues in the next chunk.
+          length = last_byte - first_filter
+          pattern.match?(decoded.byteslice(first_filter, length - (length % stride) + 1).to_s)
         end
 
         def read_png_first_idat(file, end_offset, ihdr)

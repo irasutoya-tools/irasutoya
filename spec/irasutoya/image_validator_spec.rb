@@ -187,6 +187,46 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG filter boundaries' do
+    [1, 2].each do |width|
+      stride = width + 1
+      height = 10_000
+
+      it "checks filters around an inflater chunk boundary with stride #{stride}" do
+        rows = (0..4).map { |filter| [filter].pack('C') + "\n\xff".b.byteslice(0, width) }
+        scanlines = rows.join * (height / rows.size)
+        inflater = Zlib::Inflate.new
+        boundary = nil
+        inflater.inflate(Zlib.deflate(scanlines)) { |chunk| boundary ||= chunk.bytesize }
+        expect(boundary).to be < scanlines.bytesize
+        first_row = (boundary + stride - 1) / stride
+        expect(valid_image?(grayscale_png(width, height, scanlines))).to be(true)
+
+        [first_row - 1, first_row].each do |row_index|
+          invalid = scanlines.dup
+          invalid.setbyte(row_index * stride, 5)
+          expect(valid_image?(grayscale_png(width, height, invalid))).to be(false)
+        end
+      ensure
+        inflater&.close
+      end
+    end
+
+    it 'checks filter offsets at the start of each nonempty Adam7 pass' do
+      passes = [[2, 1], [2, 1], [2, 2], [3, 1], [2, 3], [4, 2]]
+      scanlines = passes.map { |stride, rows| ("\x04".b + ("\xff".b * (stride - 1))) * rows }.join
+      expect(valid_image?(grayscale_png(3, 5, scanlines, interlace: 1))).to be(true)
+
+      pass_start = 0
+      passes.each do |stride, rows|
+        invalid = scanlines.dup
+        invalid.setbyte(pass_start, 255)
+        expect(valid_image?(grayscale_png(3, 5, invalid, interlace: 1))).to be(false)
+        pass_start += stride * rows
+      end
+    end
+  end
+
   [0, 32_767, nil].each do |invalid_position|
     behavior = invalid_position ? "rejects an invalid index at #{invalid_position}" : 'accepts an Up-filtered row'
     it "#{behavior} when the unfiltered row spans inflater chunks" do
@@ -238,6 +278,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   def valid_image?(bytes)
     described_class.valid?(StringIO.new(bytes), bytes.bytesize)
+  end
+
+  def grayscale_png(width, height, scanlines, interlace: 0)
+    ihdr = [width, height, 8, 0, 0, 0, interlace].pack('NNCCCCC')
+    idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+    png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + idat + png.byteslice(-12, 12)
   end
 
   def png_chunk(type, data)

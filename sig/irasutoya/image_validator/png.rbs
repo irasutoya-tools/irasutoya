@@ -6,6 +6,7 @@ module Irasutoya
       PNG_CHANNELS: Hash[Integer, Integer]
       PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
       PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
+      PNG_FILTER_PATTERNS: Hash[Integer, Regexp]
 
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file, String header, Integer bytes) -> bool
@@ -18,6 +19,7 @@ module Irasutoya
       private def self.png_indexed_rows: (String ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
       private def self.png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
       private def self.png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
+      private def self.png_filter_batch_valid?: (String decoded, Integer first_filter, Integer last_byte, Integer stride, Regexp pattern) -> bool
       private def self.read_png_first_idat: (image_io file, Integer end_offset, String ihdr) -> [String, Integer?]?
       private def self.png_color_chunk_valid?: (String type, Integer size, String ihdr, Hash[String, Integer] chunk_sizes) -> bool
       private def self.read_png_data_chunks?: (image_io file, Integer end_offset, String first_idat) { (String) -> void } -> bool
