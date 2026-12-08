@@ -66,18 +66,18 @@ def release_heading_indices(lines, comment_lines)
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
     content = list_indent && !blank && list_content(line, list_indent)
     closing_list_block = nil unless list_indent && (blank || content)
+    continuing_list = list_indent && (content || (blank && !list_paragraph.nil?))
     if closing_fence
       closing_fence = nil if closing_fence.match?(line)
-    elsif closing_html
+    elsif closing_html || (!continuing_list &&
+          (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?)))
       closing_html = remaining_html_block(closing_html, line, &mark_comment)
-    elsif list_indent && (content || (blank && !list_paragraph.nil?))
+    elsif continuing_list
       list_paragraph, closing_list_block, closing_list_quote_block, nested_list = list_block_state(
         content || line, closing_list_block, closing_list_quote_block, nested_list,
         continuing: list_paragraph, &mark_comment
       )
       next
-    elsif (closing_html = html_block_end(line, continuing: continuing_quote || !paragraph_start.nil?))
-      closing_html = remaining_html_block(closing_html, line, &mark_comment)
     elsif (closing_fence = fence_end(line))
       # The opening fence starts a new block.
     elsif continuing_table && paragraph_line?(line, continuing: false)
@@ -313,7 +313,9 @@ def release_notes_in_block?(lines, note_indices, comment_lines)
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
-abort "Gemspec version #{version.inspect} must be a stable MAJOR.MINOR.PATCH version." unless ReleaseVersion.stable?(version)
+unless ReleaseVersion.stable?(version)
+  abort "Gemspec version #{version.inspect} must be a stable MAJOR.MINOR.PATCH version."
+end
 
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
