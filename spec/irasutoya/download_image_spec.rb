@@ -813,6 +813,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
     'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
+    'nonzero padding in a standalone lossless chunk' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(-1, 1) },
+    'nonzero padding in an ancillary chunk' => animation_header + 'TEST' + [1].pack('V') + "x\x01" +
+      lossless_frame,
+    'nonzero padding in an animation frame subchunk' => animation_header +
+      lossless_frame.dup.tap { |frame| frame.setbyte(-1, 1) },
     'an animation frame after a still image' => vp8l_chunk + lossless_frame,
     'top-level still image data after an animation frame' => animation_header + lossless_frame + vp8l_chunk,
     'an animation frame without image data' => animation_header + 'ANMF' + [16].pack('V') + ("\0" * 16)

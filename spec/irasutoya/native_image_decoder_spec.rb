@@ -87,12 +87,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     {
-      'VP8' => ['pixel.webp', 0, '', 10],
-      'VP8L' => ['pixel-lossless.webp', 0, '', 5],
-      'VP8 with alpha' => ['pixel.webp', 0x10, "ALPH\x03\0\0\0\0xx\0", 10]
-    }.each do |format, (filename, flags, alpha, header_size)|
+      'VP8' => ['pixel.webp', 0, '', [8, 10]],
+      'VP8L' => ['pixel-lossless.webp', 0, '', [8, 1, 5]],
+      'VP8 with alpha' => ['pixel.webp', 0x10, "ALPH\x03\0\0\0\0xx\0", [8, 1, 8, 10]]
+    }.each do |format, (filename, flags, alpha, frame_reads)|
       [false, true].each do |animated|
-        it "reads only headers for #{animated ? 'animated' : 'extended'} #{format}" do
+        it "reads only headers and padding for #{animated ? 'animated' : 'extended'} #{format}" do
           frame_chunks = alpha + File.binread("spec/files/images/#{filename}").byteslice(12..)
           image = if animated
                     animated_webp(frame_chunks, flags: flags)
@@ -107,7 +107,6 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
           end
 
           expect(described_class.valid?(file, image.bytesize)).to be(true)
-          frame_reads = alpha.empty? ? [8, header_size] : [8, 8, header_size]
           expected_reads = animated ? [8] + ([8, 16] + frame_reads) * 2 : frame_reads
           expect(reads).to eq([16, 8, 10] + expected_reads)
         end
