@@ -1033,6 +1033,29 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'creates a new image when the existing destination disappears just before it is opened' do
+    previous_umask = File.umask(0o027)
+    with_destination do |path, dir|
+      File.chmod(0o600, path)
+      allow(File).to receive(:open).and_call_original
+      flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
+      expect(File).to receive(:open).with(path, flags).and_wrap_original do |open, *args|
+        File.unlink(path)
+        open.call(*args)
+      end
+
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
+        self.image_urls = [url]
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+      end
+      expect(File.binread(path)).to eq(png)
+      expect(File.stat(path).mode & 0o777).to eq(0o640)
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  ensure
+    File.umask(previous_umask)
+  end
+
   it 'updates the target of a relative symbolic link while preserving the link' do
     body = png
     with_destination do |path, dir|
