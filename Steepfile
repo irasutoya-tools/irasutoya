@@ -13,6 +13,7 @@ target :lib do
   library 'net-http'
   library 'open-uri'
   library 'openssl'
+  library 'securerandom'
   library 'socket'
   library 'stringio'
   library 'tempfile'

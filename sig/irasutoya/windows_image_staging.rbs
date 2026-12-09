@@ -1,0 +1,34 @@
+module Irasutoya
+  module WindowsImageStaging
+    extend FFI::Library
+
+    PRIVATE_DACL: String
+    REPLACE_EXISTING: Integer
+    FILE_LIST_DIRECTORY: Integer
+    SHARE_READ_WRITE: Integer
+    OPEN_EXISTING: Integer
+    BACKUP_SEMANTICS: Integer
+    PERSISTENT_ACLS: Integer
+    INVALID_HANDLE: Integer
+
+    class SecurityAttributes < FFI::Struct
+    end
+
+    def self.publish: [Result] (String destination) { (File) -> Result } -> Result
+    private def self.create_private_directory: (String path) -> void
+    private def self.with_locked_directory: [Result] (String path) { () -> Result } -> Result
+    private def self.verify_acl_support: (Integer handle) -> void
+    private def self.write_and_publish: [Result] (String source, String destination) { (File) -> Result } -> Result
+    private def self.wide: (String string) -> String
+    private def self.wide_path: (String path) -> String
+    private def self.check: (Integer status, String operation) -> void
+
+    def self.create_directory: (String path, FFI::Pointer attributes) -> Integer
+    def self.open_directory: (String path, Integer access, Integer sharing, nil, Integer disposition, Integer flags, nil) -> Integer
+    def self.volume_information: (Integer handle, nil, Integer volume_name_size, nil, nil, FFI::Pointer flags, nil, Integer filesystem_name_size) -> Integer
+    def self.close_handle: (Integer handle) -> Integer
+    def self.move_file: (String source, String destination, Integer flags) -> Integer
+    def self.convert_security_descriptor: (String descriptor, Integer revision, FFI::Pointer storage, nil) -> Integer
+    def self.local_free: (FFI::Pointer pointer) -> FFI::Pointer
+  end
+end
