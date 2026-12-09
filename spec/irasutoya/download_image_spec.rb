@@ -1051,6 +1051,33 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'downloads under a restrictive umask on Linux without procfs' do
+    skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
+
+    staging = Irasutoya.const_get(:ImageStaging)
+    allow(staging).to receive(:fchmodat).and_wrap_original do |chmod, *args|
+      result = chmod.call(*args)
+      unsupported = [Errno::ENOSYS::Errno, Errno::EINVAL::Errno, Errno::EOPNOTSUPP::Errno]
+      skip 'fchmodat with AT_EMPTY_PATH is unavailable' if result.negative? && unsupported.include?(FFI.errno)
+      result
+    end
+    allow(File).to receive(:chmod).and_call_original
+    allow(File).to receive(:chmod).with(anything, a_string_starting_with('/proc/self/fd/')).and_raise(Errno::ENOENT)
+
+    with_destination do |path, dir|
+      File.unlink(path)
+      with_response("Content-Length: #{png.bytesize}", png) do |url|
+        self.image_urls = [url]
+        previous_umask = File.umask(0o777)
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(File.stat(path).mode & 0o777).to eq(0)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      ensure
+        File.umask(previous_umask) if previous_umask
+      end
+    end
+  end
+
   [false, true].each do |replace_staging|
     failure = replace_staging ? 'leaves the substituted entry alone' : 'removes the staging directory'
     it "#{failure} when opening the staging directory fails" do

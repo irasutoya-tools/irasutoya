@@ -11,11 +11,15 @@ module Irasutoya
     OPEN_FLAGS = File::RDWR | File::CREAT | File::EXCL
     DIRECTORY_FLAGS = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
     LINUX_O_PATH = 0o10000000
+    LINUX_AT_EMPTY_PATH = 0x1000
 
     ffi_lib [FFI::Library::LIBC]
     attach_function :openat, :openat, %i[int string int varargs], :int, blocking: false
     attach_function :renameat, :renameat, %i[int string int string], :int, blocking: false
     attach_function :unlinkat, :unlinkat, %i[int string int], :int, blocking: false
+    if RUBY_PLATFORM.include?('linux')
+      attach_function :fchmodat, :fchmodat, %i[int string uint int], :int, blocking: false
+    end
 
     def self.publish(destination, &block)
       path = Dir.mktmpdir('.irasuto-image-', File.dirname(destination))
@@ -43,8 +47,19 @@ module Irasutoya
       # O_PATH pins the directory even when its owner has no read permission.
       File.open(path, LINUX_O_PATH | File::NOFOLLOW) do |directory|
         verify_staging_identity(stat, directory.stat)
-        File.chmod(mode, "/proc/self/fd/#{directory.fileno}")
+        chmod_linux_directory(directory.fileno, mode)
       end
+    end
+
+    def self.chmod_linux_directory(descriptor, mode)
+      return if fchmodat(descriptor, '', mode, LINUX_AT_EMPTY_PATH).zero?
+
+      errno = FFI.errno
+      unsupported = [Errno::EINVAL::Errno, Errno::ENOSYS::Errno, Errno::EOPNOTSUPP::Errno]
+      raise SystemCallError.new('restore image staging directory permissions', errno) unless unsupported.include?(errno)
+
+      # Older libc and kernel combinations need the procfs descriptor path.
+      File.chmod(mode, "/proc/self/fd/#{descriptor}")
     end
 
     def self.verify_staging_identity(expected, current)
@@ -81,8 +96,8 @@ module Irasutoya
       current.dev == expected.dev && current.ino == expected.ino
     end
 
-    private_class_method :verify_private_directory, :restore_owner_access, :verify_staging_identity,
-                         :write_and_publish, :remove_directory, :same_entry?
+    private_class_method :verify_private_directory, :restore_owner_access, :chmod_linux_directory,
+                         :verify_staging_identity, :write_and_publish, :remove_directory, :same_entry?
   end
 
   private_constant :ImageStaging
