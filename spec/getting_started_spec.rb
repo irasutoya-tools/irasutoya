@@ -16,7 +16,7 @@ RSpec.describe 'Getting started walkthrough' do
     other = double('other link', title: 'Kitten', show_url: 'https://example.com/kitten')
     expect(search_api).to receive(:search).with(query: '猫').and_return([first, other, other, double('fourth link')])
 
-    expected = "Cat\nhttps://example.com/cat\n" + "Kitten\nhttps://example.com/kitten\n" * 2 +
+    expected = "Cat\nhttps://example.com/cat\n" + ("Kitten\nhttps://example.com/kitten\n" * 2) +
                "Images for Cat:\nhttps://example.com/cat.png\n"
     expect { eval(script, binding, guide_path) }.to output(expected).to_stdout
   end

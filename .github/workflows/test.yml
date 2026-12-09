@@ -24,8 +24,8 @@ jobs:
         run: ruby .github/scripts/release_notes.rb
       - name: Run lint
         run: bundle exec rubocop lib
-      - name: Lint release scripts
-        run: bundle exec rubocop --lint .github/scripts
+      - name: Check Ruby lint across the repository
+        run: bundle exec rubocop --lint . .github/scripts
       - name: Check Ruby formatting
         run: bundle exec rubocop --only Layout . .github/scripts
   test:

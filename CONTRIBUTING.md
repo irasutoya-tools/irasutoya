@@ -28,7 +28,7 @@ Run the same tests, lint, formatting, type checks, and gem build used by [CI](.g
 ```sh
 bundle exec rspec
 bundle exec rubocop lib
-bundle exec rubocop --lint .github/scripts
+bundle exec rubocop --lint . .github/scripts
 bundle exec rubocop --only Layout . .github/scripts
 bundle exec steep check --jobs=2
 gem build irasutoya.gemspec
