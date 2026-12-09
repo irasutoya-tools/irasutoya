@@ -17,7 +17,7 @@ module Irasutoya
     PERSISTENT_ACLS = 8
     INVALID_HANDLE = -1
 
-    ffi_lib %w[kernel32 advapi32]
+    ffi_lib 'kernel32', 'advapi32'
     ffi_convention :stdcall
     attach_function :create_directory, :CreateDirectoryW, %i[buffer_in pointer], :int, blocking: false
     attach_function :open_directory, :CreateFileW,
