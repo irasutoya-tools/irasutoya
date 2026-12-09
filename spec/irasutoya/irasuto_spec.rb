@@ -524,12 +524,14 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
       it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
 
-      it 'loads the refreshed selection after the first post redirects to a listing' do
+      it 'loads the refreshed selection within the original deadline after a redirect to a listing' do
+        allow(Timeout).to receive(:timeout).and_call_original
         expect_listing_redirect(missing_path)
         expect_feed_refresh
         expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
 
         expect(described_class.random.url).to eq(show_url)
+        expect(Timeout).to have_received(:timeout).with(10, Irasutoya.const_get(:FetchDeadlineExceeded)).once
       end
 
       it 'raises when the refreshed selection also redirects to a listing' do
