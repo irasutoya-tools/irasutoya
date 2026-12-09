@@ -1078,6 +1078,31 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves an invalid staging directory substituted before the initial stat' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      moved = File.join(dir, 'moved')
+      replacement = File.join(dir, 'replacement')
+      Dir.mkdir(replacement)
+      File.chmod(0o755, replacement)
+      replacement_inode = File.stat(replacement).ino
+      allow(Dir).to receive(:mktmpdir).and_call_original
+      expect(Dir).to receive(:mktmpdir).with('.irasuto-image-', File.realpath(dir)).and_wrap_original do |create, *args|
+        staging = create.call(*args)
+        File.rename(staging, moved)
+        File.rename(replacement, staging)
+        staging
+      end
+
+      expect(illustration).not_to receive(:stream_image)
+      expect { illustration.download_image(path) }.to raise_error(IOError, 'Image staging directory is not private')
+      expect(File.binread(path)).to eq('existing image')
+      staging_entries = Dir.glob(File.join(dir, '.irasuto-image-*'))
+      expect(staging_entries.map { |entry| File.stat(entry).ino }).to eq([replacement_inode])
+      expect(Dir.children(moved)).to be_empty
+    end
+  end
+
   [false, true].each do |replace_staging|
     failure = replace_staging ? 'leaves the substituted entry alone' : 'removes the staging directory'
     it "#{failure} when opening the staging directory fails" do

@@ -23,8 +23,7 @@ module Irasutoya
 
     def self.publish(destination, &block)
       path = Dir.mktmpdir('.irasuto-image-', File.dirname(destination))
-      stat = File.lstat(path)
-      verify_private_directory(stat)
+      stat = File.lstat(path).tap { |entry| verify_private_directory(entry) }
       restore_owner_access(path, stat) unless stat.mode.allbits?(0o700)
       File.open(path, DIRECTORY_FLAGS) do |directory|
         verify_staging_identity(stat, directory.stat)
