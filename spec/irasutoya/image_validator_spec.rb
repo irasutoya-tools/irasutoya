@@ -50,6 +50,47 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG image data' do
+    let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
+    let(:compressed) { Zlib.deflate("\0\0") }
+    let(:header) { png.byteslice(0, 8) + ihdr }
+    let(:iend) { png.byteslice(-12, 12) }
+
+    it 'accepts a single large IDAT using bounded reads' do
+      width = height = 3072
+      random = Random.new(42)
+      scanlines = Array.new(height) { "\0".b + random.bytes(width) }.join
+      bytes = grayscale_png(width, height, scanlines)
+      file = StringIO.new(bytes)
+      largest_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, size, *args|
+        largest_read = size if size > largest_read
+        read.call(size, *args)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(largest_read).to be <= 16 * 1024
+    end
+
+    it 'accepts a zlib stream split across consecutive IDAT chunks, including empty chunks' do
+      chunks = ['', compressed.byteslice(0, 1), compressed.byteslice(1..), '']
+      expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
+    end
+
+    it 'checks the CRC of payload bytes beyond the end of the zlib stream' do
+      idat = png_chunk('IDAT', compressed + ('a' * 32 * 1024))
+      expect(valid_image?(header + idat + iend)).to be(true)
+
+      idat.setbyte(-5, idat.getbyte(-5) ^ 1)
+      expect(valid_image?(header + idat + iend)).to be(false)
+    end
+
+    it 'rejects a truncated IDAT payload before an intact IEND' do
+      idat = png_chunk('IDAT', compressed)
+      expect(valid_image?(header + idat.byteslice(0...-5) + iend)).to be(false)
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
