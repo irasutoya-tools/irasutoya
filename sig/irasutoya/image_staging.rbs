@@ -4,13 +4,18 @@ module Irasutoya
 
     ENTRY: String
     OPEN_FLAGS: Integer
+    DIRECTORY_FLAGS: Integer
+    LINUX_O_PATH: Integer
 
     def self.openat: (Integer directory, String path, Integer flags, Symbol mode_type, Integer mode) -> Integer
     def self.renameat: (Integer source_directory, String source, Integer destination_directory, String destination) -> Integer
     def self.unlinkat: (Integer directory, String path, Integer flags) -> Integer
     def self.publish: [Result] (String destination) { (File) -> Result } -> Result
     private def self.verify_private_directory: (File::Stat stat) -> void
+    private def self.restore_owner_access: (String path, File::Stat stat) -> Integer
+    private def self.verify_staging_identity: (File::Stat expected, File::Stat current) -> void
     private def self.write_and_publish: [Result] (Integer directory, String destination) { (File) -> Result } -> Result
     private def self.remove_directory: (String path, File::Stat stat) -> void
+    private def self.same_entry?: (File::Stat expected, File::Stat current) -> bool
   end
 end

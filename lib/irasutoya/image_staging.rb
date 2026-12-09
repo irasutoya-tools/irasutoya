@@ -9,6 +9,8 @@ module Irasutoya
 
     ENTRY = 'image'
     OPEN_FLAGS = File::RDWR | File::CREAT | File::EXCL
+    DIRECTORY_FLAGS = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+    LINUX_O_PATH = 0o10000000
 
     ffi_lib [FFI::Library::LIBC]
     attach_function :openat, :openat, %i[int string int varargs], :int, blocking: false
@@ -16,13 +18,12 @@ module Irasutoya
     attach_function :unlinkat, :unlinkat, %i[int string int], :int, blocking: false
 
     def self.publish(destination, &block)
-      # @type var stat: File::Stat?
-      stat = nil
       path = Dir.mktmpdir('.irasuto-image-', File.dirname(destination))
-      File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |directory|
-        metadata = directory.stat
-        verify_private_directory(metadata)
-        stat = metadata
+      stat = File.lstat(path)
+      verify_private_directory(stat)
+      restore_owner_access(path, stat) unless stat.mode.allbits?(0o700)
+      File.open(path, DIRECTORY_FLAGS) do |directory|
+        verify_staging_identity(stat, directory.stat)
         write_and_publish(directory.fileno, destination, &block)
       end
     ensure
@@ -33,6 +34,24 @@ module Irasutoya
       return if stat.directory? && stat.uid == Process.euid && stat.mode.nobits?(0o077)
 
       raise IOError, 'Image staging directory is not private'
+    end
+
+    def self.restore_owner_access(path, stat)
+      mode = (stat.mode & 0o7000) | 0o700
+      return File.lchmod(mode, path) unless RUBY_PLATFORM.include?('linux')
+
+      # O_PATH pins the directory even when its owner has no read permission.
+      File.open(path, LINUX_O_PATH | File::NOFOLLOW) do |directory|
+        verify_staging_identity(stat, directory.stat)
+        File.chmod(mode, "/proc/self/fd/#{directory.fileno}")
+      end
+    end
+
+    def self.verify_staging_identity(expected, current)
+      verify_private_directory(current)
+      return if same_entry?(expected, current)
+
+      raise IOError, 'Image staging directory was replaced'
     end
 
     def self.write_and_publish(directory, destination)
@@ -53,12 +72,17 @@ module Irasutoya
 
     def self.remove_directory(path, stat)
       current = File.lstat(path)
-      Dir.rmdir(path) if current.dev == stat.dev && current.ino == stat.ino
+      Dir.rmdir(path) if same_entry?(stat, current)
     rescue Errno::ENOENT, Errno::ENOTDIR, Errno::ENOTEMPTY
       nil
     end
 
-    private_class_method :verify_private_directory, :write_and_publish, :remove_directory
+    def self.same_entry?(expected, current)
+      current.dev == expected.dev && current.ino == expected.ino
+    end
+
+    private_class_method :verify_private_directory, :restore_owner_access, :verify_staging_identity,
+                         :write_and_publish, :remove_directory, :same_entry?
   end
 
   private_constant :ImageStaging

@@ -1034,19 +1034,50 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'applies the process umask when creating a new image' do
-    previous_umask = File.umask(0o027)
-    with_destination do |path, dir|
-      File.unlink(path)
-      with_response("Content-Length: #{png.bytesize}", png) do |url|
-        self.image_urls = [url]
-        expect(illustration.download_image(path)).to eq(png.bytesize)
-        expect(File.stat(path).mode & 0o777).to eq(0o640)
-        expect(Dir.children(dir)).to eq(['image.png'])
+  { 0o027 => 0o640, 0o477 => 0o200, 0o777 => 0o000 }.each do |mask, mode|
+    it "applies umask #{format('%04o', mask)} when creating a new image" do
+      with_destination do |path, dir|
+        File.unlink(path)
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          previous_umask = File.umask(mask)
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.stat(path).mode & 0o777).to eq(mode)
+          expect(Dir.children(dir)).to eq(['image.png'])
+        ensure
+          File.umask(previous_umask) if previous_umask
+        end
       end
     end
-  ensure
-    File.umask(previous_umask)
+  end
+
+  [false, true].each do |replace_staging|
+    failure = replace_staging ? 'leaves the substituted entry alone' : 'removes the staging directory'
+    it "#{failure} when opening the staging directory fails" do
+      self.image_urls = ['https://images.example/image.png']
+      with_destination do |path, dir|
+        allow(File).to receive(:open).and_call_original
+        staging_path = a_string_starting_with(File.join(File.realpath(dir), '.irasuto-image-'))
+        flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+        expect(File).to receive(:open).with(staging_path, flags) do |staging, _flags|
+          if replace_staging
+            File.rename(staging, File.join(dir, 'moved'))
+            Dir.mkdir(staging)
+          end
+          raise Errno::EACCES, staging
+        end
+
+        expect(illustration).not_to receive(:stream_image)
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        entries = Dir.children(dir)
+        if replace_staging
+          expect(entries).to contain_exactly('image.png', 'moved', a_string_starting_with('.irasuto-image-'))
+        else
+          expect(entries).to eq(['image.png'])
+        end
+      end
+    end
   end
 
   it 'preserves an existing image when the destination cannot be opened for writing' do
