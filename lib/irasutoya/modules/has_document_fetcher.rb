@@ -129,7 +129,7 @@ module Irasutoya
           Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do
             HTTP_TRANSPORT.read_body(http, response, MAX_DIAGNOSTIC_BYTES)
           end
-        rescue FetchDeadlineExceeded, Timeout::Error, ResponseTooLargeError, IOError, SystemCallError,
+        rescue DiagnosticDeadlineExceeded, Timeout::Error, ResponseTooLargeError, IOError, SystemCallError,
                Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, OpenSSL::SSL::SSLError, Zlib::Error
           nil
         end

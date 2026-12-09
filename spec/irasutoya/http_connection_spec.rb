@@ -700,6 +700,18 @@ RSpec.describe 'Illustration HTTP connections' do
       end
   end
 
+  it 'raises a fetch timeout when the fetch deadline interrupts a chunked diagnostic read' do
+    fetcher = 'Irasutoya::Modules::HasDocumentFetcher'
+    stub_const("#{fetcher}::FETCH_TIMEOUT", 0.5)
+    stub_const("#{fetcher}::HttpDocument::DIAGNOSTIC_TIMEOUT", 5)
+    path = '/slow/body/chunked-error'
+    response = "HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na"
+    allow(self).to receive(:response_for).with(path).and_return(response)
+    expect_any_instance_of(Net::HTTPServiceUnavailable).to receive(:read_body).and_call_original
+
+    expect { fetch_detail(path) }.to raise_error(Timeout::Error)
+  end
+
   it 'limits the decompressed diagnostic body' do
     compressed_body = Zlib.gzip('a' * 65536)
     response = "HTTP/1.1 503 Service Unavailable\r\nContent-Encoding: gzip\r\n" \
