@@ -57,7 +57,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       chunk = File.binread('spec/files/images/large-lossless.webp').byteslice(12..)
       expect(decoder).to receive(:valid?).with(anything, 8193, 4096).once.and_call_original
 
-      expect(valid_image?(webp_chunk('RIFF', 'WEBP' + chunk * 2))).to be(false)
+      expect(valid_image?(webp_chunk('RIFF', 'WEBP' + (chunk * 2)))).to be(false)
     end
 
     it 'rejects a second alpha-paired image in an extended still before native decoding' do
@@ -107,7 +107,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
           end
 
           expect(described_class.valid?(file, image.bytesize)).to be(true)
-          expected_reads = animated ? [8] + ([8, 16] + frame_reads) * 2 : frame_reads
+          expected_reads = animated ? [8] + (([8, 16] + frame_reads) * 2) : frame_reads
           expect(reads).to eq([16, 8, 10] + expected_reads)
         end
       end
@@ -119,13 +119,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   def animated_webp(frame_chunks, flags: 0)
-    frame = "\0" * 16 + frame_chunks
-    chunks = webp_chunk('ANIM', "\0" * 6) + webp_chunk('ANMF', frame) * 2
+    frame = ("\0" * 16) + frame_chunks
+    chunks = webp_chunk('ANIM', "\0" * 6) + (webp_chunk('ANMF', frame) * 2)
     extended_webp(chunks, flags | 2)
   end
 
   def extended_webp(chunks, flags)
-    webp_chunk('RIFF', 'WEBP' + webp_chunk('VP8X', [flags].pack('C') + "\0" * 9) + chunks)
+    webp_chunk('RIFF', 'WEBP' + webp_chunk('VP8X', [flags].pack('C') + ("\0" * 9)) + chunks)
   end
 
   def webp_chunk(type, payload)

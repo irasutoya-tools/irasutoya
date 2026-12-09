@@ -25,9 +25,11 @@ RSpec.describe Irasutoya::Category do
     stub_html(http, %(<a class="blog-pager-older-link" href="#{CGI.escapeHTML(next_path)}">Next</a>), path: first_path)
     stub_html(http, '<a class="blog-pager-older-link" href="?page=3">Next</a>', path: next_path)
 
+    links = []
     expect do
-      category.each_irasuto_link(max_pages: 2) { break }
+      category.each_irasuto_link(max_pages: 2) { |link| links << link }
     end.to raise_error(Irasutoya::PageLimitExceededError, /2 pages/)
+    expect(links).to be_empty
     expect(http).to have_received(:request_get).with(first_path).once
     expect(http).to have_received(:request_get).with(next_path).once
     expect(http).to have_received(:request_get).twice

@@ -690,7 +690,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
-    chunks = animation_header + frame * 3
+    chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
@@ -701,7 +701,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
-    chunks = animation_header + frame * 3
+    chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
@@ -1263,7 +1263,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         .with('images.example', 443, nil, :STREAM)
         .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 443) })
       addresses.each do |ip|
-        expect(TCPSocket).to receive(:open).with(ip, 443, any_args).ordered { sleep }
+        expect(TCPSocket).to(receive(:open).with(ip, 443, any_args).ordered { sleep })
       end
 
       with_destination do |path, dir|

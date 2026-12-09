@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'io/wait'
 require 'socket'
 require 'tempfile'
 require 'tmpdir'
@@ -30,7 +31,7 @@ RSpec.describe 'Illustration fetch deadlines' do
       socket.write("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
       loop do
         socket.write("1\r\na\r\n")
-        break socket.read(1) if IO.select([socket], nil, nil, 0.05)
+        break socket.read(1) if socket.wait_readable(0.05)
       end
     rescue Errno::ECONNRESET, Errno::EPIPE
       nil

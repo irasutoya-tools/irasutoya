@@ -294,8 +294,8 @@ RSpec.describe 'Illustration HTTP connections' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 2)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
     port = listener.addr[1]
-    allow(Net::HTTP).to receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
-                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) }
+    allow(Net::HTTP).to(receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
+                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) })
 
     sockets = 8.times.map do |index|
       url = "http://site-#{index}.example.com:#{port}/site/#{index}"
@@ -313,8 +313,8 @@ RSpec.describe 'Illustration HTTP connections' do
   it 'reclaims a disconnected idle session before evicting an older live connection' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1, max_total_connections: 2)
     port = listener.addr[1]
-    allow(Net::HTTP).to receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
-                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) }
+    allow(Net::HTTP).to(receive(:new).with(/site-\d+\.example\.com/, port, nil, nil, nil, nil)
+                                     .and_wrap_original { |new_http, *| new_http.call('127.0.0.1', port, nil) })
     first, second, third = (1..3).map { |index| URI.parse("http://site-#{index}.example.com:#{port}/") }
 
     pool.request(first) { |_, reply| reply.read_body }
@@ -410,7 +410,7 @@ RSpec.describe 'Illustration HTTP connections' do
     it 'tries the next validated address when reconnecting to the preferred address stalls' do
       stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
       expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
-      expect(TCPSocket).to receive(:open).with(fallback_ip, port, any_args).ordered { sleep }
+      expect(TCPSocket).to(receive(:open).with(fallback_ip, port, any_args).ordered { sleep })
       expect_local_image_connection(primary_ip)
 
       socket = download_image_on_socket
@@ -441,7 +441,7 @@ RSpec.describe 'Illustration HTTP connections' do
       socket = download_image_on_socket
       url = "#{image_origin}/truncated"
 
-      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 100) { |_| } }.to raise_error(EOFError)
+      expect { Irasutoya::ResponseFetcher.stream(url, max_bytes: 100) { nil } }.to raise_error(EOFError)
 
       expect(requests.pop(true)).to equal(socket)
       expect(requests).to be_empty
@@ -572,7 +572,7 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'enforces the HTML byte limit at the redirect destination' do
-    oversized_body = 'a' * (4 * 1024 * 1024 + 1)
+    oversized_body = 'a' * ((4 * 1024 * 1024) + 1)
     allow(self).to receive(:response_for).with('/unfinished').and_return(unfinished_redirect('/oversized'))
     allow(self).to receive(:response_for).with('/oversized').and_return(http_response('200 OK', oversized_body))
 

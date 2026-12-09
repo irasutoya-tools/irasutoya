@@ -93,7 +93,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'GIF LZW code boundaries' do
     let(:header) do
-      'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
+      'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
     end
 
     # Clear, three 3-bit literals, a 4-bit clear, two 3-bit literals, and a 3-bit end code.
@@ -132,7 +132,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'counts a stuffed byte split across chunks as scan data' do
-      restarts = "\xff\xd0".b * (8 * 1024 - 1)
+      restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
@@ -166,7 +166,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
     end
     it 'reads the short scans without rereading buffered bytes' do
-      bytes = frame + (scan_header + "\x11".b) * 10_000 + "\xff\xd9".b
+      bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
       bytes_read = 0
       allow(file).to receive(:read).and_wrap_original do |read, *args|
