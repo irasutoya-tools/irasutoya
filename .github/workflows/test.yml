@@ -46,7 +46,17 @@ jobs:
       - name: Install image decoders and ACL tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libturbojpeg libwebp7 acl
+          sudo apt-get install -y libwebp7 acl
+
+          version=3.2.1
+          package="$RUNNER_TEMP/libjpeg-turbo.deb"
+          curl --fail --silent --show-error --location --retry 3 --output "$package" \
+            "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
+          echo "21c7af6e505386dda0fa05e9eab5a8d288947f2e09ade8d7a48ff393ed08182d  $package" | sha256sum --check
+          dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Verify TurboJPEG loads
+        run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -e ''
       - name: Run test
         env:
           RAILS_ENV: test
