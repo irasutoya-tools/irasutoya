@@ -84,9 +84,9 @@ module Irasutoya
           code_size = file.getbyte
           return false unless code_size && (2..8).cover?(code_size)
 
-          data = ''.b
-          gif_sub_blocks_valid?(file) { |block| data << block } &&
-            GifLzwValidator.new(data, code_size, pixel_count, palette_entries).valid?
+          validator = GifLzwValidator.new(code_size, pixel_count, palette_entries)
+          gif_sub_blocks_valid?(file) { |block| return false unless validator.consume_block?(block) } &&
+            validator.complete?
         end
 
         def gif_color_table_entries(file, flags)
@@ -111,32 +111,49 @@ module Irasutoya
       end
 
       class GifLzwValidator
-        def initialize(data, minimum_width, pixel_count, palette_entries)
-          @data = data
+        def initialize(minimum_width, pixel_count, palette_entries)
           @minimum_width = minimum_width
           @remaining_pixels = pixel_count
           @palette_entries = palette_entries
           @clear_code = 1 << minimum_width
           @end_code = @clear_code + 1
           @lengths = Array.new(@end_code + 1, 1)
-          @bit_offset = 0
+          @pending_bits = 0
+          @pending_count = 0
+          @ended = false
           reset_dictionary
         end
 
-        def valid?
-          while (code = read_code)
-            return @remaining_pixels.zero? if code == @end_code
+        def consume_block?(block)
+          return true if @ended
 
-            if code == @clear_code
-              reset_dictionary
-            else
-              return false unless consume_code?(code)
-            end
+          block.each_byte do |byte|
+            @pending_bits |= byte << @pending_count
+            @pending_count += 8
+            return false unless consume_pending_codes?
+            break if @ended
           end
-          false
+          true
+        end
+
+        def complete?
+          @ended && @remaining_pixels.zero?
         end
 
         private
+
+        def consume_pending_codes?
+          while (code = read_code)
+            case code
+            when @end_code
+              @ended = true
+              return true
+            when @clear_code then reset_dictionary
+            else return false unless consume_code?(code)
+            end
+          end
+          true
+        end
 
         def reset_dictionary
           @width = @minimum_width + 1
@@ -145,17 +162,12 @@ module Irasutoya
         end
 
         def read_code
-          end_offset = @bit_offset + @width
-          return if end_offset > @data.bytesize * 8
+          return if @pending_count < @width
 
-          byte = @bit_offset >> 3
-          shift = @bit_offset & 7
-          @bit_offset = end_offset
-          (read_bits(byte) >> shift) & ((1 << @width) - 1)
-        end
-
-        def read_bits(byte)
-          @data.getbyte(byte).to_i | (@data.getbyte(byte + 1).to_i << 8) | (@data.getbyte(byte + 2).to_i << 16)
+          code = @pending_bits & ((1 << @width) - 1)
+          @pending_bits >>= @width
+          @pending_count -= @width
+          code
         end
 
         def consume_code?(code)

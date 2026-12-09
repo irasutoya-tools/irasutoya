@@ -57,6 +57,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     # Clear, three 3-bit literals, a 4-bit clear, two 3-bit literals, and a 3-bit end code.
     let(:codes) { "\x44\x40\x49\x01".b }
+    let(:split_codes) { codes.bytes.map { |byte| [1, byte].pack('CC') }.join }
 
     it 'accepts a stream that increases the code width and then resets the dictionary' do
       expect(valid_image?(header + "\x04" + codes + "\x00;")).to be(true)
@@ -64,6 +65,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects an end code truncated mid-code inside an otherwise complete GIF' do
       expect(valid_image?(header + "\x03" + codes.byteslice(0, 3) + "\x00;")).to be(false)
+    end
+
+    it 'decodes codes split across one-byte sub-blocks' do
+      expect(valid_image?(header + split_codes + "\x00;")).to be(true)
+    end
+
+    it 'accepts complete sub-blocks after the end code' do
+      expect(valid_image?(header + split_codes + "\x02\xff\xff\x00;".b)).to be(true)
+    end
+
+    it 'rejects a truncated sub-block after the end code' do
+      expect(valid_image?(header + split_codes + "\x02\xff".b)).to be(false)
+    end
+
+    it 'rejects a missing sub-block terminator after the end code' do
+      expect(valid_image?(header + split_codes + ';')).to be(false)
     end
   end
 
