@@ -313,6 +313,49 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with compressed PNG metadata' do
+    before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
+
+    let(:text_prefix) { "Comment\0\x00" }
+    let(:international_prefix) { "Title\0\x01\x00en\0Title\0" }
+
+    {
+      'zTXt' => "Comment\0\x00", 'iTXt' => "Title\0\x01\x00en\0Title\0", 'iCCP' => "Profile\0\x00"
+    }.each do |type, prefix|
+      it "rejects #{type} metadata over the limit and preserves the destination" do
+        metadata = png_chunk(type, prefix + Zlib.deflate('a' * 33))
+        body = png.dup.insert(33, metadata)
+        expect_invalid_png_download(body)
+      end
+    end
+
+    it 'shares the metadata budget across chunks before and after IDAT' do
+      before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 17))
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      expect_invalid_png_download(body)
+    end
+
+    it 'preserves compressed metadata at the cumulative limit and uncompressed international text' do
+      before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 16))
+      after_idat += png_chunk('iTXt', "Title\0\x00\x00\0\0" + ('c' * 33))
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      expect_successful_download(body)
+    end
+
+    it 'rejects incomplete compressed metadata with a valid CRC' do
+      metadata = png_chunk('zTXt', text_prefix + Zlib.deflate('comment').byteslice(0...-1))
+      expect_invalid_png_download(png.dup.insert(33, metadata))
+    end
+
+    it 'rejects compressed metadata with an invalid CRC' do
+      metadata = png_chunk('zTXt', text_prefix + Zlib.deflate('comment'))
+      metadata.setbyte(-1, metadata.getbyte(-1) ^ 1)
+      expect_invalid_png_download(png.dup.insert(33, metadata))
+    end
+  end
+
   it 'rejects a PNG whose IDAT chunk extends into the IEND chunk' do
     body = png.dup
     body[48, 4] = [11].pack('N')
@@ -1501,6 +1544,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     group
   rescue Errno::EINVAL, Errno::EPERM
     skip 'Filesystem does not allow assigning the alternate group'
+  end
+
+  def expect_invalid_png_download(body)
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
   end
 
   def expect_successful_download(body)

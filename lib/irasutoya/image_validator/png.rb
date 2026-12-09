@@ -7,6 +7,7 @@ module Irasutoya
     module Png # rubocop:disable Metrics/ModuleLength
       MAX_PNG_PIXELS = 40 * 1024 * 1024
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
+      MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
       PNG_BIT_DEPTHS = {
         0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -24,7 +25,7 @@ module Irasutoya
         [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
       end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
-      private_constant :PNG_FILTER_PATTERNS
+      private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -76,27 +77,23 @@ module Irasutoya
         end
 
         def png_data_chunks_valid?(file, end_offset, passes, ihdr)
-          first_idat, palette_entries = read_png_first_idat(file, end_offset, ihdr)
+          metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
+          first_idat, palette_entries = read_png_first_idat(file, end_offset, ihdr, metadata)
           return false unless first_idat
           return false if ihdr.getbyte(9) == 3 && !palette_entries
 
           indexed_rows = png_indexed_rows(ihdr, passes, palette_entries)
-          png_scanlines_valid?(file, end_offset, first_idat, passes, indexed_rows)
-        end
-
-        def png_scanlines_valid?(file, end_offset, first_idat, passes, indexed_rows)
           size = passes.sum { |stride, rows, _columns| stride * rows }
           return false if size > MAX_PNG_SCANLINE_BYTES
 
-          png_inflate_valid?(file, end_offset, first_idat, size) do |chunk, total_out|
-            total_out <= size && png_filters_valid?(chunk, total_out - chunk.bytesize, passes) &&
-              (!indexed_rows || indexed_rows.valid_chunk?(chunk))
+          png_inflate_valid?(file, end_offset, first_idat, size, metadata) do |chunk, total_out|
+            total_out <= size && png_scanline_chunk_valid?(chunk, total_out, passes, indexed_rows)
           end
         end
 
-        def png_inflate_valid?(file, end_offset, first_idat, size)
+        def png_inflate_valid?(file, end_offset, first_idat, size, metadata)
           inflater = Zlib::Inflate.new
-          valid_chunks = read_png_data_chunks?(file, end_offset, first_idat) do |data|
+          valid_chunks = read_png_data_chunks?(file, end_offset, first_idat, metadata) do |data|
             next if inflater.finished?
 
             inflater.inflate(data) { |chunk| return false unless yield(chunk, inflater.total_out) }
@@ -106,6 +103,11 @@ module Irasutoya
           false
         ensure
           inflater&.close
+        end
+
+        def png_scanline_chunk_valid?(chunk, total_out, passes, indexed_rows)
+          png_filters_valid?(chunk, total_out - chunk.bytesize, passes) &&
+            (!indexed_rows || indexed_rows.valid_chunk?(chunk))
         end
 
         def png_indexed_rows(ihdr, passes, palette_entries)
@@ -143,10 +145,10 @@ module Irasutoya
           pattern.match?(decoded.byteslice(first_filter, length - (length % stride) + 1).to_s)
         end
 
-        def read_png_first_idat(file, end_offset, ihdr)
+        def read_png_first_idat(file, end_offset, ihdr, metadata)
           chunk_sizes = {} # : Hash[String, Integer]
           while file.pos < end_offset
-            chunk = read_png_data_chunk(file, end_offset)
+            chunk = read_png_data_chunk(file, end_offset, metadata)
             return unless chunk
 
             type, length, data = chunk
@@ -168,15 +170,15 @@ module Irasutoya
           end
         end
 
-        def read_png_data_chunks?(file, end_offset, first_idat, &)
+        def read_png_data_chunks?(file, end_offset, first_idat, metadata, &)
           yield first_idat
-          read_png_remaining_data_chunks?(file, end_offset, &)
+          read_png_remaining_data_chunks?(file, end_offset, metadata, &)
         end
 
-        def read_png_remaining_data_chunks?(file, end_offset)
+        def read_png_remaining_data_chunks?(file, end_offset, metadata)
           idat_end = file.pos
           while (offset = file.pos) < end_offset
-            type, _length, data = read_png_data_chunk(file, end_offset)
+            type, _length, data = read_png_data_chunk(file, end_offset, metadata)
             return false if !type || %w[PLTE tRNS].include?(type)
             next unless data
             return false unless idat_end == offset
@@ -204,16 +206,23 @@ module Irasutoya
           end
         end
 
-        def read_png_data_chunk(file, end_offset)
+        def read_png_data_chunk(file, end_offset, metadata)
           header = read_png_chunk_header(file, end_offset)
           return unless header
 
           type, length = header
-          return [type, length, nil] if type != 'IDAT' && png_metadata_crc_valid?(file, length, type)
+          return [type, length, nil] if type != 'IDAT' && png_ancillary_chunk_valid?(file, length, type, metadata)
           return unless type == 'IDAT'
 
           data = read_png_chunk_payload(file, length, type)
           [type, length, data] if data
+        end
+
+        def png_ancillary_chunk_valid?(file, length, type, metadata)
+          return png_metadata_crc_valid?(file, length, type) unless %w[zTXt iTXt iCCP].include?(type)
+
+          payload = read_png_chunk_payload(file, length, type)
+          !payload.nil? && metadata.valid?(type, payload)
         end
 
         def read_png_chunk_header(file, end_offset)
@@ -247,6 +256,53 @@ module Irasutoya
           data if data.bytesize == length && Zlib.crc32(data, Zlib.crc32(type)) == expected_crc
         end
       end
+
+      class PngMetadata
+        def initialize(limit)
+          @remaining = limit
+        end
+
+        def valid?(type, payload)
+          separator = payload.index("\0")
+          return false unless separator&.between?(1, 79)
+          return international_text_valid?(payload, separator + 1) if type == 'iTXt'
+
+          compressed_valid?(payload, separator + 1)
+        end
+
+        private
+
+        def international_text_valid?(payload, flag_offset)
+          flag = payload.getbyte(flag_offset)
+          return false unless [0, 1].include?(flag)
+
+          language_end = payload.index("\0", flag_offset + 2)
+          translated_end = payload.index("\0", language_end + 1) if language_end
+          return false unless translated_end
+
+          flag&.zero? || compressed_valid?(payload, flag_offset + 1, translated_end + 1)
+        end
+
+        def compressed_valid?(payload, method_offset, data_offset = method_offset + 1)
+          return false unless payload.getbyte(method_offset)&.zero?
+
+          inflate_within_budget?(payload.byteslice(data_offset..).to_s)
+        end
+
+        def inflate_within_budget?(data)
+          inflater = Zlib::Inflate.new
+          inflater.inflate(data) { return false if inflater.total_out > @remaining }
+          return false unless inflater.finished? && inflater.total_in == data.bytesize
+
+          @remaining -= inflater.total_out
+          true
+        rescue Zlib::Error
+          false
+        ensure
+          inflater&.close
+        end
+      end
+      private_constant :PngMetadata
 
       class PngIndexedRows
         def initialize(passes, depth, palette_entries)
