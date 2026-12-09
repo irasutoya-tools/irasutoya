@@ -54,6 +54,32 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
   end
 
+  it 'rejects a staging name that already exists without writing to or removing it' do
+    allow(SecureRandom).to receive(:hex).and_call_original
+    allow(SecureRandom).to receive(:hex).with(16).and_return('occupied')
+    staging = File.join(@directory, '.irasuto-image-occupied')
+    Dir.mkdir(staging)
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(@destination) }.to raise_error(IOError, /create image staging directory/)
+    expect(Dir.children(staging)).to be_empty
+    expect(Dir.children(@directory)).to eq(['.irasuto-image-occupied'])
+  end
+
+  it 'rejects altered staging permissions before streaming and removes the staging directory' do
+    require 'irasutoya/windows_image_staging'
+    staging = Irasutoya.const_get(:WindowsStagingAccess, false)
+    allow(staging).to receive(:get_security_info).and_wrap_original do |_original, *arguments|
+      permissive_dacl = "D:P(A;;FA;;;WD)\0".encode(Encoding::UTF_16LE).b
+      expect(staging.convert_security_descriptor(permissive_dacl, 1, arguments.last, nil)).not_to eq(0)
+      0
+    end
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(@destination) }.to raise_error(IOError, /expected private access control list/)
+    expect(Dir.children(@directory)).to be_empty
+  end
+
   def stub_download(body)
     allow(Irasutoya::ResponseFetcher).to receive(:stream).with(url, any_args) do |*, &write|
       write.call(body)
