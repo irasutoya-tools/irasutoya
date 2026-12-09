@@ -943,6 +943,24 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'leaves the original file intact and cleans up when reading its access ACL fails' do
+      with_destination do |path, dir|
+        original = File.stat(path)
+        acl = Irasutoya.const_get(:AccessACL)
+        allow(acl).to receive(:fgetxattr).and_return(-1)
+        allow(FFI).to receive(:errno).and_return(Errno::EIO::Errno)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EIO, /read destination access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path).ino).to eq(original.ino)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
     it 'leaves the original inode and ACL intact when applying the access ACL fails' do
       with_destination do |path, dir|
         set_access_acl(path, extended_acl)
