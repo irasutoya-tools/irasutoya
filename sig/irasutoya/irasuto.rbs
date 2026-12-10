@@ -31,6 +31,7 @@ module Irasutoya
     private def resolve_download_destination: (String | _ToPath path) -> String
     private def stream_image: (String url, File file, Float deadline) -> Integer
     private def apply_download_permissions: (File source, String destination) -> void
+    private def apply_new_download_permissions: (File source, String directory) -> void
     private def preserve_download_permissions: (File source, File existing) -> void
     private def preserve_download_ownership: (File source, File::Stat stat) -> void
     private def open_download_destination: (String path) -> File?

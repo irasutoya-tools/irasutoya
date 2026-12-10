@@ -910,6 +910,38 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     let(:named_gid) { mapped_acl_id('gid', Process.gid) }
     let(:extended_acl) { "g::---,u:#{named_uid}:r--,g:#{named_gid}:---" }
 
+    [false, true].each do |named_entries|
+      it "inherits the default ACL for new images #{named_entries ? 'with' : 'without'} named entries" do
+        previous_umask = File.umask(0o022)
+        with_destination do |path, dir|
+          File.unlink(path)
+          defaults = 'd:u::rwx,d:g::---,d:o::---'
+          defaults += ",d:u:#{named_uid}:r--,d:g:#{named_gid}:---" if named_entries
+          set_access_acl(dir, defaults)
+          ordinary_file = File.join(dir, 'ordinary')
+          File.open(ordinary_file, 'w', 0o666) {}
+
+          validator = Irasutoya.const_get(:ImageValidator)
+          expect(validator).to receive(:valid?).and_wrap_original do |validate, file, bytes|
+            expect(file.stat.mode & 0o077).to eq(0)
+            validate.call(file, bytes)
+          end
+
+          with_response("Content-Length: #{png.bytesize}", png) do |url|
+            self.image_urls = [url]
+            expect(illustration.download_image(path)).to eq(png.bytesize)
+          end
+
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path).mode & 0o007).to eq(0)
+          expect(access_acl(path)).to eq(access_acl(ordinary_file))
+          expect(Dir.children(dir)).to contain_exactly('image.png', 'ordinary')
+        end
+      ensure
+        File.umask(previous_umask)
+      end
+    end
+
     it 'preserves named entries and the owning group permissions' do
       with_destination do |path, _dir|
         File.chmod(0o600, path)

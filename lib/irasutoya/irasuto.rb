@@ -240,10 +240,22 @@ module Irasutoya
       if existing
         preserve_download_permissions(source, existing)
       else
-        source.chmod(0o666 & ~File.umask)
+        apply_new_download_permissions(source, File.dirname(destination))
       end
     ensure
       existing&.close
+    end
+
+    def apply_new_download_permissions(source, directory)
+      # Let the filesystem apply the directory's creation policy to an empty file.
+      path = File.join(directory, ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}")
+      created = false
+      File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o666) do |probe|
+        created = true
+        AccessACL.preserve(probe, source, probe.stat.mode & 0o777)
+      end
+    ensure
+      File.unlink(path) if created
     end
 
     def preserve_download_permissions(source, existing)
