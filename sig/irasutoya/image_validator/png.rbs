@@ -3,6 +3,7 @@ module Irasutoya
     module Png
       MAX_PNG_PIXELS: Integer
       MAX_PNG_SCANLINE_BYTES: Integer
+      MAX_PNG_METADATA_BYTES: Integer
       PNG_CHANNELS: Hash[Integer, Integer]
       PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
       PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]
@@ -14,22 +15,33 @@ module Irasutoya
       private def self.png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer, Integer]]
       private def self.png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
       private def self.png_data_chunks_valid?: (image_io file, Integer end_offset, Array[[Integer, Integer, Integer]] passes, String ihdr) -> bool
-      private def self.png_scanlines_valid?: (image_io file, Integer end_offset, Integer first_idat_length, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
-      private def self.png_inflate_valid?: (image_io file, Integer end_offset, Integer first_idat_length, Integer size) { (String, Integer) -> bool } -> bool
+      private def self.png_inflate_valid?: (image_io file, Integer end_offset, Integer first_idat_length, Integer size, PngMetadata metadata) { (String, Integer) -> bool } -> bool
+      private def self.png_scanline_chunk_valid?: (String chunk, Integer total_out, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
       private def self.png_indexed_rows: (String ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
       private def self.png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
       private def self.png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
       private def self.png_filter_batch_valid?: (String decoded, Integer first_filter, Integer last_byte, Integer stride, Regexp pattern) -> bool
-      private def self.read_png_first_idat: (image_io file, Integer end_offset, String ihdr) -> [Integer, Integer?]?
+      private def self.read_png_first_idat: (image_io file, Integer end_offset, String ihdr, PngMetadata metadata) -> [Integer, Integer?]?
       private def self.png_color_chunk_valid?: (String type, Integer size, String ihdr, Hash[String, Integer] chunk_sizes) -> bool
-      private def self.read_png_data_chunks?: (image_io file, Integer end_offset, Integer first_idat_length) { (String) -> void } -> bool
-      private def self.read_png_remaining_data_chunks?: (image_io file, Integer end_offset) { (String) -> void } -> bool
+      private def self.read_png_data_chunks?: (image_io file, Integer end_offset, Integer first_idat_length, PngMetadata metadata) { (String) -> void } -> bool
+      private def self.read_png_remaining_data_chunks?: (image_io file, Integer end_offset, PngMetadata metadata) { (String) -> void } -> bool
       private def self.png_palette_size_valid?: (Integer size, String ihdr) -> bool
       private def self.png_transparency_size_valid?: (Integer size, String ihdr, Integer? palette_entries) -> bool
-      private def self.read_png_data_chunk: (image_io file, Integer end_offset) -> [String, Integer]?
+      private def self.read_png_data_chunk: (image_io file, Integer end_offset, PngMetadata metadata) -> [String, Integer]?
+      private def self.png_ancillary_chunk_valid?: (image_io file, Integer length, String type, PngMetadata metadata) -> bool
       private def self.read_png_chunk_header: (image_io file, Integer end_offset) -> [String, Integer]?
       private def self.png_chunk_crc_valid?: (image_io file, Integer length, String type) ?{ (String) -> void } -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
+
+      class PngMetadata
+        @remaining: Integer
+
+        def initialize: (Integer limit) -> void
+        def valid?: (String type, String payload) -> bool
+        private def international_text_valid?: (String payload, Integer flag_offset) -> bool
+        private def compressed_valid?: (String payload, Integer method_offset, ?Integer data_offset) -> bool
+        private def inflate_within_budget?: (String data) -> bool
+      end
 
       class PngIndexedRows
         @passes: Array[[Integer, Integer, Integer]]
