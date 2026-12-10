@@ -73,9 +73,9 @@ GIF downloads allow up to 41,943,040 pixels in total, summed across all frame re
 The GIF logical screen may also contain up to 41,943,040 pixels, independently of the frame areas.
 Exceeding the logical screen limit raises `IOError` and preserves any existing destination file.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
-When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
-(`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
-and rejects decode warnings. Lossless JPEGs and other JPEG encoding modes use the structural checks.
+When available, the TurboJPEG shared library also checks the scan data of 8-bit sequential and progressive
+DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.1.
+Lossless JPEGs and other JPEG encoding modes use the structural checks.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
