@@ -5,7 +5,6 @@ module Irasutoya
     ENTRY: String
     OPEN_FLAGS: Integer
     DIRECTORY_FLAGS: Integer
-    LINUX_O_PATH: Integer
     LINUX_AT_EMPTY_PATH: Integer
 
     def self.openat: (Integer directory, String path, Integer flags, Symbol mode_type, Integer mode) -> Integer
@@ -13,11 +12,13 @@ module Irasutoya
     def self.unlinkat: (Integer directory, String path, Integer flags) -> Integer
     def self.fchmodat: (Integer descriptor, String path, Integer mode, Integer flags) -> Integer
     def self.publish: [Result] (String destination) { (File) -> Result } -> Result
+    private def self.stage: [Result] (String parent, DownloadDestination target) { (File) -> Result } -> Result
     private def self.verify_private_directory: (File::Stat stat) -> void
     private def self.restore_owner_access: (String path, File::Stat stat) -> void
     private def self.chmod_linux_directory: (Integer descriptor, Integer mode) -> void
     private def self.verify_staging_identity: (File::Stat expected, File::Stat current) -> void
-    private def self.write_and_publish: [Result] (Integer directory, String destination) { (File) -> Result } -> Result
+    private def self.write_and_publish: [Result] (Integer directory, DownloadDestination target) { (File) -> Result } -> Result
+    private def self.publish_entry: (Integer directory, DownloadDestination target, File file) -> void
     private def self.remove_directory: (String path, File::Stat stat) -> void
     private def self.same_entry?: (File::Stat expected, File::Stat current) -> bool
   end

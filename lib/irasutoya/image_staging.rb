@@ -2,6 +2,7 @@
 
 require 'ffi'
 require 'tmpdir'
+require_relative 'download_destination'
 
 module Irasutoya
   module ImageStaging
@@ -10,7 +11,6 @@ module Irasutoya
     ENTRY = 'image'
     OPEN_FLAGS = File::RDWR | File::CREAT | File::EXCL
     DIRECTORY_FLAGS = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
-    LINUX_O_PATH = 0o10000000
     LINUX_AT_EMPTY_PATH = 0x1000
 
     ffi_lib [FFI::Library::LIBC]
@@ -21,16 +21,20 @@ module Irasutoya
       attach_function :fchmodat, :fchmodat, %i[int string uint int], :int, blocking: false
     end
 
-    def self.publish(destination, &block)
-      path = Dir.mktmpdir('.irasuto-image-', File.dirname(destination))
+    def self.publish(destination, &)
+      DownloadDestination.open(destination) { |target| stage(File.dirname(destination), target, &) }
+    end
+
+    def self.stage(parent, target, &)
+      path = Dir.mktmpdir('.irasuto-image-', parent)
       stat = File.lstat(path).tap { |entry| verify_private_directory(entry) }
       restore_owner_access(path, stat) unless stat.mode.allbits?(0o700)
       File.open(path, DIRECTORY_FLAGS) do |directory|
         verify_staging_identity(stat, directory.stat)
-        write_and_publish(directory.fileno, destination, &block)
+        write_and_publish(directory.fileno, target, &)
       end
     ensure
-      remove_directory(path, stat) if path && stat
+      remove_directory(target.cleanup_path(path), stat) if path && stat
     end
 
     def self.verify_private_directory(stat)
@@ -44,7 +48,7 @@ module Irasutoya
       return File.lchmod(mode, path) unless RUBY_PLATFORM.include?('linux')
 
       # O_PATH pins the directory even when its owner has no read permission.
-      File.open(path, LINUX_O_PATH | File::NOFOLLOW) do |directory|
+      File.open(path, DownloadDestination::LINUX_O_PATH | File::NOFOLLOW) do |directory|
         verify_staging_identity(stat, directory.stat)
         chmod_linux_directory(directory.fileno, mode)
       end
@@ -68,20 +72,23 @@ module Irasutoya
       raise IOError, 'Image staging directory was replaced'
     end
 
-    def self.write_and_publish(directory, destination)
+    def self.write_and_publish(directory, target)
       descriptor = openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
       raise SystemCallError.new('create image staging file', FFI.errno) if descriptor.negative?
 
       file = File.new(descriptor, 'r+b')
       result = yield file
-      # The directory descriptor keeps the source anchored if its pathname is moved.
-      status = renameat(directory, ENTRY, directory, destination)
-      raise SystemCallError.new('publish image', FFI.errno) unless status.zero?
-
+      publish_entry(directory, target, file)
       result
     ensure
       file&.close
       unlinkat(directory, ENTRY, 0) if descriptor && descriptor >= 0
+    end
+
+    def self.publish_entry(directory, target, file)
+      target.apply_permissions(file)
+      status = renameat(directory, ENTRY, target.fileno, target.name)
+      raise SystemCallError.new('publish image', FFI.errno) unless status.zero?
     end
 
     def self.remove_directory(path, stat)
@@ -95,8 +102,8 @@ module Irasutoya
       current.dev == expected.dev && current.ino == expected.ino
     end
 
-    private_class_method :verify_private_directory, :restore_owner_access, :chmod_linux_directory,
-                         :verify_staging_identity, :write_and_publish, :remove_directory, :same_entry?
+    private_class_method :stage, :verify_private_directory, :restore_owner_access, :chmod_linux_directory,
+                         :verify_staging_identity, :write_and_publish, :publish_entry, :remove_directory, :same_entry?
   end
 
   private_constant :ImageStaging

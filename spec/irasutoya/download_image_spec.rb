@@ -939,6 +939,56 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'publishes in the resolved directory when its parent path is replaced during streaming' do
+    self.image_urls = ['https://images.example/image.png']
+    Dir.mktmpdir('irasuto-download') do |root|
+      parent = File.join(root, 'parent')
+      moved = File.join(root, 'moved')
+      path = File.join(parent, 'image.png')
+      resolved_image = File.join(moved, 'image.png')
+      Dir.mkdir(parent)
+      File.binwrite(path, 'existing image')
+      File.chmod(0o640, path)
+
+      allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+        write.call(png)
+        File.rename(parent, moved)
+        Dir.mkdir(parent)
+        File.binwrite(path, 'substitute image')
+        File.chmod(0o600, path)
+        png.bytesize
+      end
+
+      File.open(path, 'rb') do |existing|
+        expect(illustration.download_image(path)).to eq(png.bytesize)
+        expect(existing.read).to eq('existing image')
+      end
+      expect(File.binread(path)).to eq('substitute image')
+      expect(File.stat(path).mode & 0o777).to eq(0o600)
+      expect(File.binread(resolved_image)).to eq(png)
+      expect(File.stat(resolved_image).mode & 0o777).to eq(0o640)
+    end
+  end
+
+  [false, true].each do |existing|
+    action = existing ? 'replaces' : 'creates'
+    it "#{action} an image in a directory with write and search permissions only" do
+      with_destination do |path, dir|
+        File.unlink(path) unless existing
+        File.chmod(0o300, dir)
+        skip 'Process can read directories without read permission' if File.readable?(dir)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+        expect(File.binread(path)).to eq(png)
+      ensure
+        File.chmod(0o700, dir)
+      end
+    end
+  end
+
   it 'atomically replaces the destination and preserves its access permissions' do
     with_destination do |path, _dir|
       File.chmod(0o640, path)
@@ -1251,9 +1301,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.chmod(0o600, path)
-      allow(File).to receive(:open).and_call_original
+      staging = Irasutoya.const_get(:ImageStaging)
+      allow(staging).to receive(:openat).and_call_original
       flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
-      expect(File).to receive(:open).with(path, flags).and_wrap_original do |open, *args|
+      expect(staging).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
+                                         .and_wrap_original do |open, *args|
         File.unlink(path)
         open.call(*args)
       end
