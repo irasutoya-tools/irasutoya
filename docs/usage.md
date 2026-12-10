@@ -111,3 +111,4 @@ An empty body or a body that fails image validation raises `IOError` and preserv
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
 - Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
 - HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. Its `io` exposes the response status and headers. The diagnostic body is omitted for HTTP 404 and 410, or if it exceeds 8 KiB, takes too long to read, or cannot be read completely.
+- An HTTP 206 Partial Content response raises `OpenURI::HTTPError` with an empty diagnostic body for HTML fetches and `Net::HTTPError` for feed fetches. Both raise before reading the response body.

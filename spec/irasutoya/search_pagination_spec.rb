@@ -27,12 +27,15 @@ RSpec.describe Irasutoya::Irasuto do
 
   it 'rejects a partial listing before reading its body or yielding results' do
     response = Net::HTTPPartialContent.new('1.1', '206', 'Partial Content')
+    response['Content-Length'] = '10'
     allow(page_http).to receive(:request_get).with(search_uri.request_uri).and_yield(response)
     expect(response).not_to receive(:read_body)
     expect(Nokogiri::HTML).not_to receive(:parse)
 
     results = described_class.each_search_result(query: query)
-    expect { results.next }.to raise_error(OpenURI::HTTPError, '206 Partial Content')
+    expect { results.next }.to raise_error(OpenURI::HTTPError, '206 Partial Content') do |error|
+      expect(error.io.read).to eq('')
+    end
   end
 
   it 'follows a padded older link and returns links with thumbnails from the second page' do
