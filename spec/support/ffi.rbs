@@ -4,17 +4,30 @@ module FFI
   module Library
     LIBC: String
 
-    def ffi_lib: (Array[String]) -> void
+    def ffi_convention: (Symbol) -> void
+    def ffi_lib: (*(String | Array[String])) -> void
     def attach_function: (Symbol name, Symbol native_name, Array[Symbol] arguments, Symbol result, blocking: bool) -> void
   end
 
   class Pointer
     def null?: () -> bool
+    def read_pointer: () -> Pointer
     def read_int: () -> Integer
+    def read: (:intptr_t) -> Integer
+    def read_bytes: (Integer) -> String
+    def write_uint8: (Integer) -> self
   end
 
   class MemoryPointer < Pointer
-    def self.new: (Symbol, Integer, bool) { (MemoryPointer) -> void } -> MemoryPointer
+    def self.new: (Symbol, Integer, bool) ?{ (MemoryPointer) -> void } -> MemoryPointer
+    def self.from_string: (String) -> MemoryPointer
     def []: (Integer) -> Pointer
+  end
+
+  class Struct
+    def self.layout: (*Symbol) -> void
+    def self.size: () -> Integer
+    def []=: (Symbol, Integer | Pointer) -> void
+    def pointer: () -> Pointer
   end
 end

@@ -5,6 +5,7 @@ require_relative 'image_validator'
 
 module Irasutoya
   autoload :ImageStaging, 'irasutoya/image_staging'
+  autoload :WindowsImageStaging, 'irasutoya/windows_image_staging'
 
   class Irasuto
     include Modules::HasDocumentFetcher
@@ -65,7 +66,8 @@ module Irasutoya
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = resolve_download_destination(path)
-      ImageStaging.publish(destination) do |file|
+      staging = Gem.win_platform? ? WindowsImageStaging : ImageStaging
+      staging.publish(destination) do |file|
         bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
         apply_download_permissions(file, destination)
         bytes
@@ -201,7 +203,8 @@ module Irasutoya
 
         index = Random.rand(count) + 1
         feed = index == 1 && first_feed ? first_feed : fetch_feed(index)
-        [feed_entries(feed).first, count]
+        entry = feed_entries(feed).first
+        [entry.is_a?(Hash) ? entry : nil, count]
       end
 
       def fetch_feed_count
@@ -231,14 +234,28 @@ module Irasutoya
     end
 
     def apply_download_permissions(source, destination)
+      return regular_download_destination?(destination) if Gem.win_platform?
+
       existing = open_download_destination(destination)
       if existing
         preserve_download_permissions(source, existing)
       else
-        source.chmod(0o666 & ~File.umask)
+        apply_new_download_permissions(source, File.dirname(destination))
       end
     ensure
       existing&.close
+    end
+
+    def apply_new_download_permissions(source, directory)
+      # Let the filesystem apply the directory's creation policy to an empty file.
+      path = File.join(directory, ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}")
+      created = false
+      File.open(path, File::WRONLY | File::CREAT | File::EXCL, 0o666) do |probe|
+        created = true
+        AccessACL.preserve(probe, source, probe.stat.mode & 0o777)
+      end
+    ensure
+      File.unlink(path) if created
     end
 
     def preserve_download_permissions(source, existing)

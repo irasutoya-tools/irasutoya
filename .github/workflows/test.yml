@@ -24,8 +24,8 @@ jobs:
         run: ruby .github/scripts/release_notes.rb
       - name: Run lint
         run: bundle exec rubocop lib
-      - name: Lint release scripts
-        run: bundle exec rubocop --lint .github/scripts
+      - name: Check Ruby lint across the repository
+        run: bundle exec rubocop --lint . .github/scripts
       - name: Check Ruby formatting
         run: bundle exec rubocop --only Layout . .github/scripts
   test:
@@ -46,7 +46,17 @@ jobs:
       - name: Install image decoders and ACL tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libturbojpeg libwebp7 acl
+          sudo apt-get install -y libwebp7 acl
+
+          version=3.2.1
+          package="$RUNNER_TEMP/libjpeg-turbo.deb"
+          curl --fail --silent --show-error --location --retry 3 --output "$package" \
+            "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
+          echo "21c7af6e505386dda0fa05e9eab5a8d288947f2e09ade8d7a48ff393ed08182d  $package" | sha256sum --check
+          dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Verify TurboJPEG loads
+        run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -e ''
       - name: Run test
         env:
           RAILS_ENV: test
@@ -64,3 +74,17 @@ jobs:
           ' >> "$GITHUB_STEP_SUMMARY"
       - name: Build gem
         run: gem build irasutoya.gemspec
+
+  windows-download:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+      - name: Test image downloads
+        run: bundle exec rspec spec/irasutoya/windows_download_image_spec.rb

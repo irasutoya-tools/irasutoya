@@ -13,23 +13,25 @@ module Irasutoya
       private def self.gif_sub_blocks_valid?: (image_io file) ?{ (String) -> void } -> bool
 
       class GifLzwValidator
-        @data: String
         @minimum_width: Integer
         @remaining_pixels: Integer
         @palette_entries: Integer
         @clear_code: Integer
         @end_code: Integer
         @lengths: Array[Integer]
-        @bit_offset: Integer
+        @pending_bits: Integer
+        @pending_count: Integer
+        @ended: bool
         @width: Integer
         @next_code: Integer
         @previous_length: Integer
 
-        def initialize: (String data, Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
-        def valid?: -> bool
+        def initialize: (Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
+        def consume_block?: (String block) -> bool
+        def complete?: -> bool
+        private def consume_pending_codes?: -> bool
         private def reset_dictionary: -> void
         private def read_code: -> Integer?
-        private def read_bits: (Integer byte) -> Integer
         private def consume_code?: (Integer code) -> bool
         private def code_length: (Integer code) -> Integer?
         private def add_entry: -> void

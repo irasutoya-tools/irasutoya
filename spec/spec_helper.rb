@@ -3,6 +3,7 @@
 if ENV['COVERAGE']
   require 'simplecov'
   SimpleCov.cover 'lib/**/*.rb'
+  SimpleCov.skip 'lib/irasutoya/windows_image_staging.rb' unless Gem.win_platform?
   SimpleCov.minimum_coverage line: 97.5
   SimpleCov.start
 end

@@ -322,6 +322,27 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       end
     end
 
+    context 'when the selected feed entry is not an object' do
+      let(:feed_count) { 1 }
+      let(:feed_body) { 'callback({"feed":{"openSearch$totalResults":{"$t":"1"},"entry":[42]}});' }
+
+      it 'refreshes once and returns the illustration from the refreshed feed' do
+        body = File.read('spec/files/posts_summary.jsonp').sub('22312', '1')
+        expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(feed_response)
+        expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(jsonp_response(body))
+        expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).ordered
+
+        expect(described_class.random.url).to eq(show_url)
+      end
+
+      it 'reports the feed error when the refreshed entry is also malformed' do
+        expect(page_http).to receive(:request_get).with(feed_path(1)).twice.and_yield(feed_response)
+        expect(page_http).not_to receive(:request_get).with(URI.parse(show_url).request_uri)
+
+        expect { described_class.random }.to raise_error(RuntimeError, 'Illustration feed has no usable post URL')
+      end
+    end
+
     context 'when the selected feed entry has no usable alternate URL' do
       let(:feed_count) { 1 }
       let(:feed_body) do
@@ -524,12 +545,14 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
       it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
 
-      it 'loads the refreshed selection after the first post redirects to a listing' do
+      it 'loads the refreshed selection within the original deadline after a redirect to a listing' do
+        allow(Timeout).to receive(:timeout).and_call_original
         expect_listing_redirect(missing_path)
         expect_feed_refresh
         expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
 
         expect(described_class.random.url).to eq(show_url)
+        expect(Timeout).to have_received(:timeout).with(10, Irasutoya.const_get(:FetchDeadlineExceeded)).once
       end
 
       it 'raises when the refreshed selection also redirects to a listing' do

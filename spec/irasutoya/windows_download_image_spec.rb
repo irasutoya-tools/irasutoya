@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+require 'tmpdir'
+
+RSpec.describe 'Image downloads on native Windows' do
+  let(:url) { 'https://images.example/image.png' }
+  let(:png) { File.binread('spec/files/images/pixel.png') }
+  let(:illustration) do
+    Irasutoya::Irasuto.new(url: 'https://www.irasutoya.com/', title: 'Image', description: '', image_urls: [url])
+  end
+
+  before { skip 'Requires native Windows Ruby' unless Gem.win_platform? }
+
+  around do |example|
+    Dir.mktmpdir do |directory|
+      @directory = directory
+      @destination = File.join(directory, 'イラスト.png')
+      example.run
+    end
+  end
+
+  it 'creates a new destination and removes its staging directory' do
+    stub_download(png)
+
+    expect(illustration.download_image(@destination)).to eq(png.bytesize)
+    expect(File.binread(@destination)).to eq(png)
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'replaces an existing destination after validating the response' do
+    File.binwrite(@destination, 'existing image')
+    stub_download(png) { expect(File.binread(@destination)).to eq('existing image') }
+
+    expect(illustration.download_image(@destination)).to eq(png.bytesize)
+    expect(File.binread(@destination)).to eq(png)
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'preserves the existing destination and removes staging when validation fails' do
+    File.binwrite(@destination, 'existing image')
+    stub_download(png.byteslice(0...-1))
+
+    expect { illustration.download_image(@destination) }.to raise_error(IOError, /not a supported image/)
+    expect(File.binread(@destination)).to eq('existing image')
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'preserves the existing destination and removes staging when streaming fails' do
+    File.binwrite(@destination, 'existing image')
+    stub_download(png.byteslice(0, 16)) { raise Timeout::Error, 'Download timed out' }
+
+    expect { illustration.download_image(@destination) }.to raise_error(Timeout::Error)
+    expect(File.binread(@destination)).to eq('existing image')
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'rejects a staging name that already exists without writing to or removing it' do
+    allow(SecureRandom).to receive(:hex).and_call_original
+    allow(SecureRandom).to receive(:hex).with(16).and_return('occupied')
+    staging = File.join(@directory, '.irasuto-image-occupied')
+    Dir.mkdir(staging)
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(@destination) }.to raise_error(IOError, /create image staging directory/)
+    expect(Dir.children(staging)).to be_empty
+    expect(Dir.children(@directory)).to eq(['.irasuto-image-occupied'])
+  end
+
+  it 'rejects altered staging permissions before streaming and removes the staging directory' do
+    require 'irasutoya/windows_image_staging'
+    staging = Irasutoya.const_get(:WindowsStagingAccess, false)
+    allow(staging).to receive(:get_security_info).and_wrap_original do |_original, *arguments|
+      permissive_dacl = "D:P(A;;FA;;;WD)\0".encode(Encoding::UTF_16LE).b
+      expect(staging.convert_security_descriptor(permissive_dacl, 1, arguments.last, nil)).not_to eq(0)
+      0
+    end
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    expect { illustration.download_image(@destination) }.to raise_error(IOError, /expected private access control list/)
+    expect(Dir.children(@directory)).to be_empty
+  end
+
+  def stub_download(body)
+    allow(Irasutoya::ResponseFetcher).to receive(:stream).with(url, any_args) do |*, &write|
+      write.call(body)
+      yield if block_given?
+      body.bytesize
+    end
+  end
+end

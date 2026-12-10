@@ -65,6 +65,8 @@ The downloader supports PNG (static only), JPEG, GIF (still or animated), and We
 It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
+On native Windows, the destination volume must support access control lists, as NTFS does.
+Published images retain the private access permissions of the staging file.
 Static PNG downloads allow up to 41,943,040 pixels (width × height) and, independently,
 up to 80 MiB of decompressed scanline data, including filter bytes.
 Exceeding either limit raises `IOError` and preserves any existing destination file.
@@ -73,9 +75,9 @@ GIF downloads allow up to 41,943,040 pixels in total, summed across all frame re
 The GIF logical screen may also contain up to 41,943,040 pixels, independently of the frame areas.
 Exceeding the logical screen limit raises `IOError` and preserves any existing destination file.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
-When available, the TurboJPEG shared library from libjpeg-turbo 2.1 or later
-(`libturbojpeg` on Ubuntu 24.04) also checks the scan data of 8-bit sequential and progressive DCT JPEGs
-and rejects decode warnings. Lossless JPEGs and other JPEG encoding modes use the structural checks.
+When available, the TurboJPEG shared library also checks the scan data of 8-bit sequential and progressive
+DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.1.
+Lossless JPEGs and other JPEG encoding modes use the structural checks.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library
 (`libwebp7` on Ubuntu 24.04) also decodes each still image or frame to check the compressed data.
@@ -95,8 +97,11 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
-- If the first random selection has no usable post URL, or its detail page returns HTTP 404 or 410,
-  `Irasuto.random` checks the feed count again and makes one more selection within the same deadline.
+- `Irasuto.random` checks the feed count again and makes one more selection within the original
+  deadline if the first selection has no usable post URL, or if its detail request returns HTTP 404
+  or 410 or loads a page without a post title or usable image URL. This includes a redirect to an
+  HTTP 200 listing that fails detail-page validation. If the replacement page also fails
+  validation, the call raises `ArgumentError`.
   Other HTTP errors from the first detail request and any HTTP error from the second detail request
   propagate to the caller.
 - Each lazy traversal fetches up to `max_pages` listing pages, including pages with no usable results. Pass a positive
@@ -104,5 +109,5 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 - Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
-- Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
+- Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
 - HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. Its `io` exposes the response status and headers. The diagnostic body is omitted for HTTP 404 and 410, or if it exceeds 8 KiB, takes too long to read, or cannot be read completely.

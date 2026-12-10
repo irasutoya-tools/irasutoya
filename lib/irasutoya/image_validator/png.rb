@@ -78,22 +78,22 @@ module Irasutoya
 
         def png_data_chunks_valid?(file, end_offset, passes, ihdr)
           metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
-          first_idat, palette_entries = read_png_first_idat(file, end_offset, ihdr, metadata)
-          return false unless first_idat
+          first_idat_length, palette_entries = read_png_first_idat(file, end_offset, ihdr, metadata)
+          return false unless first_idat_length
           return false if ihdr.getbyte(9) == 3 && !palette_entries
 
           indexed_rows = png_indexed_rows(ihdr, passes, palette_entries)
           size = passes.sum { |stride, rows, _columns| stride * rows }
           return false if size > MAX_PNG_SCANLINE_BYTES
 
-          png_inflate_valid?(file, end_offset, first_idat, size, metadata) do |chunk, total_out|
+          png_inflate_valid?(file, end_offset, first_idat_length, size, metadata) do |chunk, total_out|
             total_out <= size && png_scanline_chunk_valid?(chunk, total_out, passes, indexed_rows)
           end
         end
 
-        def png_inflate_valid?(file, end_offset, first_idat, size, metadata)
+        def png_inflate_valid?(file, end_offset, first_idat_length, size, metadata)
           inflater = Zlib::Inflate.new
-          valid_chunks = read_png_data_chunks?(file, end_offset, first_idat, metadata) do |data|
+          valid_chunks = read_png_data_chunks?(file, end_offset, first_idat_length, metadata) do |data|
             next if inflater.finished?
 
             inflater.inflate(data) { |chunk| return false unless yield(chunk, inflater.total_out) }
@@ -151,8 +151,8 @@ module Irasutoya
             chunk = read_png_data_chunk(file, end_offset, metadata)
             return unless chunk
 
-            type, length, data = chunk
-            return [data, chunk_sizes['PLTE']&.div(3)] if data
+            type, length = chunk
+            return [length, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
             next unless %w[PLTE tRNS].include?(type)
             return unless png_color_chunk_valid?(type, length, ihdr, chunk_sizes)
 
@@ -170,20 +170,21 @@ module Irasutoya
           end
         end
 
-        def read_png_data_chunks?(file, end_offset, first_idat, metadata, &)
-          yield first_idat
-          read_png_remaining_data_chunks?(file, end_offset, metadata, &)
+        def read_png_data_chunks?(file, end_offset, first_idat_length, metadata, &)
+          png_chunk_crc_valid?(file, first_idat_length, 'IDAT', &) &&
+            read_png_remaining_data_chunks?(file, end_offset, metadata, &)
         end
 
-        def read_png_remaining_data_chunks?(file, end_offset, metadata)
+        def read_png_remaining_data_chunks?(file, end_offset, metadata, &)
           idat_end = file.pos
           while (offset = file.pos) < end_offset
-            type, _length, data = read_png_data_chunk(file, end_offset, metadata)
-            return false if !type || %w[PLTE tRNS].include?(type)
-            next unless data
-            return false unless idat_end == offset
+            chunk = read_png_data_chunk(file, end_offset, metadata)
+            return false unless chunk && !%w[PLTE tRNS].include?(chunk.first)
 
-            yield data
+            type, length = chunk
+            next unless type == 'IDAT'
+            return false unless idat_end == offset && png_chunk_crc_valid?(file, length, type, &)
+
             idat_end = file.pos
           end
           true
@@ -206,20 +207,17 @@ module Irasutoya
           end
         end
 
+        # Leave IDAT payloads unread so they can be streamed into the inflater.
         def read_png_data_chunk(file, end_offset, metadata)
           header = read_png_chunk_header(file, end_offset)
           return unless header
 
           type, length = header
-          return [type, length, nil] if type != 'IDAT' && png_ancillary_chunk_valid?(file, length, type, metadata)
-          return unless type == 'IDAT'
-
-          data = read_png_chunk_payload(file, length, type)
-          [type, length, data] if data
+          header if type == 'IDAT' || png_ancillary_chunk_valid?(file, length, type, metadata)
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
-          return png_metadata_crc_valid?(file, length, type) unless %w[zTXt iTXt iCCP].include?(type)
+          return png_chunk_crc_valid?(file, length, type) unless %w[zTXt iTXt iCCP].include?(type)
 
           payload = read_png_chunk_payload(file, length, type)
           !payload.nil? && metadata.valid?(type, payload)
@@ -237,7 +235,7 @@ module Irasutoya
           [type, length]
         end
 
-        def png_metadata_crc_valid?(file, length, type)
+        def png_chunk_crc_valid?(file, length, type)
           crc = Zlib.crc32(type)
           buffer = ''.b
           while length.positive?
@@ -245,6 +243,7 @@ module Irasutoya
             return false unless file.read(size, buffer)&.bytesize == size
 
             crc = Zlib.crc32(buffer, crc)
+            yield buffer if block_given?
             length -= size
           end
           crc == file.read(4).to_s.unpack1('N')

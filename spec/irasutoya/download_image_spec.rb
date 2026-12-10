@@ -733,7 +733,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
-    chunks = animation_header + frame * 3
+    chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
@@ -744,7 +744,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
-    chunks = animation_header + frame * 3
+    chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
@@ -953,6 +953,38 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     let(:named_gid) { mapped_acl_id('gid', Process.gid) }
     let(:extended_acl) { "g::---,u:#{named_uid}:r--,g:#{named_gid}:---" }
 
+    [false, true].each do |named_entries|
+      it "inherits the default ACL for new images #{named_entries ? 'with' : 'without'} named entries" do
+        previous_umask = File.umask(0o022)
+        with_destination do |path, dir|
+          File.unlink(path)
+          defaults = 'd:u::rwx,d:g::---,d:o::---'
+          defaults += ",d:u:#{named_uid}:r--,d:g:#{named_gid}:---" if named_entries
+          set_access_acl(dir, defaults)
+          ordinary_file = File.join(dir, 'ordinary')
+          File.open(ordinary_file, 'w', 0o666).close
+
+          validator = Irasutoya.const_get(:ImageValidator)
+          expect(validator).to receive(:valid?).and_wrap_original do |validate, file, bytes|
+            expect(file.stat.mode & 0o077).to eq(0)
+            validate.call(file, bytes)
+          end
+
+          with_response("Content-Length: #{png.bytesize}", png) do |url|
+            self.image_urls = [url]
+            expect(illustration.download_image(path)).to eq(png.bytesize)
+          end
+
+          expect(File.binread(path)).to eq(png)
+          expect(File.stat(path).mode & 0o007).to eq(0)
+          expect(access_acl(path)).to eq(access_acl(ordinary_file))
+          expect(Dir.children(dir)).to contain_exactly('image.png', 'ordinary')
+        end
+      ensure
+        File.umask(previous_umask)
+      end
+    end
+
     it 'preserves named entries and the owning group permissions' do
       with_destination do |path, _dir|
         File.chmod(0o600, path)
@@ -983,6 +1015,24 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
         expect(File.binread(path)).to eq(png)
         expect(access_acl(path)).to eq(original_acl)
+      end
+    end
+
+    it 'leaves the original file intact and cleans up when reading its access ACL fails' do
+      with_destination do |path, dir|
+        original = File.stat(path)
+        acl = Irasutoya.const_get(:AccessACL)
+        allow(acl).to receive(:fgetxattr).and_return(-1)
+        allow(FFI).to receive(:errno).and_return(Errno::EIO::Errno)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EIO, /read destination access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path).ino).to eq(original.ino)
+        expect(Dir.children(dir)).to eq(['image.png'])
       end
     end
 
@@ -1077,19 +1127,102 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'applies the process umask when creating a new image' do
-    previous_umask = File.umask(0o027)
+  { 0o027 => 0o640, 0o477 => 0o200, 0o777 => 0o000 }.each do |mask, mode|
+    it "applies umask #{format('%04o', mask)} when creating a new image" do
+      with_destination do |path, dir|
+        File.unlink(path)
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          previous_umask = File.umask(mask)
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+          expect(File.stat(path).mode & 0o777).to eq(mode)
+          expect(Dir.children(dir)).to eq(['image.png'])
+        ensure
+          File.umask(previous_umask) if previous_umask
+        end
+      end
+    end
+  end
+
+  it 'downloads under a restrictive umask on Linux without procfs' do
+    skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
+
+    staging = Irasutoya.const_get(:ImageStaging)
+    allow(staging).to receive(:fchmodat).and_wrap_original do |chmod, *args|
+      result = chmod.call(*args)
+      unsupported = [Errno::ENOSYS::Errno, Errno::EINVAL::Errno, Errno::EOPNOTSUPP::Errno]
+      skip 'fchmodat with AT_EMPTY_PATH is unavailable' if result.negative? && unsupported.include?(FFI.errno)
+      result
+    end
+    allow(File).to receive(:chmod).and_call_original
+    allow(File).to receive(:chmod).with(anything, a_string_starting_with('/proc/self/fd/')).and_raise(Errno::ENOENT)
+
     with_destination do |path, dir|
       File.unlink(path)
       with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
+        previous_umask = File.umask(0o777)
         expect(illustration.download_image(path)).to eq(png.bytesize)
-        expect(File.stat(path).mode & 0o777).to eq(0o640)
+        expect(File.stat(path).mode & 0o777).to eq(0)
         expect(Dir.children(dir)).to eq(['image.png'])
+      ensure
+        File.umask(previous_umask) if previous_umask
       end
     end
-  ensure
-    File.umask(previous_umask)
+  end
+
+  it 'preserves an invalid staging directory substituted before the initial stat' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      moved = File.join(dir, 'moved')
+      replacement = File.join(dir, 'replacement')
+      Dir.mkdir(replacement)
+      File.chmod(0o755, replacement)
+      replacement_inode = File.stat(replacement).ino
+      allow(Dir).to receive(:mktmpdir).and_call_original
+      expect(Dir).to receive(:mktmpdir).with('.irasuto-image-', File.realpath(dir)).and_wrap_original do |create, *args|
+        staging = create.call(*args)
+        File.rename(staging, moved)
+        File.rename(replacement, staging)
+        staging
+      end
+
+      expect(illustration).not_to receive(:stream_image)
+      expect { illustration.download_image(path) }.to raise_error(IOError, 'Image staging directory is not private')
+      expect(File.binread(path)).to eq('existing image')
+      staging_entries = Dir.glob(File.join(dir, '.irasuto-image-*'))
+      expect(staging_entries.map { |entry| File.stat(entry).ino }).to eq([replacement_inode])
+      expect(Dir.children(moved)).to be_empty
+    end
+  end
+
+  [false, true].each do |replace_staging|
+    failure = replace_staging ? 'leaves the substituted entry alone' : 'removes the staging directory'
+    it "#{failure} when opening the staging directory fails" do
+      self.image_urls = ['https://images.example/image.png']
+      with_destination do |path, dir|
+        allow(File).to receive(:open).and_call_original
+        staging_path = a_string_starting_with(File.join(File.realpath(dir), '.irasuto-image-'))
+        flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+        expect(File).to receive(:open).with(staging_path, flags) do |staging, _flags|
+          if replace_staging
+            File.rename(staging, File.join(dir, 'moved'))
+            Dir.mkdir(staging)
+          end
+          raise Errno::EACCES, staging
+        end
+
+        expect(illustration).not_to receive(:stream_image)
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        entries = Dir.children(dir)
+        if replace_staging
+          expect(entries).to contain_exactly('image.png', 'moved', a_string_starting_with('.irasuto-image-'))
+        else
+          expect(entries).to eq(['image.png'])
+        end
+      end
+    end
   end
 
   it 'preserves an existing image when the destination cannot be opened for writing' do
@@ -1306,7 +1439,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         .with('images.example', 443, nil, :STREAM)
         .and_return(addresses.map { |ip| Addrinfo.tcp(ip, 443) })
       addresses.each do |ip|
-        expect(TCPSocket).to receive(:open).with(ip, 443, any_args).ordered { sleep }
+        expect(TCPSocket).to(receive(:open).with(ip, 443, any_args).ordered { sleep })
       end
 
       with_destination do |path, dir|

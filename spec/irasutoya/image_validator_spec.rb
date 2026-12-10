@@ -50,13 +50,55 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG image data' do
+    let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
+    let(:compressed) { Zlib.deflate("\0\0") }
+    let(:header) { png.byteslice(0, 8) + ihdr }
+    let(:iend) { png.byteslice(-12, 12) }
+
+    it 'accepts a single large IDAT using bounded reads' do
+      width = height = 3072
+      random = Random.new(42)
+      scanlines = Array.new(height) { "\0".b + random.bytes(width) }.join
+      bytes = grayscale_png(width, height, scanlines)
+      file = StringIO.new(bytes)
+      largest_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, size, *args|
+        largest_read = size if size > largest_read
+        read.call(size, *args)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(largest_read).to be <= 16 * 1024
+    end
+
+    it 'accepts a zlib stream split across consecutive IDAT chunks, including empty chunks' do
+      chunks = ['', compressed.byteslice(0, 1), compressed.byteslice(1..), '']
+      expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
+    end
+
+    it 'checks the CRC of payload bytes beyond the end of the zlib stream' do
+      idat = png_chunk('IDAT', compressed + ('a' * 32 * 1024))
+      expect(valid_image?(header + idat + iend)).to be(true)
+
+      idat.setbyte(-5, idat.getbyte(-5) ^ 1)
+      expect(valid_image?(header + idat + iend)).to be(false)
+    end
+
+    it 'rejects a truncated IDAT payload before an intact IEND' do
+      idat = png_chunk('IDAT', compressed)
+      expect(valid_image?(header + idat.byteslice(0...-5) + iend)).to be(false)
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
-      'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + "\x00" * 6 + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
+      'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
     end
 
     # Clear, three 3-bit literals, a 4-bit clear, two 3-bit literals, and a 3-bit end code.
     let(:codes) { "\x44\x40\x49\x01".b }
+    let(:split_codes) { codes.bytes.map { |byte| [1, byte].pack('CC') }.join }
 
     it 'accepts a stream that increases the code width and then resets the dictionary' do
       expect(valid_image?(header + "\x04" + codes + "\x00;")).to be(true)
@@ -64,6 +106,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects an end code truncated mid-code inside an otherwise complete GIF' do
       expect(valid_image?(header + "\x03" + codes.byteslice(0, 3) + "\x00;")).to be(false)
+    end
+
+    it 'decodes codes split across one-byte sub-blocks' do
+      expect(valid_image?(header + split_codes + "\x00;")).to be(true)
+    end
+
+    it 'accepts complete sub-blocks after the end code' do
+      expect(valid_image?(header + split_codes + "\x02\xff\xff\x00;".b)).to be(true)
+    end
+
+    it 'rejects a truncated sub-block after the end code' do
+      expect(valid_image?(header + split_codes + "\x02\xff".b)).to be(false)
+    end
+
+    it 'rejects a missing sub-block terminator after the end code' do
+      expect(valid_image?(header + split_codes + ';')).to be(false)
     end
   end
 
@@ -74,7 +132,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'counts a stuffed byte split across chunks as scan data' do
-      restarts = "\xff\xd0".b * (8 * 1024 - 1)
+      restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
@@ -108,7 +166,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
     end
     it 'reads the short scans without rereading buffered bytes' do
-      bytes = frame + (scan_header + "\x11".b) * 10_000 + "\xff\xd9".b
+      bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
       bytes_read = 0
       allow(file).to receive(:read).and_wrap_original do |read, *args|

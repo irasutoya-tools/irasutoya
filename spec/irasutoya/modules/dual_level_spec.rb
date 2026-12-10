@@ -5,11 +5,11 @@ RSpec.describe Irasutoya::Modules::DualLevel do
     Module.new do
       include Irasutoya::Modules::DualLevel
 
-      module Methods
+      const_set(:Methods, Module.new do
         def greeting
           'hello'
         end
-      end
+      end)
     end
   end
 
@@ -26,11 +26,11 @@ RSpec.describe Irasutoya::Modules::DualLevel do
     combined = Module.new do
       include Irasutoya::Modules::DualLevel
 
-      module Methods
+      const_set(:Methods, Module.new do
         def greeting
           'hi'
         end
-      end
+      end)
     end
     combined.define_singleton_method(:included) do |klass|
       other_hook_calls << klass
