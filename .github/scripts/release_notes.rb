@@ -320,8 +320,18 @@ end
 heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
 lines = File.readlines('CHANGELOG.md')
 comment_lines = []
-start, finish = release_heading_indices(lines, comment_lines).drop_while { |index| !heading.match?(lines[index]) }
-note_indices = start ? (start + 1)...(finish || lines.length) : (0...0)
+heading_indices = release_heading_indices(lines, comment_lines)
+matching_indices = heading_indices.select { |index| heading.match?(lines[index]) }
+if matching_indices.length > 1
+  line_numbers = matching_indices.map { |index| index + 1 }.join(', ')
+  abort "CHANGELOG.md contains multiple release headings for #{version} on lines #{line_numbers}."
+end
+
+start = matching_indices.first
+abort "CHANGELOG.md must contain release notes for #{version}." unless start
+
+finish = heading_indices[heading_indices.index(start) + 1] || lines.length
+note_indices = (start + 1)...finish
 has_notes = release_notes?(lines, note_indices, comment_lines)
 abort "CHANGELOG.md must contain release notes for #{version}." unless has_notes
 
