@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'date'
 require_relative 'release_version'
 
 HTML_BLOCK_TAGS = %w[
@@ -317,7 +318,7 @@ unless ReleaseVersion.stable?(version)
   abort "Gemspec version #{version.inspect} must be a stable MAJOR.MINOR.PATCH version."
 end
 
-heading = /^## \[#{Regexp.escape(version)}\] - \d{4}-\d{2}-\d{2}\s*$/
+heading = /^## \[#{Regexp.escape(version)}\] - (\d{4}-\d{2}-\d{2})\s*$/
 lines = File.readlines('CHANGELOG.md')
 comment_lines = []
 heading_indices = release_heading_indices(lines, comment_lines)
@@ -329,6 +330,11 @@ end
 
 start = matching_indices.first
 abort "CHANGELOG.md must contain release notes for #{version}." unless start
+
+date = heading.match(lines[start])[1]
+unless Date.valid_date?(*date.split('-').map(&:to_i), Date::GREGORIAN)
+  abort "CHANGELOG.md contains an invalid release date #{date} for #{version}."
+end
 
 finish = heading_indices[heading_indices.index(start) + 1] || lines.length
 note_indices = (start + 1)...finish
