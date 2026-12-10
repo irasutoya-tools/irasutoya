@@ -203,7 +203,8 @@ module Irasutoya
 
         index = Random.rand(count) + 1
         feed = index == 1 && first_feed ? first_feed : fetch_feed(index)
-        [feed_entries(feed).first, count]
+        entry = feed_entries(feed).first
+        [entry.is_a?(Hash) ? entry : nil, count]
       end
 
       def fetch_feed_count
