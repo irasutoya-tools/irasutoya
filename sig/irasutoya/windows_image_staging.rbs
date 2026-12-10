@@ -1,0 +1,56 @@
+module Irasutoya
+  module WindowsImageStaging
+    extend FFI::Library
+
+    REPLACE_EXISTING: Integer
+    DIRECTORY_ACCESS: Integer
+    SHARE_READ_WRITE: Integer
+    FILE_CREATE: Integer
+    DIRECTORY_OPTIONS: Integer
+    OBJECT_FLAGS: Integer
+    FILE_DISPOSITION_INFO: Integer
+
+    class UnicodeString < FFI::Struct
+    end
+
+    class ObjectAttributes < FFI::Struct
+    end
+
+    def self.publish: [Result] (String destination) { (File) -> Result } -> Result
+    private def self.with_locked_directory: [Result] (String path, FFI::Pointer descriptor) { () -> Result } -> Result
+    private def self.directory_name: (String path) -> UnicodeString
+    private def self.create_locked_directory: (String path, FFI::Pointer descriptor) -> Integer
+    private def self.directory_attributes: (UnicodeString name, FFI::Pointer descriptor) -> ObjectAttributes
+    private def self.remove_locked_directory: (Integer handle) -> void
+    private def self.write_and_publish: [Result] (String source, String destination) { (File) -> Result } -> Result
+    private def self.wide: (String string) -> String
+    private def self.wide_path: (String path) -> String
+    private def self.native_path: (String path) -> String
+    private def self.check: (Integer status, String operation) -> void
+
+    def self.nt_create_file: (FFI::Pointer handle, Integer access, FFI::Pointer attributes, FFI::Pointer io_status, nil, Integer file_attributes, Integer sharing, Integer disposition, Integer options, nil, Integer ea_length) -> Integer
+    def self.set_file_information: (Integer handle, Integer information_class, FFI::Pointer information, Integer length) -> Integer
+    def self.close_handle: (Integer handle) -> Integer
+    def self.move_file: (String source, String destination, Integer flags) -> Integer
+  end
+
+  module WindowsStagingAccess
+    extend FFI::Library
+
+    PRIVATE_DACL: String
+    FILE_OBJECT: Integer
+    DACL_SECURITY_INFORMATION: Integer
+    PERSISTENT_ACLS: Integer
+
+    def self.build: () -> FFI::Pointer
+    def self.verify: (Integer handle, FFI::Pointer expected) -> void
+    private def self.check: (Integer status, String operation) -> void
+    private def self.dacl_string: (FFI::Pointer descriptor) -> String
+    def self.get_security_info: (Integer handle, Integer object_type, Integer security_information, nil, nil, nil, nil, FFI::Pointer descriptor) -> Integer
+    def self.descriptor_to_string: (FFI::Pointer descriptor, Integer revision, Integer security_information, FFI::Pointer storage, FFI::Pointer length) -> Integer
+    def self.convert_security_descriptor: (String descriptor, Integer revision, FFI::Pointer storage, nil) -> Integer
+    def self.local_free: (FFI::Pointer pointer) -> FFI::Pointer
+    private def self.verify_acl_support: (Integer handle) -> void
+    def self.volume_information: (Integer handle, nil, Integer volume_name_size, nil, nil, FFI::Pointer flags, nil, Integer filesystem_name_size) -> Integer
+  end
+end
