@@ -46,13 +46,20 @@ module Irasutoya
 
         def gif_extension_valid?(file)
           case file.getbyte
-          when 0xf9
-            return false unless file.getbyte == 4 && file.read(4).to_s.bytesize == 4
-
-            file.getbyte&.zero? || false
+          when 0xf9 then gif_graphic_control_valid?(file)
+          when 0xff then gif_fixed_header_valid?(file, 11) && gif_sub_blocks_valid?(file)
+          when 0x01 then gif_fixed_header_valid?(file, 12) && gif_sub_blocks_valid?(file)
           when nil then false
           else gif_sub_blocks_valid?(file)
           end
+        end
+
+        def gif_graphic_control_valid?(file)
+          gif_fixed_header_valid?(file, 4) && (file.getbyte&.zero? || false)
+        end
+
+        def gif_fixed_header_valid?(file, size)
+          file.getbyte == size && file.read(size).to_s.bytesize == size
         end
 
         def gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)

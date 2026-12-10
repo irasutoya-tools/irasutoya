@@ -91,6 +91,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF extension headers' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+
+    {
+      'application' => [0xff, 'NETSCAPE2.0', "\x03\x01\x00\x00".b],
+      'plain text' => [0x01, [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4'), "\x01A".b]
+    }.each do |name, (label, header, data)|
+      it "accepts a complete #{name} extension with data sub-blocks" do
+        extension = [0x21, label, header.bytesize].pack('C*') + header + data + "\x00"
+        expect(valid_image?(gif.insert(57, extension))).to be(true)
+      end
+
+      it "rejects a nonzero incorrect header size for the #{name} extension" do
+        extension = [0x21, label, header.bytesize - 1].pack('C*') + header.byteslice(0...-1) + data + "\x00"
+        expect(valid_image?(gif.insert(57, extension))).to be(false)
+      end
+
+      it "rejects a truncated #{name} extension header" do
+        extension = [0x21, label, header.bytesize].pack('C*') + header.byteslice(0...-1)
+        expect(valid_image?(gif.byteslice(0...-1) + extension)).to be(false)
+      end
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
