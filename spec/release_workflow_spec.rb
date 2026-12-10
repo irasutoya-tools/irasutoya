@@ -170,6 +170,30 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'rejects duplicate release sections in CI and before publishing' do
+    changelog = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+      - Stale note.
+
+      ## [2.0.4] - 2026-11-14
+      - Older note.
+
+      ## [2.0.5] - 2026-12-02
+      - Corrected note.
+    MARKDOWN
+
+    with_proposed_release(changelog) do |directory|
+      Tempfile.create do |summary|
+        [validation_step, notes_step].each do |step|
+          output, status = run_step(step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+          expect(status).not_to be_success
+          expect(output).to eq("CHANGELOG.md contains multiple release headings for 2.0.5 on lines 1, 7.\n")
+        end
+        expect(summary.read).to be_empty
+      end
+    end
+  end
+
   it 'validates the current gemspec version in CI' do
     output, status = run_step(validation_step, project)
     expect(status).to be_success, output
@@ -531,6 +555,8 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
+    'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
     'multiline comment followed by a comment on the closing line' =>
       "## [2.0.5] - 2026-12-01\n\n<!-- Draft --!>\nHidden note.\n--> <!-- Another comment -->\n",
