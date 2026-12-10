@@ -508,6 +508,8 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
+    'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
     'multiline comment followed by a comment on the closing line' =>
       "## [2.0.5] - 2026-12-01\n\n<!-- Draft --!>\nHidden note.\n--> <!-- Another comment -->\n",

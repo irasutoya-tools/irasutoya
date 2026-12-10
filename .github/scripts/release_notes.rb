@@ -285,7 +285,7 @@ def list_marker(line, continuing:)
 end
 
 def release_note_line?(line)
-  return false if line.strip.empty?
+  return false if line.strip.empty? || THEMATIC_BREAK.match?(line)
 
   marker = list_marker(line, continuing: false)
   !marker || !marker[:content].strip.empty?
