@@ -83,6 +83,32 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'rejects a fixed-length deflate response over the encoded limit when decoded bytes fit' do
+    compressed = Zlib.deflate('ok')
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+    with_response(headers, compressed) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize - 1) }
+        .to raise_error(Irasutoya::ResponseTooLargeError)
+    end
+  end
+
+  it 'closes an oversized chunked deflate response after inflation finishes and before the chunk terminator' do
+    compressed = Zlib.deflate('ok')
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n1\r\nx"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize) }
+        .to raise_error(Irasutoya::ResponseTooLargeError)
+    end
+  end
+
+  it 'decodes a complete chunked deflate response at the encoded byte limit' do
+    compressed = Zlib.deflate('ok')
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n0\r\n\r\n"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect(described_class.get(url, max_bytes: compressed.bytesize)).to eq(['ok', nil])
+    end
+  end
+
   it 'rejects an incomplete deflate stream in a complete fixed-length response' do
     compressed = Zlib.deflate('a' * 32_768).byteslice(0...-4)
     headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"

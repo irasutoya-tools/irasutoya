@@ -130,23 +130,8 @@ module Irasutoya
     end
   end
 
-  module GzipResponse
-    def self.encoded?(response)
-      encoding = response['content-encoding']&.downcase
-      response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
-    end
-
-    def self.read(http, response, max_bytes, &)
-      inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
-      response.decode_content = false
-      read_encoded_body(http, response, max_bytes) { |chunk| inflate_chunk(http, inflater, chunk, &) }
-      inflater.finish if response.class.body_permitted? && !inflater.finished?
-      response.delete('content-encoding')
-    ensure
-      inflater&.close
-    end
-
-    def self.read_encoded_body(http, response, max_bytes)
+  module EncodedResponseBody
+    def self.read(http, response, max_bytes)
       bytes = 0
       response.read_body do |chunk|
         bytes += chunk.bytesize
@@ -157,6 +142,23 @@ module Irasutoya
 
         yield chunk
       end
+    end
+  end
+
+  module GzipResponse
+    def self.encoded?(response)
+      encoding = response['content-encoding']&.downcase
+      response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
+    end
+
+    def self.read(http, response, max_bytes, &)
+      inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
+      response.decode_content = false
+      EncodedResponseBody.read(http, response, max_bytes) { |chunk| inflate_chunk(http, inflater, chunk, &) }
+      inflater.finish if response.class.body_permitted? && !inflater.finished?
+      response.delete('content-encoding')
+    ensure
+      inflater&.close
     end
 
     def self.inflate_chunk(http, inflater, chunk, &)
@@ -186,7 +188,7 @@ module Irasutoya
       inflater.total_in - consumed_before
     end
 
-    private_class_method :read_encoded_body, :inflate_chunk, :inflate_members, :inflate_slice
+    private_class_method :inflate_chunk, :inflate_members, :inflate_slice
   end
 
   module DeflateResponse
@@ -194,11 +196,11 @@ module Irasutoya
       response.decode_content && !response['content-range'] && response['content-encoding']&.downcase == 'deflate'
     end
 
-    def self.read(response, &)
+    def self.read(http, response, max_bytes, &)
       # Match Net::HTTP's zlib and gzip autodetection.
       inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 32)
       response.decode_content = false
-      response.read_body { |chunk| inflate_chunk(inflater, chunk, &) }
+      EncodedResponseBody.read(http, response, max_bytes) { |chunk| inflate_chunk(inflater, chunk, &) }
       inflater.finish if response.class.body_permitted? && !inflater.finished?
       response.delete('content-encoding')
     ensure
@@ -314,7 +316,7 @@ module Irasutoya
 
     def read_payload(http, response, gzip, deflate, max_bytes, &)
       return GzipResponse.read(http, response, max_bytes, &) if gzip
-      return DeflateResponse.read(response, &) if deflate
+      return DeflateResponse.read(http, response, max_bytes, &) if deflate
 
       response.read_body(&)
     end
@@ -573,7 +575,7 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :GzipResponse,
-                   :DeflateResponse, :SessionWaiters, :HttpSessionPool, :ConnectionDeadline, :HttpSession,
-                   :HTTP_TRANSPORT, :ForkCleanup
+  private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions,
+                   :EncodedResponseBody, :GzipResponse, :DeflateResponse, :SessionWaiters, :HttpSessionPool,
+                   :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end
