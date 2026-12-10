@@ -927,7 +927,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
           defaults += ",d:u:#{named_uid}:r--,d:g:#{named_gid}:---" if named_entries
           set_access_acl(dir, defaults)
           ordinary_file = File.join(dir, 'ordinary')
-          File.open(ordinary_file, 'w', 0o666) {}
+          File.open(ordinary_file, 'w', 0o666).close
 
           validator = Irasutoya.const_get(:ImageValidator)
           expect(validator).to receive(:valid?).and_wrap_original do |validate, file, bytes|
