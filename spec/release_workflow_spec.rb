@@ -175,6 +175,29 @@ RSpec.describe 'Release workflow' do
     expect(status).to be_success, output
   end
 
+  it 'rejects an impossible release date in CI and before publishing' do
+    changelog = "## [2.0.5] - 2026-02-30\n\n- Release note.\n"
+    with_proposed_release(changelog) do |directory|
+      Tempfile.create do |summary|
+        [validation_step, notes_step].each do |step|
+          output, status = run_step(step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+          expect(status).not_to be_success
+          expect(output).to include('invalid release date 2026-02-30')
+        end
+        expect(summary.read).to be_empty
+      end
+    end
+  end
+
+  it 'prints release notes dated on a valid leap day' do
+    changelog = "## [2.0.5] - 2028-02-29\n\n- Release note.\n"
+    with_proposed_release(changelog) do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(changelog)
+    end
+  end
+
   it 'rejects a prerelease gemspec with matching nonempty notes and tag' do
     version = '2.0.5.pre'
     changelog = "## [#{version}] - 2026-12-08\n\n- Release note.\n"
