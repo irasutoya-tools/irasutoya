@@ -50,3 +50,15 @@ or an image URL also raises `ArgumentError`.
 **Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
 The image exceeded the 10 MiB download cap. This mirrors the caps already
 applied to HTML and feed fetches; see [Fetch behavior in the development version](usage.md#fetch-behavior-in-the-development-version).
+
+## Why did `download_image` report that the response was empty or unsupported?
+
+**Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
+These `IOError` messages mean the server sent an empty body or the downloaded
+bytes failed image validation. Check the selected URL in `illustration.image_urls`
+for an empty response, an HTML page, or a damaged image. The downloader checks
+the image bytes, so changing the destination filename extension has no effect.
+See [Read illustration details](usage.md#read-illustration-details) for the
+supported formats and image limits. If the post has another image, try its
+index, or choose another illustration. A failed validation leaves any existing
+destination file untouched.
