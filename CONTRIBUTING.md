@@ -40,6 +40,9 @@ gem build irasutoya.gemspec
 
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
+Run `actionlint` from the repository root to check GitHub Actions workflows.
+CI uses [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12).
+
 The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/files/). When changing a parser, update or add a fixture and a spec if needed to cover the behavior.
 
 ## Open a pull request
