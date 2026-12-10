@@ -65,8 +65,12 @@ The downloader supports PNG (static only), JPEG, GIF (still or animated), and We
 It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
+On POSIX systems, replacements preserve the existing file's read, write, and execute permissions
+and group. On Linux they also preserve the owner and any extended POSIX access ACL. New files use
+the permissions a regular file created with mode `0666` would receive in the destination directory,
+taking the process umask and, on Linux, any default POSIX ACL into account.
 On native Windows, the destination volume must support access control lists, as NTFS does.
-Published images retain the private access permissions of the staging file.
+Published images on Windows retain the private access permissions of the staging file.
 Static PNG downloads allow up to 41,943,040 pixels (width × height) and, independently,
 up to 80 MiB of decompressed scanline data, including filter bytes.
 Exceeding either limit raises `IOError` and preserves any existing destination file.
