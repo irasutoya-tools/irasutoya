@@ -1,6 +1,23 @@
 # frozen_string_literal: true
 
 RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
+  describe '.parse_show_page' do
+    it 'resolves valid image sources against the document URL and skips malformed sources' do
+      html = File.read('spec/files/show_relative_images.html')
+      document = Nokogiri::HTML.parse(html, 'https://www.irasutoya.com/2014/03/post.html')
+
+      expect(described_class.parse_show_page(document: document)).to include(
+        title: 'Illustration with relative images',
+        image_urls: %w[
+          https://www.irasutoya.com/images/root.png
+          https://www.irasutoya.com/2014/images/path.png
+          https://cdn.example.com/protocol.png
+          http://cdn.example.com:80/absolute.png
+        ]
+      )
+    end
+  end
+
   describe '.from_url' do
     it 'reopens a saved post URL with its title, description, and image' do
       url = 'https://www.irasutoya.com/2014/03/blog-post_5924.html'
