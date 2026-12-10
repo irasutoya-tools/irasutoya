@@ -8,18 +8,37 @@ module Irasutoya
     LOOKUP_FLAGS = File::NOFOLLOW | File::NONBLOCK
     STAT_FLAGS = LOOKUP_FLAGS | (AccessACL::LINUX ? LINUX_O_PATH : File::RDONLY)
     WRITE_FLAGS = LOOKUP_FLAGS | File::WRONLY
+    # Search-only directory open flags from each platform's fcntl.h.
+    DIRECTORY_SEARCH_FLAGS = {
+      /darwin/ => 0x40100000,
+      /freebsd/ => 0x00040000,
+      /netbsd/ => 0x04200000, # O_EXEC | O_DIRECTORY
+      /solaris|illumos/ => 0x00200000
+    }.freeze
 
     attr_reader :name
 
     def self.open(path)
-      File.open(File.dirname(path), STAT_FLAGS) do |directory|
-        raise Errno::ENOTDIR, File.dirname(path) unless directory.stat.directory?
+      parent = File.dirname(path)
+      directory = open_directory(parent)
+      raise Errno::ENOTDIR, parent unless directory.stat.directory?
 
-        target = new(directory, File.basename(path))
-        target.check
-        yield target
-      end
+      target = new(directory, File.basename(path))
+      target.check
+      yield target
+    ensure
+      directory&.close
     end
+
+    def self.open_directory(path)
+      File.open(path, STAT_FLAGS)
+    rescue Errno::EACCES
+      search_flags = DIRECTORY_SEARCH_FLAGS.find { |platform, _| platform.match?(RUBY_PLATFORM) }&.last
+      raise unless search_flags
+
+      File.open(path, LOOKUP_FLAGS | search_flags)
+    end
+    private_class_method :open_directory
 
     def initialize(directory, name)
       @directory = directory

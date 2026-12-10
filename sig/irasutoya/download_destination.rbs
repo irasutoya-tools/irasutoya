@@ -4,11 +4,13 @@ module Irasutoya
     LOOKUP_FLAGS: Integer
     STAT_FLAGS: Integer
     WRITE_FLAGS: Integer
+    DIRECTORY_SEARCH_FLAGS: Hash[Regexp, Integer]
 
     attr_reader name: String
     @directory: File
 
     def self.open: [Result] (String path) { (DownloadDestination) -> Result } -> Result
+    private def self.open_directory: (String path) -> File
     def initialize: (File directory, String name) -> void
     def fileno: () -> Integer
     def check: () -> void

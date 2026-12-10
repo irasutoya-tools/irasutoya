@@ -919,6 +919,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  [false, true].each do |existing|
+    action = existing ? 'replaces' : 'creates'
+    it "#{action} an image in a directory with write and search permissions only" do
+      with_destination do |path, dir|
+        File.unlink(path) unless existing
+        File.chmod(0o300, dir)
+        skip 'Process can read directories without read permission' if File.readable?(dir)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+        expect(File.binread(path)).to eq(png)
+      ensure
+        File.chmod(0o700, dir)
+      end
+    end
+  end
+
   it 'atomically replaces the destination and preserves its access permissions' do
     with_destination do |path, _dir|
       File.chmod(0o640, path)
