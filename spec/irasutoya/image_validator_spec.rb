@@ -19,6 +19,72 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  describe 'WebP metadata chunks' do
+    let(:lossless_chunk) { File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..) }
+    let(:extended_chunks) { webp_chunk('VP8X', "\0" * 10) + lossless_chunk }
+    let(:odd_chunk) { webp_chunk('JUNK', 'x') }
+
+    it 'batches reads and avoids backward seeks while skipping a million odd-length chunks' do
+      baseline = measure_webp_reads(extended_chunks)
+      reads, backward_seeks = measure_webp_reads(extended_chunks + (odd_chunk * 1_000_000))
+
+      expect(reads - baseline[0]).to be_between(600, 620)
+      expect(backward_seeks).to eq(baseline[1])
+    end
+
+    it 'seeks over large metadata payloads and still checks their padding' do
+      large_chunk = webp_chunk('JUNK', 'x' * ((1024 * 1024) + 1))
+      reads, backward_seeks = measure_webp_reads(extended_chunks + large_chunk + odd_chunk)
+
+      expect(reads).to be <= 3
+      expect(backward_seeks).to eq(1)
+      large_chunk.setbyte(-1, 1)
+      expect(valid_image?(webp_image(extended_chunks + large_chunk))).to be(false)
+    end
+
+    it 'validates a header split across two reads' do
+      prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 12))
+
+      expect(valid_image?(webp_image(prefix + odd_chunk))).to be(true)
+      expect(valid_image?(webp_image(prefix + odd_chunk.byteslice(0, 6)))).to be(false)
+    end
+
+    it 'checks padding when a chunk payload extends into the next read' do
+      prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 16))
+
+      expect(valid_image?(webp_image(prefix + odd_chunk))).to be(true)
+      expect(valid_image?(webp_image(prefix + odd_chunk.byteslice(0, 9) + "\1"))).to be(false)
+      expect(valid_image?(webp_image(prefix + odd_chunk.byteslice(0, 9)))).to be(false)
+    end
+
+    def measure_webp_reads(chunks)
+      bytes = webp_image(chunks)
+      file = StringIO.new(bytes)
+      reads = backward_seeks = largest_read = 0
+      allow(file).to receive(:read).and_wrap_original do |read, size|
+        reads += 1
+        largest_read = [largest_read, size].max
+        read.call(size)
+      end
+      allow(file).to receive(:seek).and_wrap_original do |seek, offset|
+        backward_seeks += 1 if offset < file.pos
+        seek.call(offset)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(largest_read).to be <= 16 * 1024
+      [reads, backward_seeks]
+    end
+
+    def webp_image(chunks)
+      "RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}"
+    end
+
+    def webp_chunk(type, payload)
+      "#{type}#{[payload.bytesize].pack('V')}#{payload}#{"\0" if payload.bytesize.odd?}"
+    end
+  end
+
   describe 'PNG metadata CRCs' do
     let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
     let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'native_decoder'
+require_relative 'webp_chunk_reader'
 
 module Irasutoya
   module ImageValidator
@@ -15,10 +16,11 @@ module Irasutoya
           header.match?(/\ARIFF....WEBPVP8[ LX]/mn)
         end
 
-        def valid?(file, header, bytes)
+        def valid?(io, header, bytes)
           return false unless header.byteslice(4, 4) == [bytes - 8].pack('V')
 
-          file.seek(12)
+          io.seek(12)
+          file = WebpChunkReader.new(io, bytes)
           return webp_extended_valid?(file, bytes) if header.end_with?('VP8X')
 
           standalone = validate_webp_standalone(file, bytes)
@@ -185,17 +187,9 @@ module Irasutoya
 
           payload_end = file.pos + length
           return if payload_end + (length % 2) > end_offset
-          return if length.odd? && !webp_padding_valid?(file, payload_end)
+          return if length.odd? && !file.zero_byte_at?(payload_end)
 
           [type, length, payload_end]
-        end
-
-        def webp_padding_valid?(file, payload_end)
-          payload_start = file.pos
-          file.seek(payload_end)
-          padding = file.read(1)
-          file.seek(payload_start)
-          padding == "\0"
         end
 
         def webp_animation_valid?(file, end_offset, canvas)

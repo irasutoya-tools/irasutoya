@@ -6,15 +6,15 @@ module Irasutoya
       DECODER: NativeDecoder
 
       def self.matches?: (String header) -> bool
-      def self.valid?: (image_io file, String header, Integer bytes) -> bool
-      private def self.validate_webp_standalone: (image_io file, Integer bytes) -> bool?
-      private def self.webp_frame_dimensions: (image_io file, String type, Integer length) -> [Integer, Integer]?
-      private def self.webp_extended_valid?: (image_io file, Integer bytes) -> bool
-      private def self.webp_chunks_valid?: (image_io file, Integer end_offset, ?dimensions: [Integer, Integer]?) -> bool
-      private def self.webp_chunk_result: (image_io file, Integer end_offset, [Integer, Integer]? dimensions, has_image: bool) -> bool?
-      private def self.webp_alpha_frame_valid?: (image_io file, Integer length, Integer end_offset, [Integer, Integer]? dimensions) -> bool
-      private def self.read_webp_reconstruction_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?
-      private def self.webp_frame_valid?: (image_io file, [String, Integer, Integer] chunk, [Integer, Integer]? dimensions) ?{ (Integer width, Integer height) -> String } -> bool
+      def self.valid?: (image_io io, String header, Integer bytes) -> bool
+      private def self.validate_webp_standalone: (WebpChunkReader file, Integer bytes) -> bool?
+      private def self.webp_frame_dimensions: (WebpChunkReader file, String type, Integer length) -> [Integer, Integer]?
+      private def self.webp_extended_valid?: (WebpChunkReader file, Integer bytes) -> bool
+      private def self.webp_chunks_valid?: (WebpChunkReader file, Integer end_offset, ?dimensions: [Integer, Integer]?) -> bool
+      private def self.webp_chunk_result: (WebpChunkReader file, Integer end_offset, [Integer, Integer]? dimensions, has_image: bool) -> bool?
+      private def self.webp_alpha_frame_valid?: (WebpChunkReader file, Integer length, Integer end_offset, [Integer, Integer]? dimensions) -> bool
+      private def self.read_webp_reconstruction_chunk: (WebpChunkReader file, Integer end_offset) -> [String, Integer, Integer]?
+      private def self.webp_frame_valid?: (WebpChunkReader file, [String, Integer, Integer] chunk, [Integer, Integer]? dimensions) ?{ (Integer width, Integer height) -> String } -> bool
       private def self.webp_frame_data: (String payload, String type, [Integer, Integer] dimensions) ?{ (Integer width, Integer height) -> String } -> String
       private def self.webp_vp8_dimensions: (String payload, Integer length) -> [Integer, Integer]?
       private def self.webp_vp8_frame_tag_valid?: (Integer frame_tag, Integer payload_size) -> bool
@@ -22,12 +22,11 @@ module Irasutoya
       private def self.webp_chunk: (String type, String payload) -> String
       private def self.webp_vp8l_dimensions: (String payload, Integer length) -> [Integer, Integer]?
       private def self.webp_decode_valid?: (Integer width, Integer height) { () -> String } -> bool
-      private def self.read_webp_chunk: (image_io file, Integer end_offset) -> [String, Integer, Integer]?
-      private def self.webp_padding_valid?: (image_io file, Integer payload_end) -> bool
-      private def self.webp_animation_valid?: (image_io file, Integer end_offset, [Integer, Integer] canvas) -> bool
-      private def self.webp_animation_chunk: (image_io file, Integer end_offset, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
-      private def self.webp_animation_chunk_type: (image_io file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
-      private def self.webp_frame_pixels: (image_io file, Integer length, Integer payload_end, [Integer, Integer] canvas, Integer remaining_pixels) -> Integer?
+      private def self.read_webp_chunk: (WebpChunkReader file, Integer end_offset) -> [String, Integer, Integer]?
+      private def self.webp_animation_valid?: (WebpChunkReader file, Integer end_offset, [Integer, Integer] canvas) -> bool
+      private def self.webp_animation_chunk: (WebpChunkReader file, Integer end_offset, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
+      private def self.webp_animation_chunk_type: (WebpChunkReader file, [String, Integer, Integer] chunk, [Integer, Integer] canvas, bool has_control, Integer remaining_pixels) -> (Symbol | Integer)?
+      private def self.webp_frame_pixels: (WebpChunkReader file, Integer length, Integer payload_end, [Integer, Integer] canvas, Integer remaining_pixels) -> Integer?
       private def self.webp_dimensions: (String data, Integer offset) -> [Integer, Integer]
       private def self.webp_uint24: (String data, Integer offset) -> Integer
     end
