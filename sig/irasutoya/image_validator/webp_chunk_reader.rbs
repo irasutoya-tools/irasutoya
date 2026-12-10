@@ -1,0 +1,24 @@
+module Irasutoya
+  module ImageValidator
+    class WebpChunkReader
+      BUFFER_SIZE: Integer
+
+      @file: image_io
+      @end_offset: Integer
+      @buffer_start: Integer
+      @buffer: String
+
+      attr_reader pos: Integer
+
+      def initialize: (image_io file, Integer end_offset) -> void
+      def read: (Integer length) -> String
+      def seek: (Integer offset) -> Integer
+      def rewind: () -> Integer
+      def zero_byte_at?: (Integer offset) -> bool
+
+      private def read_at: (Integer offset, Integer length) -> String
+      private def refill: (Integer offset, Integer index) -> Integer
+      private def read_file: (Integer offset, Integer length) -> String
+    end
+  end
+end
