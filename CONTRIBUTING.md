@@ -35,7 +35,7 @@ bundle exec rubocop lib
 bundle exec rubocop --lint . .github/scripts
 bundle exec rubocop --only Layout . .github/scripts
 bundle exec steep check --jobs=2
-gem build irasutoya.gemspec
+gem build --strict irasutoya.gemspec
 ```
 
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.

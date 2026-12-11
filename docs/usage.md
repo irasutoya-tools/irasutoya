@@ -73,8 +73,11 @@ On native Windows, the destination volume must support access control lists, as 
 Published images on Windows retain the private access permissions of the staging file.
 Static PNG downloads allow up to 41,943,040 pixels (width × height) and, independently,
 up to 80 MiB of decompressed scanline data, including filter bytes.
-Exceeding either limit raises `IOError` and preserves any existing destination file.
-Animated PNGs raise `IOError` and leave the destination unchanged even when they fit both size limits.
+Each image has a separate 80 MiB limit shared by the decompressed payloads of all `zTXt`, compressed
+`iTXt`, and `iCCP` chunks, including chunks before and after `IDAT`. This limit is independent of
+the scanline limit.
+Exceeding any of these limits raises `IOError` and preserves any existing destination file.
+Animated PNGs raise `IOError` and leave the destination unchanged even when they fit all size limits.
 GIF downloads allow up to 41,943,040 pixels in total, summed across all frame rectangles.
 The GIF logical screen may also contain up to 41,943,040 pixels, independently of the frame areas.
 Exceeding the logical screen limit raises `IOError` and preserves any existing destination file.

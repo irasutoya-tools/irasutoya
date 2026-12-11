@@ -318,6 +318,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     let(:text_prefix) { "Comment\0\x00" }
     let(:international_prefix) { "Title\0\x01\x00en\0Title\0" }
+    let(:profile) { png_chunk('iCCP', "Profile\0\x00" + Zlib.deflate('b' * 8)) }
 
     {
       'zTXt' => "Comment\0\x00", 'iTXt' => "Title\0\x01\x00en\0Title\0", 'iCCP' => "Profile\0\x00"
@@ -331,16 +332,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'shares the metadata budget across chunks before and after IDAT' do
       before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
-      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 17))
-      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('c' * 9))
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat + profile)
       expect_invalid_png_download(body)
     end
 
     it 'preserves compressed metadata at the cumulative limit and uncompressed international text' do
       before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
-      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 16))
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('c' * 8))
       after_idat += png_chunk('iTXt', "Title\0\x00\x00\0\0" + ('c' * 33))
-      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat + profile)
       expect_successful_download(body)
     end
 
@@ -746,6 +747,29 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
       expect(webp_validator).to receive(:webp_decode_valid?).with(1, 1).twice.and_call_original
+    end
+  end
+
+  it 'saves a WebP animation with 1024 one-pixel frames followed by an ancillary chunk' do
+    chunks = animation_header + (lossless_frame * 1024) + 'TEST' + [1].pack('V') + "x\0"
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects the 1025th one-pixel WebP frame before validating its payload' do
+    chunks = animation_header + (lossless_frame * 1025)
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_validator).to receive(:webp_frame_pixels).exactly(1024).times.and_call_original
     end
   end
 
@@ -1205,8 +1229,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'downloads under a restrictive umask on Linux without procfs' do
     skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
 
-    staging = Irasutoya.const_get(:ImageStaging)
-    allow(staging).to receive(:fchmodat).and_wrap_original do |chmod, *args|
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    allow(filesystem).to receive(:fchmodat).and_wrap_original do |chmod, *args|
       result = chmod.call(*args)
       unsupported = [Errno::ENOSYS::Errno, Errno::EINVAL::Errno, Errno::EOPNOTSUPP::Errno]
       skip 'fchmodat with AT_EMPTY_PATH is unavailable' if result.negative? && unsupported.include?(FFI.errno)
@@ -1226,6 +1250,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       ensure
         File.umask(previous_umask) if previous_umask
       end
+    end
+  end
+
+  it 'downloads under a restrictive umask when Linux fchmodat does not support AT_EMPTY_PATH' do
+    skip 'Requires Linux with procfs' unless RUBY_PLATFORM.include?('linux') && File.directory?('/proc/self/fd')
+
+    require 'irasutoya/posix_filesystem'
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    expect(filesystem).to receive(:fchmodat).with(Integer, '', 0o700, filesystem::LINUX_AT_EMPTY_PATH) do
+      allow(FFI).to receive(:errno) do
+        allow(FFI).to receive(:errno).and_call_original
+        Errno::EINVAL::Errno
+      end
+      -1
+    end
+    self.image_urls = ['https://images.example/image.png']
+    allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+      write.call(png)
+      png.bytesize
+    end
+
+    with_destination do |path, dir|
+      original_mode = File.stat(path).mode
+      previous_umask = File.umask(0o777)
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+      expect(File.stat(path).mode).to eq(original_mode)
+      expect(Dir.children(dir)).to eq(['image.png'])
+    ensure
+      File.umask(previous_umask) if previous_umask
     end
   end
 
@@ -1301,11 +1355,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.chmod(0o600, path)
-      staging = Irasutoya.const_get(:ImageStaging)
-      allow(staging).to receive(:openat).and_call_original
+      filesystem = Irasutoya.const_get(:PosixFilesystem)
+      allow(filesystem).to receive(:openat).and_call_original
       flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
-      expect(staging).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
-                                         .and_wrap_original do |open, *args|
+      expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
+                                            .and_wrap_original do |open, *args|
         File.unlink(path)
         open.call(*args)
       end

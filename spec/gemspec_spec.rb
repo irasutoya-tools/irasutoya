@@ -18,7 +18,7 @@ RSpec.describe 'Irasutoya gem metadata' do
     Dir.mktmpdir do |dir|
       package_path = File.join(dir, 'irasutoya.gem')
       Gem::DefaultUserInteraction.use_ui(Gem::SilentUI.new) do
-        Gem::Package.build(specification, false, false, package_path)
+        Gem::Package.build(specification, false, true, package_path)
       end
       packaged = Gem::Package.new(package_path)
       expect(packaged.contents).to include('lib/irasutoya/webp_decoder.rb')

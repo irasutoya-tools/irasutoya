@@ -11,7 +11,6 @@ RSpec.describe 'Packaged architecture guide' do
     repository = 'https://github.com/irasutoya-tools/irasutoya'
 
     expect(gemspec.homepage).to eq(repository)
-    expect(gemspec.metadata['homepage_uri']).to eq(repository)
     expect(gemspec.metadata['source_code_uri']).to eq(repository)
     expect(gemspec.metadata['changelog_uri']).to eq("#{repository}/blob/master/CHANGELOG.md")
   end
