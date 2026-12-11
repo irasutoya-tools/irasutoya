@@ -1,20 +1,13 @@
 # frozen_string_literal: true
 
 require_relative 'access_acl'
+require_relative 'posix_filesystem'
 
 module Irasutoya
   class DownloadDestination
-    LINUX_O_PATH = 0o10000000
     LOOKUP_FLAGS = File::NOFOLLOW | File::NONBLOCK
-    STAT_FLAGS = LOOKUP_FLAGS | (AccessACL::LINUX ? LINUX_O_PATH : File::RDONLY)
+    STAT_FLAGS = LOOKUP_FLAGS | (PosixFilesystem::LINUX ? PosixFilesystem::LINUX_O_PATH : File::RDONLY)
     WRITE_FLAGS = LOOKUP_FLAGS | File::WRONLY
-    # Search-only directory open flags from each platform's fcntl.h.
-    DIRECTORY_SEARCH_FLAGS = {
-      /darwin/ => 0x40100000,
-      /freebsd/ => 0x00040000,
-      /netbsd/ => 0x04200000, # O_EXEC | O_DIRECTORY
-      /solaris|illumos/ => 0x00200000
-    }.freeze
 
     attr_reader :name
 
@@ -33,7 +26,7 @@ module Irasutoya
     def self.open_directory(path)
       File.open(path, STAT_FLAGS)
     rescue Errno::EACCES
-      search_flags = DIRECTORY_SEARCH_FLAGS.find { |platform, _| platform.match?(RUBY_PLATFORM) }&.last
+      search_flags = PosixFilesystem::DIRECTORY_SEARCH_FLAGS.find { |platform, _| platform.match?(RUBY_PLATFORM) }&.last
       raise unless search_flags
 
       File.open(path, LOOKUP_FLAGS | search_flags)
@@ -70,7 +63,7 @@ module Irasutoya
 
     def cleanup_path(path)
       descriptor_path = "/proc/self/fd/#{fileno}"
-      return path unless AccessACL::LINUX && File.directory?(descriptor_path)
+      return path unless PosixFilesystem::LINUX && File.directory?(descriptor_path)
 
       File.join(descriptor_path, File.basename(path))
     end
@@ -80,7 +73,7 @@ module Irasutoya
     def open_for_stat
       open_existing(STAT_FLAGS)
     rescue Errno::EACCES
-      raise if AccessACL::LINUX
+      raise if PosixFilesystem::LINUX
 
       open_existing(WRITE_FLAGS)
     end
@@ -106,18 +99,18 @@ module Irasutoya
       AccessACL.preserve(probe, source, probe.stat.mode & 0o777)
     ensure
       probe&.close
-      ImageStaging.unlinkat(fileno, probe_name, 0) if probe
+      PosixFilesystem.unlinkat(fileno, probe_name, 0) if probe
     end
 
     def preserve_ownership(source, stat)
       replacement = source.stat
-      uid = stat.uid if AccessACL::LINUX && replacement.uid != stat.uid
+      uid = stat.uid if PosixFilesystem::LINUX && replacement.uid != stat.uid
       gid = stat.gid if replacement.gid != stat.gid
       source.chown(uid, gid) if uid || gid
     end
 
     def open_at(entry, flags, mode = 0)
-      descriptor = ImageStaging.openat(fileno, entry, flags, :int, mode)
+      descriptor = PosixFilesystem.openat(fileno, entry, flags, :int, mode)
       raise SystemCallError.new('open image destination entry', FFI.errno) if descriptor.negative?
 
       File.new(descriptor, flags & File::WRONLY)

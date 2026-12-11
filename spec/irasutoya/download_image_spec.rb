@@ -1205,8 +1205,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'downloads under a restrictive umask on Linux without procfs' do
     skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
 
-    staging = Irasutoya.const_get(:ImageStaging)
-    allow(staging).to receive(:fchmodat).and_wrap_original do |chmod, *args|
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    allow(filesystem).to receive(:fchmodat).and_wrap_original do |chmod, *args|
       result = chmod.call(*args)
       unsupported = [Errno::ENOSYS::Errno, Errno::EINVAL::Errno, Errno::EOPNOTSUPP::Errno]
       skip 'fchmodat with AT_EMPTY_PATH is unavailable' if result.negative? && unsupported.include?(FFI.errno)
@@ -1301,11 +1301,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.chmod(0o600, path)
-      staging = Irasutoya.const_get(:ImageStaging)
-      allow(staging).to receive(:openat).and_call_original
+      filesystem = Irasutoya.const_get(:PosixFilesystem)
+      allow(filesystem).to receive(:openat).and_call_original
       flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
-      expect(staging).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
-                                         .and_wrap_original do |open, *args|
+      expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
+                                            .and_wrap_original do |open, *args|
         File.unlink(path)
         open.call(*args)
       end
