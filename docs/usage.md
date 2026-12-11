@@ -12,6 +12,7 @@ Entries marked **Unreleased** require the [development version](../README.md#ins
 | `Irasuto.each_search_result(query:, max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields search results across successive listing pages. |
 | `Irasuto.random` | `Irasuto` | Chooses an entry from the posts feed and loads its detail page. |
 | `Irasuto.recent(limit: 10)` | Array of `IrasutoLink` | **Unreleased.** Lists recently published illustrations in newest-first order. |
+| `Irasuto.each_published_between(from:, until:, max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields illustrations published within a date range in newest-first order. |
 | `Irasuto.from_url(url)` | `Irasuto` | **Unreleased.** Loads an illustration directly from a post URL. |
 | `Category.all` | Array of `Category` | Reads the site's category list. |
 | `category.fetch_irasuto_links` | Array of `IrasutoLink` | Loads the first listing page for a category. Each category exposes `title` and `list_url`. |
@@ -35,6 +36,27 @@ recent.each { |link| puts link.title }
 illustration = recent.first&.fetch_irasuto
 puts illustration.published_on if illustration
 ```
+
+### Browse by publication date
+
+**Unreleased.** Pass Ruby `Date` objects for `from:` and `until:` to browse
+Japan-local (UTC+09:00) calendar dates. The range includes `from:` and excludes
+`until:`. Invalid bounds, including an end date at or before the start date,
+raise `ArgumentError` when traversal begins.
+
+```ruby
+links = Irasutoya::Irasuto.each_published_between(
+  from: Date.new(2020, 1, 1),
+  until: Date.new(2020, 2, 1)
+).take(5)
+```
+
+The method accepts a block or returns an Enumerator. It fetches summary pages
+only as needed, with a separate 10-second deadline and 1 MiB cap on each page.
+It yields `IrasutoLink` objects without fetching their details. A window with
+no matching entries yields nothing. Supply a positive integer for `max_pages:`.
+If traversal needs another page after that limit, it raises
+`Irasutoya::PageLimitExceededError`.
 
 ## Read illustration details
 
