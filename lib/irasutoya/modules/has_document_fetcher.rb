@@ -96,7 +96,7 @@ module Irasutoya
             next error = http_error(uri, http, reply) if http_error_response?(reply)
 
             if RedirectFollower::REDIRECT_CODES.include?(reply.code)
-              next HTTP_TRANSPORT.complete_redirect(reply) { return reply }
+              next HTTP_TRANSPORT.complete_empty_response(reply) { return reply }
             end
 
             reply.body = HTTP_TRANSPORT.read_body(http, reply, MAX_HTML_BYTES)
@@ -124,7 +124,8 @@ module Irasutoya
         end
 
         def diagnostic_body(http, response)
-          return if %w[206 404 410].include?(response.code) || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
+          return empty_diagnostic_body(response) if %w[404 410].include?(response.code)
+          return if response.code == '206' || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
 
           Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do
             HTTP_TRANSPORT.read_body(http, response, MAX_DIAGNOSTIC_BYTES)
@@ -132,6 +133,11 @@ module Irasutoya
         rescue DiagnosticDeadlineExceeded, Timeout::Error, ResponseTooLargeError, IOError, SystemCallError,
                Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, OpenSSL::SSL::SSLError, Zlib::Error
           nil
+        end
+
+        def empty_diagnostic_body(response)
+          HTTP_TRANSPORT.complete_empty_response(response) { return nil }
+          ''.b
         end
 
         def trusted_page_uri(uri)

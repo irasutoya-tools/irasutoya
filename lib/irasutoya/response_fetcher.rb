@@ -92,7 +92,7 @@ module Irasutoya
       body = Array.new(1)
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address, connect_deadline: deadline) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
-          next HTTP_TRANSPORT.complete_redirect(reply) { return redirect_location(reply) }
+          next HTTP_TRANSPORT.complete_empty_response(reply) { return redirect_location(reply) }
         end
 
         validate_response(reply)
