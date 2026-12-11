@@ -269,6 +269,7 @@ RSpec.describe 'Release workflow' do
     'reference-like text with trailing content' => "[project]: /project trailing text\n",
     'a visible note after an incomplete reference title' => "[project]: /project\n\"Draft\n\nA visible note.\"\n",
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
+    'a blockquote with text' => "  >\n  > > **A quoted release note.**\n",
     'a visible note following a comment on the same line' => "<!-- Placeholder --> A visible release note.\n",
     'a visible note after another comment on the closing line' =>
       "<!-- Draft --!>\nHidden note.\n--> <!-- Another comment --> A visible release note.\n",
@@ -555,6 +556,7 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'empty blockquotes only' => "## [2.0.5] - 2026-12-01\n\n>\n>\n  > >\t \n",
     'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
     'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
