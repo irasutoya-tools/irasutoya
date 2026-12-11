@@ -318,6 +318,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     let(:text_prefix) { "Comment\0\x00" }
     let(:international_prefix) { "Title\0\x01\x00en\0Title\0" }
+    let(:profile) { png_chunk('iCCP', "Profile\0\x00" + Zlib.deflate('b' * 8)) }
 
     {
       'zTXt' => "Comment\0\x00", 'iTXt' => "Title\0\x01\x00en\0Title\0", 'iCCP' => "Profile\0\x00"
@@ -331,16 +332,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'shares the metadata budget across chunks before and after IDAT' do
       before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
-      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 17))
-      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('c' * 9))
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat + profile)
       expect_invalid_png_download(body)
     end
 
     it 'preserves compressed metadata at the cumulative limit and uncompressed international text' do
       before_idat = png_chunk('zTXt', text_prefix + Zlib.deflate('a' * 16))
-      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('b' * 16))
+      after_idat = png_chunk('iTXt', international_prefix + Zlib.deflate('c' * 8))
       after_idat += png_chunk('iTXt', "Title\0\x00\x00\0\0" + ('c' * 33))
-      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat)
+      body = png.dup.insert(png.bytesize - 12, after_idat).insert(33, before_idat + profile)
       expect_successful_download(body)
     end
 
