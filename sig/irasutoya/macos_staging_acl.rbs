@@ -1,0 +1,16 @@
+module Irasutoya
+  module MacOSStagingACL
+    extend FFI::Library
+
+    def self.secure: (Integer descriptor) -> void
+
+    private def self.clear: (Integer descriptor) -> Integer
+    private def self.acl_get_fd: (Integer descriptor) -> FFI::Pointer
+    private def self.acl_set_fd: (Integer descriptor, FFI::Pointer acl) -> Integer
+    private def self.acl_init: (Integer count) -> FFI::Pointer
+    private def self.acl_size: (FFI::Pointer acl) -> Integer
+    private def self.acl_free: (FFI::Pointer acl) -> Integer
+    private def self.read_size: (Integer descriptor) -> Integer?
+    private def self.checked_size: (FFI::Pointer acl) -> Integer
+  end
+end
