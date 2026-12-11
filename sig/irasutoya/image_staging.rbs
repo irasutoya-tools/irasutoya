@@ -1,16 +1,9 @@
 module Irasutoya
   module ImageStaging
-    extend FFI::Library
-
     ENTRY: String
     OPEN_FLAGS: Integer
     DIRECTORY_FLAGS: Integer
-    LINUX_AT_EMPTY_PATH: Integer
 
-    def self.openat: (Integer directory, String path, Integer flags, Symbol mode_type, Integer mode) -> Integer
-    def self.renameat: (Integer source_directory, String source, Integer destination_directory, String destination) -> Integer
-    def self.unlinkat: (Integer directory, String path, Integer flags) -> Integer
-    def self.fchmodat: (Integer descriptor, String path, Integer mode, Integer flags) -> Integer
     def self.publish: [Result] (String destination) { (File) -> Result } -> Result
     private def self.stage: [Result] (String parent, DownloadDestination target) { (File) -> Result } -> Result
     private def self.verify_private_directory: (File::Stat stat) -> void

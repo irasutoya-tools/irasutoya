@@ -1,0 +1,15 @@
+module Irasutoya
+  module PosixFilesystem
+    extend FFI::Library
+
+    LINUX: bool
+    LINUX_O_PATH: Integer
+    LINUX_AT_EMPTY_PATH: Integer
+    DIRECTORY_SEARCH_FLAGS: Hash[Regexp, Integer]
+
+    def self.openat: (Integer directory, String path, Integer flags, Symbol mode_type, Integer mode) -> Integer
+    def self.renameat: (Integer source_directory, String source, Integer destination_directory, String destination) -> Integer
+    def self.unlinkat: (Integer directory, String path, Integer flags) -> Integer
+    def self.fchmodat: (Integer descriptor, String path, Integer mode, Integer flags) -> Integer
+  end
+end

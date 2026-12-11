@@ -1,10 +1,8 @@
 module Irasutoya
   class DownloadDestination
-    LINUX_O_PATH: Integer
     LOOKUP_FLAGS: Integer
     STAT_FLAGS: Integer
     WRITE_FLAGS: Integer
-    DIRECTORY_SEARCH_FLAGS: Hash[Regexp, Integer]
 
     attr_reader name: String
     @directory: File

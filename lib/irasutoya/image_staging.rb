@@ -1,25 +1,14 @@
 # frozen_string_literal: true
 
-require 'ffi'
 require 'tmpdir'
 require_relative 'download_destination'
+require_relative 'posix_filesystem'
 
 module Irasutoya
   module ImageStaging
-    extend FFI::Library
-
     ENTRY = 'image'
     OPEN_FLAGS = File::RDWR | File::CREAT | File::EXCL
     DIRECTORY_FLAGS = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
-    LINUX_AT_EMPTY_PATH = 0x1000
-
-    ffi_lib [FFI::Library::LIBC]
-    attach_function :openat, :openat, %i[int string int varargs], :int, blocking: false
-    attach_function :renameat, :renameat, %i[int string int string], :int, blocking: false
-    attach_function :unlinkat, :unlinkat, %i[int string int], :int, blocking: false
-    if RUBY_PLATFORM.include?('linux')
-      attach_function :fchmodat, :fchmodat, %i[int string uint int], :int, blocking: false
-    end
 
     def self.publish(destination, &)
       DownloadDestination.open(destination) { |target| stage(File.dirname(destination), target, &) }
@@ -45,17 +34,17 @@ module Irasutoya
 
     def self.restore_owner_access(path, stat)
       mode = (stat.mode & 0o7000) | 0o700
-      return File.lchmod(mode, path) unless RUBY_PLATFORM.include?('linux')
+      return File.lchmod(mode, path) unless PosixFilesystem::LINUX
 
       # O_PATH pins the directory even when its owner has no read permission.
-      File.open(path, DownloadDestination::LINUX_O_PATH | File::NOFOLLOW) do |directory|
+      File.open(path, PosixFilesystem::LINUX_O_PATH | File::NOFOLLOW) do |directory|
         verify_staging_identity(stat, directory.stat)
         chmod_linux_directory(directory.fileno, mode)
       end
     end
 
     def self.chmod_linux_directory(descriptor, mode)
-      return if fchmodat(descriptor, '', mode, LINUX_AT_EMPTY_PATH).zero?
+      return if PosixFilesystem.fchmodat(descriptor, '', mode, PosixFilesystem::LINUX_AT_EMPTY_PATH).zero?
 
       errno = FFI.errno
       unsupported = [Errno::EINVAL::Errno, Errno::ENOSYS::Errno, Errno::EOPNOTSUPP::Errno]
@@ -73,7 +62,7 @@ module Irasutoya
     end
 
     def self.write_and_publish(directory, target)
-      descriptor = openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
+      descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
       raise SystemCallError.new('create image staging file', FFI.errno) if descriptor.negative?
 
       file = File.new(descriptor, 'r+b')
@@ -82,12 +71,12 @@ module Irasutoya
       result
     ensure
       file&.close
-      unlinkat(directory, ENTRY, 0) if descriptor && descriptor >= 0
+      PosixFilesystem.unlinkat(directory, ENTRY, 0) if descriptor && descriptor >= 0
     end
 
     def self.publish_entry(directory, target, file)
       target.apply_permissions(file)
-      status = renameat(directory, ENTRY, target.fileno, target.name)
+      status = PosixFilesystem.renameat(directory, ENTRY, target.fileno, target.name)
       raise SystemCallError.new('publish image', FFI.errno) unless status.zero?
     end
 
