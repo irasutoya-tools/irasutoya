@@ -17,6 +17,7 @@ module Irasutoya
     private def self.restore_owner_access: (String path, File::Stat stat) -> void
     private def self.chmod_linux_directory: (Integer descriptor, Integer mode) -> void
     private def self.verify_staging_identity: (File::Stat expected, File::Stat current) -> void
+    private def self.secure_staging_directory: (File::Stat expected, File directory) -> void
     private def self.write_and_publish: [Result] (Integer directory, DownloadDestination target) { (File) -> Result } -> Result
     private def self.publish_entry: (Integer directory, DownloadDestination target, File file) -> void
     private def self.remove_directory: (String path, File::Stat stat) -> void

@@ -3,6 +3,7 @@
 require 'ffi'
 require 'tmpdir'
 require_relative 'download_destination'
+require_relative 'macos_staging_acl' if RUBY_PLATFORM.include?('darwin')
 
 module Irasutoya
   module ImageStaging
@@ -30,7 +31,7 @@ module Irasutoya
       stat = File.lstat(path).tap { |entry| verify_private_directory(entry) }
       restore_owner_access(path, stat) unless stat.mode.allbits?(0o700)
       File.open(path, DIRECTORY_FLAGS) do |directory|
-        verify_staging_identity(stat, directory.stat)
+        secure_staging_directory(stat, directory)
         write_and_publish(directory.fileno, target, &)
       end
     ensure
@@ -72,6 +73,11 @@ module Irasutoya
       raise IOError, 'Image staging directory was replaced'
     end
 
+    def self.secure_staging_directory(expected, directory)
+      verify_staging_identity(expected, directory.stat)
+      MacOSStagingACL.secure(directory.fileno) if RUBY_PLATFORM.include?('darwin')
+    end
+
     def self.write_and_publish(directory, target)
       descriptor = openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
       raise SystemCallError.new('create image staging file', FFI.errno) if descriptor.negative?
@@ -103,7 +109,8 @@ module Irasutoya
     end
 
     private_class_method :stage, :verify_private_directory, :restore_owner_access, :chmod_linux_directory,
-                         :verify_staging_identity, :write_and_publish, :publish_entry, :remove_directory, :same_entry?
+                         :verify_staging_identity, :secure_staging_directory, :write_and_publish, :publish_entry,
+                         :remove_directory, :same_entry?
   end
 
   private_constant :ImageStaging
