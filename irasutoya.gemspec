@@ -17,8 +17,7 @@ Gem::Specification.new do |spec|
   spec.homepage      = 'https://github.com/irasutoya-tools/irasutoya'
   spec.license       = 'MIT'
 
-  spec.metadata['homepage_uri'] = spec.homepage
-  spec.metadata['source_code_uri'] = 'https://github.com/irasutoya-tools/irasutoya'
+  spec.metadata['source_code_uri'] = spec.homepage
   spec.metadata['changelog_uri'] = 'https://github.com/irasutoya-tools/irasutoya/blob/master/CHANGELOG.md'
 
   # Specify which files should be added to the gem when it is released.
