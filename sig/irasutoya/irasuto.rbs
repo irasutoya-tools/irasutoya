@@ -36,15 +36,23 @@ module Irasutoya
     def self.from_url: (String url) -> Irasuto
     def self.random: -> Irasuto
     def self.recent: (?limit: Integer) -> Array[IrasutoLink]
+    def self.each_published_between: (from: Date, until: Date, ?max_pages: Integer) -> Enumerator[IrasutoLink, void]
+                                   | (from: Date, until: Date, ?max_pages: Integer) { (IrasutoLink) -> void } -> void
     def self.search: (query: String, ?page: Integer) -> Array[IrasutoLink]
     def self.each_search_result: (query: String, ?max_pages: Integer) -> Enumerator[IrasutoLink, void]
                                | (query: String, ?max_pages: Integer) { (IrasutoLink) -> void } -> void
     private def self.search_url: (String) -> String
     private def self.validate_input_url: (String) -> void
     private def self.fetch_feed: (Integer) -> Hash[String, untyped]
-    private def self.recent_entries: (Integer) -> Array[untyped]
+    private def self.summary_feed: (Integer, ?String) -> Hash[String, untyped]
+    private def self.each_publication_link: (Range[DateTime], Integer) { (IrasutoLink) -> void } -> void
+    private def self.publication_window: (Date, Date) -> Range[DateTime]
+    private def self.japan_midnight: (Date) -> DateTime
+    private def self.publication_feed: (Range[DateTime], Integer) -> Hash[String, untyped]
+    private def self.publication_link: (untyped, Range[DateTime]) -> IrasutoLink?
+    private def self.next_feed_page?: (Hash[String, untyped]) -> bool
     private def self.feed_entries: (Hash[String, untyped]) -> Array[untyped]
-    private def self.recent_link: (untyped) -> IrasutoLink?
+    private def self.feed_link: (untyped) -> IrasutoLink?
     private def self.load_initial_random_post: (String?) -> Irasuto?
     private def self.load_refreshed_random_post: (Integer) -> Irasuto
     private def self.load_detail: (String) -> Irasuto

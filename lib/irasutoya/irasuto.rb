@@ -79,8 +79,23 @@ module Irasutoya
         end
 
         with_fetch_timeout do
-          recent_entries(limit).first(limit).filter_map { |entry| recent_link(entry) }
+          feed_entries(summary_feed(limit)).first(limit).filter_map { |entry| feed_link(entry) }
         end
+      end
+
+      def each_published_between(from:, until:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+        # Ruby accepts the keyword but reserves its name in expressions.
+        end_date = binding.local_variable_get(:until)
+        unless block
+          # rubocop:disable-next Lint/ToEnumArguments
+          return enum_for(:each_published_between, from: from, until: end_date, max_pages: max_pages)
+        end
+
+        unless max_pages.is_a?(Integer) && max_pages.positive?
+          raise ArgumentError, 'max_pages must be a positive integer'
+        end
+
+        each_publication_link(publication_window(from, end_date), max_pages, &block)
       end
 
       def random
@@ -104,10 +119,59 @@ module Irasutoya
 
       private
 
-      def recent_entries(limit)
+      def summary_feed(limit, pagination = '')
         url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
-        body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        feed_entries(JSON.parse(body).fetch('feed'))
+        body, = ResponseFetcher.get(url + pagination, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
+        JSON.parse(body).fetch('feed')
+      end
+
+      def each_publication_link(window, max_pages, &block)
+        index = 1
+        max_pages.times do
+          feed = publication_feed(window, index)
+          entries = feed_entries(feed)
+          entries.filter_map { |entry| publication_link(entry, window) }.each(&block)
+          return if entries.empty? || !next_feed_page?(feed)
+
+          index += entries.size
+        end
+        raise PageLimitExceededError, "Feed traversal exceeded the limit of #{max_pages} pages"
+      end
+
+      def publication_window(first_date, end_date)
+        unless [first_date, end_date].all? { |date| date.is_a?(Date) && !date.is_a?(DateTime) } && first_date < end_date
+          raise ArgumentError, 'from and until must be Dates with from before until'
+        end
+
+        japan_midnight(first_date)...japan_midnight(end_date)
+      end
+
+      def japan_midnight(date)
+        DateTime.iso8601("#{date}T00:00:00+09:00")
+      end
+
+      def publication_feed(window, index)
+        query = URI.encode_www_form(
+          'published-min' => window.begin.new_offset('+00:00').iso8601,
+          'published-max' => window.end.new_offset('+00:00').iso8601,
+          'start-index' => index
+        )
+        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, "&#{query}") }
+      end
+
+      def publication_link(entry, window)
+        published = entry['published'] if entry.is_a?(Hash)
+        timestamp = published['$t'] if published.is_a?(Hash)
+        return unless timestamp.is_a?(String) && window.cover?(DateTime.rfc3339(timestamp))
+
+        feed_link(entry)
+      rescue ArgumentError
+        nil
+      end
+
+      def next_feed_page?(feed)
+        links = feed['link']
+        links.is_a?(Array) && links.any? { |link| link.is_a?(Hash) && link['rel'] == 'next' }
       end
 
       def feed_entries(feed)
@@ -115,7 +179,7 @@ module Irasutoya
         entries.is_a?(Array) ? entries : []
       end
 
-      def recent_link(entry)
+      def feed_link(entry)
         return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
 
         title = entry['title']['$t']
