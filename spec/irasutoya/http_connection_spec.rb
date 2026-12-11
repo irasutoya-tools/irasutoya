@@ -727,21 +727,57 @@ RSpec.describe 'Illustration HTTP connections' do
       end
   end
 
-  it 'preserves missing post headers and closes the connection with an unread body' do
-    headers = "HTTP/1.1 404 Not Found\r\nContent-Length: 100\r\nX-Post-Status: deleted\r\n\r\n"
-    allow(self).to receive(:response_for).with('/missing').and_return(headers)
-    allow(self).to receive(:response_for).with('/next').and_call_original
+  ['404 Not Found', '410 Gone'].each do |status|
+    context "with a #{status} response" do
+      before do
+        stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+        allow(self).to receive(:response_for).with('/missing').and_return(
+          "HTTP/1.1 #{status}\r\n#{framing}X-Post-Status: deleted\r\n\r\n"
+        )
+        allow(self).to receive(:response_for).with('/next').and_call_original
+      end
 
-    expect { fetch_detail('/missing') }.to raise_error(OpenURI::HTTPError, '404 Not Found') do |error|
-      expect(error.io.status).to eq(['404', 'Not Found'])
-      expect(error.io.meta).to include('content-length' => '100', 'x-post-status' => 'deleted')
+      context 'with an explicitly empty gzip-labeled body' do
+        let(:framing) { "Content-Length: 0\r\nContent-Encoding: gzip\r\n" }
+
+        it 'preserves the error and reuses the connection' do
+          expect_missing_post_error(status, 'content-length' => '0', 'content-encoding' => 'gzip')
+
+          expect(fetch_detail('/next').title).to eq('/next')
+          expect(requests.pop(true)).to equal(requests.pop(true))
+        end
+      end
+
+      {
+        'a stalled body with a positive length' => ["Content-Length: 100\r\n", { 'content-length' => '100' }],
+        'a stalled chunked body with a zero length header' => [
+          "Content-Length: 0\r\nTransfer-Encoding: chunked\r\n",
+          { 'content-length' => '0', 'transfer-encoding' => 'chunked' }
+        ],
+        'a stalled body without framing headers' => ['', {}]
+      }.each do |description, (headers, metadata)|
+        context "with #{description}" do
+          let(:framing) { headers }
+
+          it 'raises before the fetch deadline and closes the unfinished connection' do
+            expect_missing_post_error(status, metadata)
+
+            missing_socket = requests.pop(true)
+            expect(disconnections.pop).to equal(missing_socket)
+            expect(fetch_detail('/next').title).to eq('/next')
+            expect(requests.pop(true)).not_to equal(missing_socket)
+          end
+        end
+      end
+    end
+  end
+
+  def expect_missing_post_error(status, metadata)
+    expect { fetch_detail('/missing') }.to raise_error(OpenURI::HTTPError, status) do |error|
+      expect(error.io.status).to eq(status.split(' ', 2))
+      expect(error.io.meta).to include(metadata.merge('x-post-status' => 'deleted'))
       expect(error.io.read).to eq('')
     end
-
-    missing_socket = requests.pop(true)
-    expect(disconnections.pop).to equal(missing_socket)
-    expect(fetch_detail('/next').title).to eq('/next')
-    expect(requests.pop(true)).not_to equal(missing_socket)
   end
 
   def fetch_detail(path, from: trusted_origin)

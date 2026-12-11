@@ -38,6 +38,8 @@ module Irasutoya
         def http_error_response?: (Net::HTTPResponse) -> bool
         def http_error: (untyped, untyped, untyped) -> OpenURI::HTTPError
         def diagnostic_body: (untyped, untyped) -> String?
+
+        def empty_diagnostic_body: (Net::HTTPResponse) -> String?
         def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
         def response_document: (untyped, untyped, String) -> untyped

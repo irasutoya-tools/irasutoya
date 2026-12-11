@@ -266,7 +266,7 @@ module Irasutoya
   end
 
   module HttpResponseBody
-    def complete_redirect(response)
+    def complete_empty_response(response)
       # Leave the request early so the session closes without draining the body.
       yield unless response['content-length'] == '0' && !response.key?('transfer-encoding')
 
