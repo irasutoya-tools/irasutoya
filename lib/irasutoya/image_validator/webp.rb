@@ -6,10 +6,11 @@ require_relative 'webp_chunk_reader'
 module Irasutoya
   module ImageValidator
     module Webp # rubocop:disable Metrics/ModuleLength
+      MAX_WEBP_ANIMATION_FRAMES = 1024
       MAX_WEBP_ANIMATION_PIXELS = 40 * 1024 * 1024
       MAX_WEBP_CANVAS_PIXELS = 0xffff_ffff
       DECODER = NativeDecoder.new('irasutoya/webp_decoder')
-      private_constant :DECODER, :MAX_WEBP_ANIMATION_PIXELS, :MAX_WEBP_CANVAS_PIXELS
+      private_constant :DECODER, :MAX_WEBP_ANIMATION_FRAMES, :MAX_WEBP_ANIMATION_PIXELS, :MAX_WEBP_CANVAS_PIXELS
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -193,22 +194,26 @@ module Irasutoya
         end
 
         def webp_animation_valid?(file, end_offset, canvas)
+          # @type var budget: [Integer, Integer]
           has_control = false
-          remaining_pixels = MAX_WEBP_ANIMATION_PIXELS
+          budget = [MAX_WEBP_ANIMATION_FRAMES, MAX_WEBP_ANIMATION_PIXELS]
           while file.pos < end_offset
-            result = webp_animation_chunk(file, end_offset, canvas, has_control, remaining_pixels)
+            result = webp_animation_chunk(file, end_offset, canvas, has_control, budget)
             return false unless result
             return false if has_control && result == :control
 
             has_control ||= result == :control
-            remaining_pixels -= result if result.is_a?(Integer)
+            budget = [budget[0] - 1, budget[1] - result] if result.is_a?(Integer)
           end
-          remaining_pixels < MAX_WEBP_ANIMATION_PIXELS
+          budget[0] < MAX_WEBP_ANIMATION_FRAMES
         end
 
-        def webp_animation_chunk(file, end_offset, canvas, has_control, remaining_pixels)
+        def webp_animation_chunk(file, end_offset, canvas, has_control, budget)
           chunk = read_webp_chunk(file, end_offset)
           return unless chunk
+
+          remaining_frames, remaining_pixels = budget
+          return if remaining_frames.zero? && chunk[0] == 'ANMF'
 
           _, length, payload_end = chunk
           result = webp_animation_chunk_type(file, chunk, canvas, has_control, remaining_pixels)

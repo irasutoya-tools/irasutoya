@@ -750,6 +750,29 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a WebP animation with 1024 one-pixel frames followed by an ancillary chunk' do
+    chunks = animation_header + (lossless_frame * 1024) + 'TEST' + [1].pack('V') + "x\0"
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    with_response("Content-Length: #{body.bytesize}", body) do |url|
+      self.image_urls = [url]
+      with_destination do |path, _dir|
+        expect(illustration.download_image(path)).to eq(body.bytesize)
+        expect(File.binread(path)).to eq(body)
+      end
+    end
+  end
+
+  it 'rejects the 1025th one-pixel WebP frame before validating its payload' do
+    chunks = animation_header + (lossless_frame * 1025)
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_validator).to receive(:webp_frame_pixels).exactly(1024).times.and_call_original
+    end
+  end
+
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
