@@ -279,7 +279,9 @@ RSpec.describe 'Release workflow' do
       ## Hidden heading
       --> A visible release note.
     MARKDOWN
-    'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n"
+    'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n",
+    'a fenced Ruby example with indentation and blank lines' => "  ```ruby\n\n    puts :ready\n\n  ```\n",
+    'a shorter fence marker inside a quoted code example' => "> ~~~~text\n> ~~~\n> ~~~~\n"
   }.each do |kind, notes|
     it "preserves #{kind} in CI and the job summary" do
       expected_notes = "## [2.0.5] - 2026-12-01\n\n#{notes}"
@@ -556,6 +558,9 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'empty and whitespace-only code fences' =>
+      "## [2.0.5] - 2026-12-01\n\n```ruby\n```\n\n  ~~~~text\n \t \n  ~~~~~\n\n",
+    'empty fenced code in a quoted list' => "## [2.0.5] - 2026-12-01\n\n> - ```ruby\n>   \n>   ```\n\n",
     'empty blockquotes only' => "## [2.0.5] - 2026-12-01\n\n>\n>\n  > >\t \n",
     'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
     'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
