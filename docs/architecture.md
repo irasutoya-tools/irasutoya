@@ -38,14 +38,18 @@ own fallback block.
 
 ## Follow an image download
 
-1. [`Irasuto#download_image`][irasuto] selects the image URL and creates a
-   temporary file in the destination directory.
-2. [`ResponseFetcher`][response] streams the response into the temporary file
+1. [`Irasuto#download_image`][irasuto] selects the image URL and resolves the
+   destination path. [`ImageStaging`][posix-staging] on POSIX or
+   [`WindowsImageStaging`][windows-staging] on native Windows creates a
+   temporary file inside a private staging directory beside the destination.
+2. [`ResponseFetcher`][response] streams the response into the staged file
    under the download size and time limits.
 3. [`ImageValidator`][image-validator] identifies PNG, JPEG, GIF, or WebP by
    its byte signature and dispatches to the corresponding format validator.
-   After successful validation, `Irasuto` renames the temporary file over the
-   destination. A failed download or validation leaves an existing file intact.
+   After successful validation, the platform's staging module moves the file
+   into place. On POSIX, [`DownloadDestination`][download-destination] applies
+   the destination permissions before the move. A failed download or validation
+   leaves an existing file intact.
 
 ## Find the relevant specs
 
@@ -76,6 +80,9 @@ The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [redirects]: ../lib/irasutoya/redirect_follower.rb
 [feed-count-cache]: ../lib/irasutoya/feed_count_cache.rb
 [image-validator]: ../lib/irasutoya/image_validator.rb
+[posix-staging]: ../lib/irasutoya/image_staging.rb
+[windows-staging]: ../lib/irasutoya/windows_image_staging.rb
+[download-destination]: ../lib/irasutoya/download_destination.rb
 [listing-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/incomplete_list_cards_spec.rb
 [pagination-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/search_pagination_spec.rb
 [detail-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/irasuto_spec.rb
