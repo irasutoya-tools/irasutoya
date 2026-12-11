@@ -1229,6 +1229,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'downloads under a restrictive umask when Linux fchmodat does not support AT_EMPTY_PATH' do
+    skip 'Requires Linux with procfs' unless RUBY_PLATFORM.include?('linux') && File.directory?('/proc/self/fd')
+
+    require 'irasutoya/posix_filesystem'
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    expect(filesystem).to receive(:fchmodat).with(Integer, '', 0o700, filesystem::LINUX_AT_EMPTY_PATH) do
+      allow(FFI).to receive(:errno) do
+        allow(FFI).to receive(:errno).and_call_original
+        Errno::EINVAL::Errno
+      end
+      -1
+    end
+    self.image_urls = ['https://images.example/image.png']
+    allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+      write.call(png)
+      png.bytesize
+    end
+
+    with_destination do |path, dir|
+      original_mode = File.stat(path).mode
+      previous_umask = File.umask(0o777)
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+      expect(File.stat(path).mode).to eq(original_mode)
+      expect(Dir.children(dir)).to eq(['image.png'])
+    ensure
+      File.umask(previous_umask) if previous_umask
+    end
+  end
+
   it 'preserves an invalid staging directory substituted before the initial stat' do
     self.image_urls = ['https://images.example/image.png']
     with_destination do |path, dir|
