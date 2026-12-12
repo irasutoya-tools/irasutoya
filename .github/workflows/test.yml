@@ -112,3 +112,20 @@ jobs:
           bundler-cache: true
       - name: Test image downloads
         run: bundle exec rspec spec/irasutoya/windows_download_image_spec.rb
+      - name: Install native decoders beside Ruby
+        run: |
+          ridk exec pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libwebp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $source = ridk exec cygpath -w /ucrt64/bin
+          $destination = ruby -rrbconfig -e 'puts RbConfig::CONFIG.fetch("bindir")'
+          foreach ($dll in @('libturbojpeg.dll', 'libwebp-7.dll', 'libsharpyuv-0.dll')) {
+            Copy-Item -LiteralPath (Join-Path $source $dll) -Destination $destination -ErrorAction Stop
+          }
+      - name: Verify trusted native decoders load and validate images
+        run: |
+          bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -r irasutoya/webp_decoder -e '
+            jpeg = Irasutoya.const_get(:JPEGDecoder)
+            webp = Irasutoya.const_get(:WebPDecoder)
+            abort "JPEG decode failed" unless jpeg.valid?(File.binread("spec/files/images/pixel.jpeg"), scalable: true)
+            abort "WebP decode failed" unless webp.valid?(File.binread("spec/files/images/pixel.webp"), 1, 1)
+          '
