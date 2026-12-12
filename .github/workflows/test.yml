@@ -52,10 +52,10 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           rubygems: latest
           bundler-cache: true
-      - name: Install image decoders and ACL tools
+      - name: Install TurboJPEG and ACL tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebp7 acl
+          sudo apt-get install -y acl
 
           version=3.2.1
           package="$RUNNER_TEMP/libjpeg-turbo.deb"
@@ -64,8 +64,21 @@ jobs:
           echo "21c7af6e505386dda0fa05e9eab5a8d288947f2e09ade8d7a48ff393ed08182d  $package" | sha256sum --check
           dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-      - name: Verify TurboJPEG loads
-        run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -e ''
+      - name: Build libwebp
+        run: |
+          version=1.6.0
+          archive="$RUNNER_TEMP/libwebp.tar.gz"
+          build="$RUNNER_TEMP/libwebp-build"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$version.tar.gz"
+          echo "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/libwebp-$version" -B "$build" -DBUILD_SHARED_LIBS=ON
+          cmake --build "$build" --target webp --parallel 2
+          test -f "$build/libwebp.so.7"
+          echo "LD_LIBRARY_PATH=$build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Verify image decoders load
+        run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -r irasutoya/webp_decoder -e ''
       - name: Run test
         env:
           RAILS_ENV: test
