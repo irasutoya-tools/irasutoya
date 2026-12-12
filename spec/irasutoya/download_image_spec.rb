@@ -350,6 +350,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       expect_invalid_png_download(png.dup.insert(33, metadata))
     end
 
+    it 'rejects compressed metadata with a corrupt zlib checksum and a valid PNG CRC' do
+      compressed = Zlib.deflate('comment')
+      compressed.setbyte(-1, compressed.getbyte(-1) ^ 1)
+      metadata = png_chunk('zTXt', text_prefix + compressed)
+      expect_invalid_png_download(png.dup.insert(33, metadata))
+    end
+
     it 'rejects compressed metadata with an invalid CRC' do
       metadata = png_chunk('zTXt', text_prefix + Zlib.deflate('comment'))
       metadata.setbyte(-1, metadata.getbyte(-1) ^ 1)
