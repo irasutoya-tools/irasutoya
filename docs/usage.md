@@ -126,10 +126,12 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
-- `Irasuto.random` checks the feed count again and makes one more selection within the original
-  deadline if the first selection has no usable post URL, or if its detail request returns HTTP 404
-  or 410 or loads a page without a post title or usable image URL. This includes a redirect to an
-  HTTP 200 listing that fails detail-page validation. If the replacement page also fails
+- `Irasuto.random` caches the feed's positive post count for five minutes. If the first selection
+  has no usable post URL, or if its detail request returns HTTP 404 or 410 or loads a page without
+  a post title or usable image URL, it makes one more selection within the original deadline.
+  This includes a redirect to an HTTP 200 listing that fails detail-page validation. The retry
+  refreshes the count or uses a different count already cached by another call. If the second
+  selection has no usable post URL, the call raises `RuntimeError`. If its detail page fails
   validation, the call raises `ArgumentError`.
   Other HTTP errors from the first detail request and any HTTP error from the second detail request
   propagate to the caller.
