@@ -904,7 +904,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects partial content and preserves the existing destination' do
+  it 'rejects partial content before reading the body and preserves the existing destination' do
+    expect_any_instance_of(Net::HTTPPartialContent).not_to receive(:read_body)
     headers = "Content-Length: 3\r\nContent-Range: bytes 0-2/100"
     with_response(headers, 'abc', status: '206 Partial Content') do |url|
       self.image_urls = [url]
@@ -1341,6 +1342,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     with_destination do |path, dir|
       File.chmod(0o444, path)
       skip 'Process can write to read-only files' if File.writable?(path)
+      expect(File.writable?(dir)).to be(true)
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
