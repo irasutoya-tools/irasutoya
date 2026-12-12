@@ -221,6 +221,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
+    it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
+      bytes = File.binread('spec/files/images/large.jpeg').insert(2, "\xff".b * (8 * 1024 * 1024))
+      file = StringIO.new(bytes)
+      getbyte_calls = 0
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      allow(file).to receive(:getbyte).and_wrap_original do |getbyte|
+        getbyte_calls += 1
+        expect(getbyte_calls).to be <= 16
+        getbyte.call
+      end
+      allow(file).to receive(:read).and_wrap_original do |read, length|
+        expect(length).to be <= 16 * 1024
+        read.call(length)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+    end
+
+    it 'rejects a marker fill run that ends at EOF before the marker code' do
+      bytes = "\xff\xd8".b + ("\xff".b * (32 * 1024))
+      expect(valid_image?(bytes)).to be(false)
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))

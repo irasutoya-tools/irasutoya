@@ -14,6 +14,7 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def scan_chunk: () -> String?
         def getbyte: () -> Integer?
+        def marker_code: () -> Integer?
         def read: (Integer length) -> String
         def eof?: () -> bool
         private def exhausted?: () -> bool
@@ -26,7 +27,6 @@ module Irasutoya
       private def self.jpeg_scans_valid?: (ScanBuffer buffer) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment) -> Integer?
       private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
-      private def self.jpeg_marker_code: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
       private def self.jpeg_frame_valid?: (String segment) -> bool
