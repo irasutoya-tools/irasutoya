@@ -122,7 +122,15 @@ module Irasutoya
       def summary_feed(limit, pagination = '')
         url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
         body, = ResponseFetcher.get(url + pagination, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        JSON.parse(body).fetch('feed')
+        decode_feed(body)
+      end
+
+      def decode_feed(json)
+        payload = JSON.parse(json)
+        feed = payload['feed'] if payload.is_a?(Hash)
+        return feed if feed.is_a?(Hash)
+
+        raise TypeError, 'Malformed Blogger response: expected a feed object'
       end
 
       def each_publication_link(window, max_pages, &block)
@@ -205,8 +213,8 @@ module Irasutoya
       def fetch_feed(index)
         url = "https://www.irasutoya.com/feeds/posts/summary?start-index=#{index}&max-results=1&alt=json-in-script"
         body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        payload = body[/{.+}/m] or raise TypeError, 'no implicit conversion of nil into String'
-        JSON.parse(payload).fetch('feed')
+        payload = body[/{.*}/m] or raise TypeError, 'no implicit conversion of nil into String'
+        decode_feed(payload)
       end
 
       def load_initial_random_post(url)

@@ -45,6 +45,7 @@ module Irasutoya
     private def self.validate_input_url: (String) -> void
     private def self.fetch_feed: (Integer) -> Hash[String, untyped]
     private def self.summary_feed: (Integer, ?String) -> Hash[String, untyped]
+    private def self.decode_feed: (String) -> Hash[String, untyped]
     private def self.each_publication_link: (Range[DateTime], Integer) { (IrasutoLink) -> void } -> void
     private def self.publication_window: (Date, Date) -> Range[DateTime]
     private def self.japan_midnight: (Date) -> DateTime
