@@ -3,6 +3,7 @@
 if ENV['COVERAGE']
   require 'simplecov'
   SimpleCov.cover 'lib/**/*.rb'
+  SimpleCov.skip 'lib/irasutoya/windows_decoder_library.rb' unless Gem.win_platform?
   SimpleCov.skip 'lib/irasutoya/windows_image_staging.rb' unless Gem.win_platform?
   SimpleCov.skip 'lib/irasutoya/macos_staging_acl.rb' unless RUBY_PLATFORM.include?('darwin')
   SimpleCov.minimum_coverage line: 97.5
