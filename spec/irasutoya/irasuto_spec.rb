@@ -448,6 +448,12 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect { described_class.random }.to raise_error(TypeError, 'no implicit conversion of nil into String')
     end
 
+    it 'raises a type error when the feed has opening braces without a closing brace' do
+      allow(feed_response).to receive(:read_body).and_yield("callback(#{'{' * 1024}")
+
+      expect { described_class.random }.to raise_error(TypeError, 'no implicit conversion of nil into String')
+    end
+
     it 'reports malformed JSON in the selected entry feed and retries the entry on the next lookup' do
       entry_path = feed_path(feed_count)
       detail_path = URI.parse(show_url).request_uri

@@ -213,8 +213,16 @@ module Irasutoya
       def fetch_feed(index)
         url = "https://www.irasutoya.com/feeds/posts/summary?start-index=#{index}&max-results=1&alt=json-in-script"
         body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        payload = body[/{.*}/m] or raise TypeError, 'no implicit conversion of nil into String'
-        decode_feed(payload)
+        decode_feed(jsonp_payload(body))
+      end
+
+      def jsonp_payload(body)
+        opening = body.index('{')
+        closing = body.rindex('}')
+        payload = body[opening..closing] if opening && closing && opening < closing
+        return payload if payload
+
+        raise TypeError, 'no implicit conversion of nil into String'
       end
 
       def load_initial_random_post(url)
