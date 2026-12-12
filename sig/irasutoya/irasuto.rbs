@@ -46,6 +46,7 @@ module Irasutoya
     private def self.fetch_feed: (Integer) -> Hash[String, untyped]
     private def self.summary_feed: (Integer, ?String) -> Hash[String, untyped]
     private def self.each_publication_link: (Range[DateTime], Integer) { (IrasutoLink) -> void } -> void
+    private def self.yield_publication_links: (Array[untyped], Range[DateTime]) { (IrasutoLink) -> void } -> void
     private def self.publication_window: (Date, Date) -> Range[DateTime]
     private def self.japan_midnight: (Date) -> DateTime
     private def self.publication_feed: (Range[DateTime], Integer) -> Hash[String, untyped]

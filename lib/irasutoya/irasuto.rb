@@ -130,12 +130,19 @@ module Irasutoya
         max_pages.times do
           feed = publication_feed(window, index)
           entries = feed_entries(feed)
-          entries.filter_map { |entry| publication_link(entry, window) }.each(&block)
+          yield_publication_links(entries, window, &block)
           return if entries.empty? || !next_feed_page?(feed)
 
           index += entries.size
         end
         raise PageLimitExceededError, "Feed traversal exceeded the limit of #{max_pages} pages"
+      end
+
+      def yield_publication_links(entries, window)
+        entries.each do |entry|
+          link = publication_link(entry, window)
+          yield link if link
+        end
       end
 
       def publication_window(first_date, end_date)
