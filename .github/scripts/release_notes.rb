@@ -32,7 +32,7 @@ LINK_REFERENCE_DEFINITION = /
   [ \t]*(?:\r?\n|\z)
 /x
 
-def release_heading_indices(lines, line_kinds)
+def release_heading_indices(lines, line_kinds, quote_prefixes)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
@@ -104,6 +104,7 @@ def release_heading_indices(lines, line_kinds)
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
     elsif quote_prefix
+      quote_prefixes[index] = quote_prefix
       quote_paragraph, closing_quote_block, closing_nested_quote_block, quoted_list = list_block_state(
         line[quote_prefix.length..], closing_quote_block, closing_nested_quote_block, quoted_list,
         continuing: continuing_quote, &mark_line
@@ -302,9 +303,14 @@ def release_note_line?(line)
   !marker || !marker[:content].strip.empty?
 end
 
-def release_notes?(lines, note_indices, line_kinds)
-  note_indices.slice_after { |index| HTML_BLOCK_BLANK_LINE.match?(lines[index]) }.any? do |block_indices|
-    release_notes_in_block?(lines, block_indices, line_kinds)
+def release_notes?(lines, note_indices, line_kinds, quote_prefixes)
+  content = lines.each_with_index.map { |line, index| line.delete_prefix(quote_prefixes[index].to_s) }
+  depths = quote_prefixes.map { |prefix| prefix.to_s.count('>') }
+  blocks = note_indices.slice_when do |left, right|
+    depths[left] != depths[right] || HTML_BLOCK_BLANK_LINE.match?(content[left])
+  end
+  blocks.any? do |block_indices|
+    release_notes_in_block?(content, block_indices, line_kinds)
   end
 end
 
@@ -333,7 +339,8 @@ end
 heading = /^## \[#{Regexp.escape(version)}\] - (\d{4}-\d{2}-\d{2})\s*$/
 lines = File.readlines('CHANGELOG.md')
 line_kinds = []
-heading_indices = release_heading_indices(lines, line_kinds)
+quote_prefixes = Array.new(lines.length)
+heading_indices = release_heading_indices(lines, line_kinds, quote_prefixes)
 matching_indices = heading_indices.select { |index| heading.match?(lines[index]) }
 if matching_indices.length > 1
   line_numbers = matching_indices.map { |index| index + 1 }.join(', ')
@@ -350,7 +357,7 @@ end
 
 finish = heading_indices[heading_indices.index(start) + 1] || lines.length
 note_indices = (start + 1)...finish
-has_notes = release_notes?(lines, note_indices, line_kinds)
+has_notes = release_notes?(lines, note_indices, line_kinds, quote_prefixes)
 abort "CHANGELOG.md must contain release notes for #{version}." unless has_notes
 
 notes = lines[note_indices]

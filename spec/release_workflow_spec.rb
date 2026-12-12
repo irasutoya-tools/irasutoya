@@ -270,6 +270,12 @@ RSpec.describe 'Release workflow' do
     'a visible note after an incomplete reference title' => "[project]: /project\n\"Draft\n\nA visible note.\"\n",
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
     'a blockquote with text' => "  >\n  > > **A quoted release note.**\n",
+    'quoted release note text following a reference definition' => <<~MARKDOWN,
+      > [docs]: /docs
+      >
+      > See the [documentation][docs].
+    MARKDOWN
+    'text outside a blockquote that resembles a reference destination' => "> [docs]:\n/visible-note\n",
     'a visible note following a comment on the same line' => "<!-- Placeholder --> A visible release note.\n",
     'a visible note after another comment on the closing line' =>
       "<!-- Draft --!>\nHidden note.\n--> <!-- Another comment --> A visible release note.\n",
@@ -562,6 +568,16 @@ RSpec.describe 'Release workflow' do
       "## [2.0.5] - 2026-12-01\n\n```ruby\n```\n\n  ~~~~text\n \t \n  ~~~~~\n\n",
     'empty fenced code in a quoted list' => "## [2.0.5] - 2026-12-01\n\n> - ```ruby\n>   \n>   ```\n\n",
     'empty blockquotes only' => "## [2.0.5] - 2026-12-01\n\n>\n>\n  > >\t \n",
+    'quoted thematic break only' => "## [2.0.5] - 2026-12-01\n\n> ---\n",
+    'quoted empty list item only' => "## [2.0.5] - 2026-12-01\n\n> -\n",
+    'quoted link reference definition only' => "## [2.0.5] - 2026-12-01\n\n> [unused]: https://example.com\n",
+    'nested quoted multiline link reference definition only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > > [unused]:
+      >>   <https://example.com>
+      >>   "Unused reference"
+    MARKDOWN
     'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
     'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
