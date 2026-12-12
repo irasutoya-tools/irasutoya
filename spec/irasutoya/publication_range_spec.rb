@@ -45,6 +45,21 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).twice
   end
 
+  it 'builds only the first link when taking one result from a full feed page' do
+    entry = {
+      'title' => { '$t' => 'First illustration' },
+      'published' => { '$t' => '2020-01-15T00:00:00Z' },
+      'link' => [{ 'rel' => 'alternate', 'href' => 'https://www.irasutoya.com/2020/01/post.html' }]
+    }
+    feed = { 'entry' => Array.new(100) { entry.dup }, 'link' => [{ 'rel' => 'next' }] }
+    allow(described_class).to receive(:summary_feed).and_return(feed)
+    allow(described_class).to receive(:feed_link).and_call_original
+
+    expect(described_class.each_published_between(**bounds).take(1).map(&:title)).to eq(['First illustration'])
+    expect(described_class).to have_received(:feed_link).once
+    expect(described_class).to have_received(:summary_feed).once
+  end
+
   it 'yields nothing for an empty window' do
     http = stub_page_http
     stub_feed(http, 'empty', index: 1)
