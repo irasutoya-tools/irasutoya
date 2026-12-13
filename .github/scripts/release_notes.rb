@@ -111,6 +111,11 @@ def release_heading_indices(lines, parsed_lines)
         paragraph_start = nil
         next heading_start
       end
+      if (item = list_item(line, continuing: false, &mark_line))
+        paragraph_start = nil
+        list_indent, list_paragraph, closing_list_block, closing_list_quote_block, nested_list = item
+        next
+      end
     elsif paragraph_start && table_delimiter?(lines[index - 1], line)
       table = true
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?, &mark_line))

@@ -631,6 +631,8 @@ RSpec.describe 'Release workflow' do
     MARKDOWN
     'single-line link reference definition only' =>
       "## [2.0.5] - 2026-12-01\n\n[project]: https://example.com/project\n",
+    'link reference definition followed by an empty list item' =>
+      "## [2.0.5] - 2026-12-01\n\n[project]: /project\n-\n",
     'link reference definition only in a list item' =>
       "## [2.0.5] - 2026-12-01\n\n- [project]: https://example.com/project\n",
     'link reference definitions only in a list item and its quoted ordered list' => <<~MARKDOWN,
