@@ -80,6 +80,30 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to be_empty
   end
 
+  {
+    jpeg: %w[turbojpeg.dll libturbojpeg.dll],
+    webp: %w[libwebp-7.dll libwebp.dll webp.dll]
+  }.each do |format, names|
+    it "downloads #{format} with the fallback when decoder filenames exist only in the working directory" do
+      require 'irasutoya/windows_decoder_library'
+      library = Irasutoya.const_get(:WindowsDecoderLibrary)
+      image = File.binread("spec/files/images/pixel.#{format}")
+      stub_download(image)
+
+      Dir.mktmpdir do |trusted_directory|
+        allow(library).to receive(:decoder_directory).and_return(trusted_directory)
+        names.each do |name|
+          File.binwrite(File.join(@directory, name), '')
+          path = "#{File.join(trusted_directory, name).tr('/', '\\')}\0".encode(Encoding::UTF_16LE).b
+          expect(library).to receive(:load_library).with(path, nil, 0x900).and_call_original
+        end
+
+        Dir.chdir(@directory) { expect(illustration.download_image(@destination)).to eq(image.bytesize) }
+        expect(File.binread(@destination)).to eq(image)
+      end
+    end
+  end
+
   def stub_download(body)
     allow(Irasutoya::ResponseFetcher).to receive(:stream).with(url, any_args) do |*, &write|
       write.call(body)

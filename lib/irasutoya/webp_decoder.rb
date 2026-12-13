@@ -6,9 +6,15 @@ module Irasutoya
   module WebPDecoder
     extend FFI::Library
 
-    ffi_lib %w[libwebp.so.7 libwebp.7.dylib libwebp-7.dll libwebp.dll webp]
-    attach_function :decode_rgba_into, :WebPDecodeRGBAInto,
-                    %i[buffer_in size_t pointer size_t int], :pointer, blocking: true
+    arguments = %i[buffer_in size_t pointer size_t int]
+    if Gem.win_platform?
+      require_relative 'windows_decoder_library'
+      WindowsDecoderLibrary.bind(self, %w[libwebp-7.dll libwebp.dll webp.dll],
+                                 { decode_rgba_into: [:WebPDecodeRGBAInto, arguments, :pointer] })
+    else
+      ffi_lib %w[libwebp.so.7 libwebp.7.dylib webp]
+      attach_function :decode_rgba_into, :WebPDecodeRGBAInto, arguments, :pointer, blocking: true
+    end
 
     def self.valid?(data, width, height)
       stride = width * 4
