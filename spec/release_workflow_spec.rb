@@ -285,6 +285,9 @@ RSpec.describe 'Release workflow' do
       ## Hidden heading
       --> A visible release note.
     MARKDOWN
+    'a heading with text' => "### Fixes\n",
+    'heading syntax inside a fenced example' => "```markdown\n###\n```\n",
+    'heading syntax inside an indented code example' => "    ###\n",
     'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n",
     'a fenced Ruby example with indentation and blank lines' => "  ```ruby\n\n    puts :ready\n\n  ```\n",
     'a shorter fence marker inside a quoted code example' => "> ~~~~text\n> ~~~\n> ~~~~\n"
@@ -564,6 +567,9 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'an empty heading only' => "## [2.0.5] - 2026-12-01\n\n###\n",
+    'empty headings with closing markers' => "## [2.0.5] - 2026-12-01\n\n # #\n   ######\t###  \n",
+    'empty headings in containers' => "## [2.0.5] - 2026-12-01\n\n> ###\n\n- ###\n",
     'empty and whitespace-only code fences' =>
       "## [2.0.5] - 2026-12-01\n\n```ruby\n```\n\n  ~~~~text\n \t \n  ~~~~~\n\n",
     'empty fenced code in a quoted list' => "## [2.0.5] - 2026-12-01\n\n> - ```ruby\n>   \n>   ```\n\n",
