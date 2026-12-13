@@ -52,9 +52,9 @@ module Irasutoya
     end
 
     def apply_permissions(source)
-      check
       # @type var existing: File?
       existing = nil
+      check
       opened = Thread.handle_interrupt(Object => :never) { existing = open_existing(WRITE_FLAGS) }
       return apply_creation_permissions(source) unless opened
 
@@ -98,9 +98,9 @@ module Irasutoya
     end
 
     def apply_creation_permissions(source)
-      probe_name = ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}"
       # @type var probe: File?
       probe = nil
+      probe_name = ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}"
       opened = Thread.handle_interrupt(Object => :never) do
         probe = open_at(probe_name, File::WRONLY | File::CREAT | File::EXCL, 0o666)
       end

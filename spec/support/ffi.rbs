@@ -30,4 +30,9 @@ module FFI
     def []=: (Symbol, Integer | Pointer) -> void
     def pointer: () -> Pointer
   end
+
+  class Function
+    def self.new: (Symbol result, Array[Symbol] arguments, Pointer address, blocking: bool) -> Function
+    def call: (*untyped) -> untyped
+  end
 end

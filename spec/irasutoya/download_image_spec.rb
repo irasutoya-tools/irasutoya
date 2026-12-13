@@ -780,6 +780,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the destination when a WebP animation exceeds 1024 frames without libwebp' do
+    chunks = animation_header + (lossless_frame * 1025)
+    body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(webp_loader).to receive(:available?).exactly(1024).times.and_return(false)
+    end
+  end
+
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
     stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
@@ -911,7 +921,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects partial content and preserves the existing destination' do
+  it 'rejects partial content before reading the body and preserves the existing destination' do
+    expect_any_instance_of(Net::HTTPPartialContent).not_to receive(:read_body)
     headers = "Content-Length: 3\r\nContent-Range: bytes 0-2/100"
     with_response(headers, 'abc', status: '206 Partial Content') do |url|
       self.image_urls = [url]
@@ -1346,6 +1357,31 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a different private staging directory opened after the initial stat' do
+    self.image_urls = ['https://images.example/image.png']
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+    with_destination do |path, dir|
+      moved = File.join(dir, 'moved')
+      allow(File).to receive(:open).and_call_original
+      staging_path = satisfy do |entry|
+        File.basename(entry).start_with?('.irasuto-image-') && File.identical?(File.dirname(entry), dir)
+      end
+      flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+      expect(File).to receive(:open).with(staging_path, flags).and_wrap_original do |open, staging, mode, &block|
+        File.rename(staging, moved)
+        Dir.mkdir(staging, 0o700)
+        open.call(staging, mode, &block)
+      end
+
+      expect { illustration.download_image(path) }.to raise_error(IOError, 'Image staging directory was replaced')
+      expect(File.binread(path)).to eq('existing image')
+      replacement = Dir.glob(File.join(dir, '.irasuto-image-*')).fetch(0)
+      expect(Dir.children(replacement)).to be_empty
+      expect(Dir.children(moved)).to be_empty
+    end
+  end
+
   [false, true].each do |replace_staging|
     failure = replace_staging ? 'leaves the substituted entry alone' : 'removes the staging directory'
     it "#{failure} when opening the staging directory fails" do
@@ -1381,6 +1417,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     with_destination do |path, dir|
       File.chmod(0o444, path)
       skip 'Process can write to read-only files' if File.writable?(path)
+      expect(File.writable?(dir)).to be(true)
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
@@ -1528,11 +1565,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
       payload = encoding == 'deflate' ? Zlib.deflate(png) : png
       trailer = "X-Trailer: #{'a' * 30}\r\n"
-      body = "#{payload.bytesize.to_s(16)}\r\n#{payload}\r\n0\r\n#{trailer * 2}"
+      body = "#{payload.bytesize.to_s(16)}\r\n#{payload}\r\n0\r\n#{trailer * 2}\r\n"
       headers = "Content-Encoding: #{encoding}\r\nTransfer-Encoding: chunked"
 
       expect_failed_download(headers, body, Irasutoya::ResponseTooLargeError, message: /chunk framing/)
     end
+  end
+
+  it 'preserves the destination and removes the temporary file when a chunk extension exceeds the framing limit' do
+    stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
+    headers = "Content-Type: image/png\r\nTransfer-Encoding: chunked"
+    body = "#{png.bytesize.to_s(16)};padding=#{'a' * 64}\r\n#{png}\r\n0\r\n\r\n"
+
+    expect_failed_download(headers, body, Irasutoya::ResponseTooLargeError, message: /chunk framing/)
   end
 
   it 'preserves the destination when an incomplete deflate stream yields a valid PNG prefix' do

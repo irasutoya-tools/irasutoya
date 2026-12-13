@@ -162,9 +162,9 @@ module Irasutoya
     end
 
     def self.verify(handle, expected)
-      verify_acl_support(handle)
       # @type var actual: FFI::Pointer?
       actual = nil
+      verify_acl_support(handle)
       descriptor = Thread.handle_interrupt(Object => :never) { actual = read_security_descriptor(handle) }
       return if dacl_string(descriptor) == dacl_string(expected)
 

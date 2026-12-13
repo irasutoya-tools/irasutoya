@@ -41,14 +41,23 @@ puts illustration.published_on if illustration
 
 **Unreleased.** Pass Ruby `Date` objects for `from:` and `until:` to browse
 Japan-local (UTC+09:00) calendar dates. The range includes `from:` and excludes
-`until:`. Invalid bounds, including an end date at or before the start date,
-raise `ArgumentError` when traversal begins.
+`until:`. Although `DateTime` inherits from `Date`, a `DateTime` at either bound
+raises `ArgumentError` when traversal begins. An end date at or before the
+start date also raises `ArgumentError` when traversal begins.
 
 ```ruby
 links = Irasutoya::Irasuto.each_published_between(
   from: Date.new(2020, 1, 1),
   until: Date.new(2020, 2, 1)
 ).take(5)
+```
+
+If a timestamp already represents the intended Japan-local calendar date,
+use `to_date` to extract that date for a bound.
+
+```ruby
+japan_local_timestamp = DateTime.new(2020, 1, 1, 0, 30, 0, '+09:00')
+start_date = japan_local_timestamp.to_date #=> Date.new(2020, 1, 1)
 ```
 
 The method accepts a block or returns an Enumerator. It fetches summary pages
@@ -62,7 +71,8 @@ If traversal needs another page after that limit, it raises
 
 | Attribute | Value |
 | --- | --- |
-| `url`, `title`, `description` | The post URL, title, and description. |
+| `url` | The post URL supplied to the detail loader. **Unreleased.** The development version preserves this URL even when the request follows a redirect or upgrades it to HTTPS. |
+| `title`, `description` | The title and description from the fetched post. |
 | `image_urls` | An array of image URLs in the order extracted from the page. |
 | `image_url` | The first image URL, or `nil` when there are no images. |
 | `has_multiple_images` | `true` when the post has more than one image. |
@@ -75,20 +85,23 @@ If traversal needs another page after that limit, it raises
 
 **Unreleased.** Call `illustration.download_image(path, index: 0)` to fetch the image at `image_urls[index]` and write it to
 `path` in binary mode. The destination can be a `String` or a path-like object such as a `Pathname`.
-The method returns the number of bytes written, shares the same 10-second deadline and
-`Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
-when `index` is outside the range of `image_urls`, the initial URL uses a scheme other than HTTPS, an image
-destination resolves to a blocked address, or the destination path points to an existing non-regular file after
-resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
+The method returns the number of bytes written. It uses a 10-second deadline and the
+[response limits below](#fetch-behavior-in-the-development-version), including a 10 MiB image body limit.
+It raises `ArgumentError` when `index` is outside the range of `image_urls`, the initial URL uses a scheme
+other than HTTPS, an image destination resolves to a blocked address, or the destination path points to
+an existing non-regular file after resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
 Every hop must resolve to public IP addresses. Image downloads connect directly to a validated
-IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
-destination file is opened.
+IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before
+the response body is read and leaves any existing destination file unchanged.
 The downloader supports PNG (static only), JPEG, GIF (still or animated), and WebP (still or animated), subject to the limits below.
 It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
 On POSIX systems, replacements preserve the existing file's read, write, and execute permissions
-and group. On Linux they also preserve the owner and any extended POSIX access ACL. New files use
+and group. On Linux they also preserve the owner and any extended POSIX access ACL.
+The downloader opens an existing destination file for writing before replacing it.
+If the process lacks write access to that file, the download raises `Errno::EACCES`
+even if the parent directory is writable, and the existing file stays intact. New files use
 the permissions a regular file created with mode `0666` would receive in the destination directory,
 taking the process umask and, on Linux, any default POSIX ACL into account.
 On native Windows, the destination volume must support access control lists, as NTFS does.
@@ -117,6 +130,9 @@ before decoding. The limit also applies when the shared libraries are unavailabl
 The sum of all WebP animation frame areas may not exceed 41,943,040 pixels, even when every frame
 meets the individual limit. This cumulative limit applies even without libwebp. Exceeding it raises
 `IOError` and preserves any existing destination file.
+Animated WebP downloads allow up to 1,024 frames, independently of the pixel limits.
+The frame-count limit applies with or without libwebp. Exceeding it raises `IOError` and preserves
+any existing destination file.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
@@ -126,10 +142,12 @@ An empty body or a body that fails image validation raises `IOError` and preserv
 
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
-- `Irasuto.random` checks the feed count again and makes one more selection within the original
-  deadline if the first selection has no usable post URL, or if its detail request returns HTTP 404
-  or 410 or loads a page without a post title or usable image URL. This includes a redirect to an
-  HTTP 200 listing that fails detail-page validation. If the replacement page also fails
+- `Irasuto.random` caches the feed's positive post count for five minutes. If the first selection
+  has no usable post URL, or if its detail request returns HTTP 404 or 410 or loads a page without
+  a post title or usable image URL, it makes one more selection within the original deadline.
+  This includes a redirect to an HTTP 200 listing that fails detail-page validation. The retry
+  refreshes the count or uses a different count already cached by another call. If the second
+  selection has no usable post URL, the call raises `RuntimeError`. If its detail page fails
   validation, the call raises `ArgumentError`.
   Other HTTP errors from the first detail request and any HTTP error from the second detail request
   propagate to the caller.
@@ -139,5 +157,8 @@ An empty body or a body that fails image validation raises `IOError` and preserv
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
 - Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
+- Chunked responses have a separate 10 MiB budget for HTTP chunk framing. Chunk size lines
+  (including extensions), chunk terminators, and trailers all count toward this budget.
+  Exceeding it also raises `Irasutoya::ResponseTooLargeError`.
 - HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. Its `io` exposes the response status and headers. The diagnostic body is omitted for HTTP 404 and 410, or if it exceeds 8 KiB, takes too long to read, or cannot be read completely.
 - An HTTP 206 Partial Content response raises `OpenURI::HTTPError` with an empty diagnostic body for HTML fetches and `Net::HTTPError` for feed fetches. Both raise before reading the response body.

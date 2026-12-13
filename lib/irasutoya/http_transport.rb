@@ -28,7 +28,7 @@ module Irasutoya
       line = super(terminator, *, limit: bounded_limit) # steep:ignore UnexpectedSuper, UnknownRecordKey
       @framing_remaining = remaining - line.bytesize
       line
-    rescue Net::ReadLimitExceeded # steep:ignore UnknownConstant
+    rescue Net::ReadLimitExceeded
       framing_limit_exceeded if bounded_limit && bounded_limit == remaining
       raise
     end

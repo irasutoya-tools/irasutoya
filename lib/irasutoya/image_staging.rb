@@ -81,10 +81,10 @@ module Irasutoya
       # @type var file: File?
       descriptor = file = nil
       staged_file = Thread.handle_interrupt(Object => :never) do
-        descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
-        raise SystemCallError.new('create image staging file', FFI.errno) if descriptor.negative?
+        opened = descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
+        raise SystemCallError.new('create image staging file', FFI.errno) if opened.negative?
 
-        file = File.new(descriptor, 'r+b')
+        file = File.new(opened, 'r+b')
       end
       yield staged_file
     ensure

@@ -44,14 +44,14 @@ RSpec.describe 'Irasutoya::Irasuto signatures' do
     helpers = %i[fetch_feed load_initial_random_post load_refreshed_random_post]
 
     expect(irasuto.private_methods).to include(*helpers)
-    expect(methods.fetch_values(*helpers).map(&:accessibility)).to all(eq(:private))
+    expect(helpers.map { |name| methods.fetch(name).accessibility }).to all(eq(:private))
   end
 
   it 'keeps random and search public in Ruby and RBS' do
     entry_points = %i[random search]
 
     expect(irasuto.public_methods).to include(*entry_points)
-    expect(methods.fetch_values(*entry_points).map(&:accessibility)).to eq(%i[public public])
+    expect(entry_points.map { |name| methods.fetch(name).accessibility }).to eq(%i[public public])
   end
 
   def return_type(method_name)

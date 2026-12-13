@@ -45,11 +45,21 @@ or an image URL also raises `ArgumentError`.
 - **Output path.** Choose a new file path or an existing regular file. If the path
   is a symbolic link, the same rule applies to its target.
 
+## Why did `download_image` raise `Errno::EACCES` for an existing output path?
+
+**Unreleased.** On POSIX systems, the downloader opens the existing destination
+file for writing before replacing it. If the file is read-only for your process,
+a download can raise `Errno::EACCES` even when the parent directory is writable.
+Check write access to the file itself or choose a new output path.
+
 ## Why did `download_image` raise `Irasutoya::ResponseTooLargeError`?
 
 **Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).
-The image exceeded the 10 MiB download cap. This mirrors the caps already
-applied to HTML and feed fetches; see [Fetch behavior in the development version](usage.md#fetch-behavior-in-the-development-version).
+The decoded image body or its compressed gzip or deflate body may have exceeded
+its 10 MiB limit. Chunked responses also have a separate 10 MiB framing budget.
+Large or repeated chunk extensions or trailers can exhaust that budget even when
+the image fits within the body limits.
+See [Fetch behavior in the development version](usage.md#fetch-behavior-in-the-development-version).
 
 ## Why did `download_image` report that the response was empty or unsupported?
 

@@ -156,6 +156,12 @@ invalid URLs, URLs outside the trusted origin, and pages that lack a post title 
 irasuto.download_image('illustration.png') #=> downloads image_url to disk
 ```
 
+On Windows, install optional native decoders in Ruby's binary directory
+(`RbConfig::CONFIG['bindir']`). Supported filenames are `turbojpeg.dll` or
+`libturbojpeg.dll` for JPEG and `libwebp-7.dll`, `libwebp.dll`, or `webp.dll` for
+WebP. Install their non-system dependencies in the same directory. Downloads
+use the built-in image checks when a native decoder is unavailable.
+
 ## Configuration
 
 **Unreleased.** For page and feed requests, the

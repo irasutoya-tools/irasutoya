@@ -68,6 +68,15 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).once
   end
 
+  it 'preserves the calendar dates in historical feed query bounds' do
+    query = '&published-min=1499-12-31T15%3A00%3A00%2B00%3A00' \
+            '&published-max=1500-01-01T15%3A00%3A00%2B00%3A00&start-index=1'
+    expect(described_class).to receive(:summary_feed).with(100, query).and_return({})
+
+    expect(described_class.each_published_between(from: Date.new(1500, 1, 1), until: Date.new(1500, 1, 2)).to_a)
+      .to be_empty
+  end
+
   it 'raises when traversal needs a page beyond the limit' do
     http = stub_page_http
     stub_feed(http, 'first', index: 1)
@@ -77,10 +86,20 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).once
   end
 
+  %i[from until].each do |bound|
+    it "rejects DateTime for #{bound} when traversal begins" do
+      expect(Irasutoya::ResponseFetcher).not_to receive(:get)
+      timestamp = DateTime.parse("#{bounds.fetch(bound)}T00:30:00+09:00")
+      links = described_class.each_published_between(**bounds.merge(bound => timestamp))
+
+      expect { links.to_a }.to raise_error(ArgumentError)
+    end
+  end
+
   it 'rejects invalid dates and page limits before any requests' do
     expect(Irasutoya::ResponseFetcher).not_to receive(:get)
 
-    [{ from: '2020-01-01' }, { from: DateTime.new(2020, 1, 1) }, { until: bounds[:from] },
+    [{ from: '2020-01-01' }, { until: bounds[:from] },
      { until: Date.new(2019, 12, 31) }, { max_pages: 0 }, { max_pages: 1.5 }].each do |invalid|
       expect { described_class.each_published_between(**bounds.merge(invalid)).to_a }.to raise_error(ArgumentError)
     end

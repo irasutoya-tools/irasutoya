@@ -32,7 +32,15 @@ LINK_REFERENCE_DEFINITION = /
   [ \t]*(?:\r?\n|\z)
 /x
 
-def release_heading_indices(lines, line_kinds, quote_prefixes)
+MarkdownLine = Struct.new(:text, :kind, :starts_block, :quote_depth)
+
+def parse_release_markdown(lines)
+  parsed_lines = lines.map { |line| MarkdownLine.new(line, nil, false, 0) }
+  headings = release_heading_indices(lines, parsed_lines)
+  [headings, parsed_lines]
+end
+
+def release_heading_indices(lines, parsed_lines)
   closing_fence = nil
   closing_html = nil
   paragraph_start = nil
@@ -49,19 +57,27 @@ def release_heading_indices(lines, line_kinds, quote_prefixes)
   quote_depth = 0
   lines.each_index.filter_map do |index|
     line = lines[index]
-    mark_line = ->(kind) { line_kinds[index] = kind }
+    parsed_line = parsed_lines[index]
+    mark_line = lambda do |kind, text: nil, starts_block: false, quote_depth: 0|
+      parsed_line.kind = kind
+      parsed_line.text = text if text
+      parsed_line.starts_block ||= starts_block
+      parsed_line.quote_depth += quote_depth
+    end
     continuing_table = table
     table = false
     continuing_quote = quote_paragraph
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
     depth = quote_prefix ? quote_prefix.count('>') : 0
-    if depth.zero? || depth < quote_depth
-      closing_quote_block = closing_nested_quote_block = quoted_list = nil
-    elsif closing_quote_block && depth > quote_depth
+    if closing_quote_block && depth > quote_depth
       # Extra quote markers are part of the open block's content.
       quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(quote_depth).join
       depth = quote_depth
+    end
+    if depth != quote_depth
+      closing_quote_block = closing_nested_quote_block = quoted_list = nil
+      continuing_quote = false if quote_prefix
     end
     quote_depth = depth
     blank = HTML_BLOCK_BLANK_LINE.match?(line)
@@ -95,6 +111,11 @@ def release_heading_indices(lines, line_kinds, quote_prefixes)
         paragraph_start = nil
         next heading_start
       end
+      if (item = list_item(line, continuing: false, &mark_line))
+        paragraph_start = nil
+        list_indent, list_paragraph, closing_list_block, closing_list_quote_block, nested_list = item
+        next
+      end
     elsif paragraph_start && table_delimiter?(lines[index - 1], line)
       table = true
     elsif (item = list_item(line, continuing: continuing_quote || !paragraph_start.nil?, &mark_line))
@@ -104,7 +125,7 @@ def release_heading_indices(lines, line_kinds, quote_prefixes)
     elsif list_paragraph && paragraph_line?(line, continuing: true)
       next
     elsif quote_prefix
-      quote_prefixes[index] = quote_prefix
+      parsed_line.quote_depth = depth
       quote_paragraph, closing_quote_block, closing_nested_quote_block, quoted_list = list_block_state(
         line[quote_prefix.length..], closing_quote_block, closing_nested_quote_block, quoted_list,
         continuing: continuing_quote, &mark_line
@@ -157,7 +178,7 @@ def remaining_fence(markers, line)
     return
   end
 
-  yield(line.match?(/[^[:space:]]/) ? :fence_content : :fence_blank)
+  yield(line.match?(/[^[:space:]]/) ? :code_content : :fence_blank)
   markers
 end
 
@@ -208,10 +229,16 @@ def list_item(line, continuing:, &mark_line)
 
   width = marker[:prefix].length
   padding = column_after(marker[:padding], width) - width
-  content = marker[:content]
+  content = line[marker.begin(:content)..]
   # A nil paragraph marks an empty item whose first content cannot follow a blank line.
-  return [width + 1, nil] if content.strip.empty?
-  return [width + 1, false] unless (1..4).cover?(padding)
+  if content.strip.empty?
+    mark_line.call(:empty_item, text: content, starts_block: true)
+    return [width + 1, nil]
+  end
+  unless (1..4).cover?(padding)
+    mark_line.call(:code_content, text: content, starts_block: true)
+    return [width + 1, false]
+  end
 
   [width + padding, *list_block_state(content, nil, nil, nil, continuing: false, &mark_line)]
 end
@@ -235,16 +262,17 @@ end
 
 def list_quote_block_state(content, quote_prefix, quoted_block, continuing:, &mark_line)
   depth = quote_prefix.count('>')
-  block_depth, terminator = quoted_block
-  if block_depth && depth >= block_depth
+  block_depth, state = quoted_block
+  closing_block, closing_quote_block, nested_list = state if block_depth && depth >= block_depth
+  if closing_block && depth > block_depth
     quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(block_depth).join
     depth = block_depth
-  else
-    terminator = nil
   end
 
-  paragraph, terminator = block_state(content[quote_prefix.length..], terminator, continuing: continuing, &mark_line)
-  [paragraph, nil, terminator && [depth, terminator]]
+  mark_line.call(nil, quote_depth: depth)
+  paragraph, *state = list_block_state(content[quote_prefix.length..], closing_block, closing_quote_block, nested_list,
+                                       continuing: continuing && depth == block_depth, &mark_line)
+  [paragraph, nil, [depth, state]]
 end
 
 def continue_nested_list(line, item, &mark_line)
@@ -263,6 +291,7 @@ def continue_nested_list(line, item, &mark_line)
 end
 
 def block_state(content, closing_block, continuing:, &mark_line)
+  mark_line.call(nil, text: content, starts_block: !continuing)
   return [false, remaining_fence(closing_block, content, &mark_line)] if closing_block.is_a?(String)
 
   closing_block ||= html_block_end(content, continuing: continuing)
@@ -296,34 +325,22 @@ def list_marker(line, continuing:)
   marker
 end
 
-def release_note_line?(line)
-  return false if line.sub(QUOTE_PREFIX, '').strip.empty? || THEMATIC_BREAK.match?(line)
-
-  marker = list_marker(line, continuing: false)
-  !marker || !marker[:content].strip.empty?
+def release_notes?(parsed_lines)
+  # Container markers have already been consumed by the block parser.
+  blocks = parsed_lines.slice_when do |left, right|
+    right.starts_block || left.quote_depth != right.quote_depth || HTML_BLOCK_BLANK_LINE.match?(left.text)
+  end
+  blocks.any? { |block| release_notes_in_block?(block) }
 end
 
-def release_notes?(lines, note_indices, line_kinds, quote_prefixes)
-  content = lines.each_with_index.map { |line, index| line.delete_prefix(quote_prefixes[index].to_s) }
-  depths = quote_prefixes.map { |prefix| prefix.to_s.count('>') }
-  blocks = note_indices.slice_when do |left, right|
-    depths[left] != depths[right] || HTML_BLOCK_BLANK_LINE.match?(content[left])
-  end
-  blocks.any? do |block_indices|
-    release_notes_in_block?(content, block_indices, line_kinds)
-  end
-end
-
-def release_notes_in_block?(lines, note_indices, line_kinds)
-  markdown = lines[note_indices.first..note_indices.last].join
+def release_notes_in_block?(block)
+  markdown = block.map(&:text).join
   offset = definition_end = 0
-  note_indices.any? do |index|
-    line = lines[index]
+  block.any? do |line|
     line_start = offset
-    offset += line.length
-    kind = line_kinds[index]
-    next true if kind == :fence_content
-    next false if kind || line_start < definition_end || !release_note_line?(line)
+    offset += line.text.length
+    next true if line.kind == :code_content
+    next false if line.kind || line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
 
     definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
     definition_end = definition.end(0) if definition
@@ -338,9 +355,7 @@ end
 
 heading = /^## \[#{Regexp.escape(version)}\] - (\d{4}-\d{2}-\d{2})\s*$/
 lines = File.readlines('CHANGELOG.md')
-line_kinds = []
-quote_prefixes = Array.new(lines.length)
-heading_indices = release_heading_indices(lines, line_kinds, quote_prefixes)
+heading_indices, parsed_lines = parse_release_markdown(lines)
 matching_indices = heading_indices.select { |index| heading.match?(lines[index]) }
 if matching_indices.length > 1
   line_numbers = matching_indices.map { |index| index + 1 }.join(', ')
@@ -357,7 +372,7 @@ end
 
 finish = heading_indices[heading_indices.index(start) + 1] || lines.length
 note_indices = (start + 1)...finish
-has_notes = release_notes?(lines, note_indices, line_kinds, quote_prefixes)
+has_notes = release_notes?(parsed_lines[note_indices])
 abort "CHANGELOG.md must contain release notes for #{version}." unless has_notes
 
 notes = lines[note_indices]
