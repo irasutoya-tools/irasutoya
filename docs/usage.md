@@ -62,7 +62,8 @@ If traversal needs another page after that limit, it raises
 
 | Attribute | Value |
 | --- | --- |
-| `url`, `title`, `description` | The post URL, title, and description. |
+| `url` | The post URL supplied to the detail loader. **Unreleased.** The development version preserves this URL even when the request follows a redirect or upgrades it to HTTPS. |
+| `title`, `description` | The title and description from the fetched post. |
 | `image_urls` | An array of image URLs in the order extracted from the page. |
 | `image_url` | The first image URL, or `nil` when there are no images. |
 | `has_multiple_images` | `true` when the post has more than one image. |
