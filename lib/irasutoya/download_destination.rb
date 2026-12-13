@@ -61,11 +61,11 @@ module Irasutoya
       existing&.close
     end
 
-    def cleanup_path(path)
+    def staging_parent(path)
       descriptor_path = "/proc/self/fd/#{fileno}"
-      return path unless PosixFilesystem::LINUX && File.directory?(descriptor_path)
+      return descriptor_path if PosixFilesystem::LINUX && File.directory?(descriptor_path)
 
-      File.join(descriptor_path, File.basename(path))
+      path
     end
 
     private
