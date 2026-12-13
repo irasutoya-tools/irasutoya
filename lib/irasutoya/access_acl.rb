@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'ffi'
+require_relative 'macos_staging_acl' if RUBY_PLATFORM.include?('darwin')
 
 module Irasutoya
   module AccessACL
@@ -18,11 +19,12 @@ module Irasutoya
       attach_function :fremovexattr, :fremovexattr, %i[int string], :int, blocking: true
     end
 
-    # Setting the access ACL also sets the corresponding mode bits.
     def self.preserve(existing, replacement, mode)
+      # On Linux, setting the access ACL also sets the corresponding mode bits.
       return if LINUX && copy_extended?(existing, replacement)
 
       replacement.chmod(mode)
+      MacOSStagingACL.copy(existing.fileno, replacement.fileno) if RUBY_PLATFORM.include?('darwin')
     end
 
     def self.copy_extended?(existing, replacement)

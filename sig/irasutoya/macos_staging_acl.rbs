@@ -3,6 +3,7 @@ module Irasutoya
     extend FFI::Library
 
     def self.secure: (Integer descriptor) -> void
+    def self.copy: (Integer existing, Integer replacement) -> void
 
     private def self.clear: (Integer descriptor) -> Integer
     private def self.acl_get_fd: (Integer descriptor) -> FFI::Pointer
@@ -11,6 +12,7 @@ module Irasutoya
     private def self.acl_size: (FFI::Pointer acl) -> Integer
     private def self.acl_free: (FFI::Pointer acl) -> Integer
     private def self.read_size: (Integer descriptor) -> Integer?
+    private def self.read: (Integer descriptor) -> FFI::Pointer?
     private def self.checked_size: (FFI::Pointer acl) -> Integer
   end
 end
