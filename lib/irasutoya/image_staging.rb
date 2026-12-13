@@ -68,13 +68,25 @@ module Irasutoya
     end
 
     def self.write_and_publish(directory, target)
-      descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
-      raise SystemCallError.new('create image staging file', FFI.errno) if descriptor.negative?
+      with_staged_file(directory) do |file|
+        result = yield file
+        publish_entry(directory, target, file)
+        result
+      end
+    end
 
-      file = File.new(descriptor, 'r+b')
-      result = yield file
-      publish_entry(directory, target, file)
-      result
+    def self.with_staged_file(directory)
+      # Record ownership before a queued interrupt can run the cleanup.
+      # @type var descriptor: Integer?
+      # @type var file: File?
+      descriptor = file = nil
+      staged_file = Thread.handle_interrupt(Object => :never) do
+        opened = descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
+        raise SystemCallError.new('create image staging file', FFI.errno) if opened.negative?
+
+        file = File.new(opened, 'r+b')
+      end
+      yield staged_file
     ensure
       file&.close
       PosixFilesystem.unlinkat(directory, ENTRY, 0) if descriptor && descriptor >= 0
@@ -98,8 +110,8 @@ module Irasutoya
     end
 
     private_class_method :stage, :verify_private_directory, :restore_owner_access, :chmod_linux_directory,
-                         :verify_staging_identity, :secure_staging_directory, :write_and_publish, :publish_entry,
-                         :remove_directory, :same_entry?
+                         :verify_staging_identity, :secure_staging_directory, :write_and_publish, :with_staged_file,
+                         :publish_entry, :remove_directory, :same_entry?
   end
 
   private_constant :ImageStaging

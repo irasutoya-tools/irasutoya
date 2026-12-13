@@ -7,16 +7,18 @@ module Irasutoya
     extend FFI::Library
 
     ffi_lib [FFI::Library::LIBC]
-    attach_function :acl_get_fd, :acl_get_fd, [:int], :pointer, blocking: false
-    attach_function :acl_set_fd, :acl_set_fd, %i[int pointer], :int, blocking: false
+    attach_function :acl_get_fd, :acl_get_fd, [:int], :pointer, blocking: true
+    attach_function :acl_set_fd, :acl_set_fd, %i[int pointer], :int, blocking: true
     attach_function :acl_init, :acl_init, [:int], :pointer, blocking: false
     attach_function :acl_size, :acl_size, [:pointer], :ssize_t, blocking: false
     attach_function :acl_free, :acl_free, [:pointer], :int, blocking: false
 
     def self.copy(existing, replacement)
-      acl = read(existing)
-      return unless acl
-      return if acl_set_fd(replacement, acl).zero?
+      # @type var acl: FFI::Pointer?
+      acl = nil
+      current = Thread.handle_interrupt(Object => :never) { acl = read(existing) }
+      return unless current
+      return if acl_set_fd(replacement, current).zero?
 
       raise SystemCallError.new('set replacement access ACL', FFI.errno)
     ensure
@@ -46,8 +48,10 @@ module Irasutoya
     end
 
     def self.read_size(descriptor)
-      acl = read(descriptor)
-      checked_size(acl) if acl
+      # @type var acl: FFI::Pointer?
+      acl = nil
+      current = Thread.handle_interrupt(Object => :never) { acl = read(descriptor) }
+      checked_size(current) if current
     ensure
       acl_free(acl) if acl
     end

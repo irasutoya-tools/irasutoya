@@ -18,10 +18,10 @@ module Irasutoya
     }.freeze
 
     ffi_lib [FFI::Library::LIBC]
-    attach_function :openat, :openat, %i[int string int varargs], :int, blocking: false
-    attach_function :renameat, :renameat, %i[int string int string], :int, blocking: false
-    attach_function :unlinkat, :unlinkat, %i[int string int], :int, blocking: false
-    attach_function :fchmodat, :fchmodat, %i[int string uint int], :int, blocking: false if LINUX
+    attach_function :openat, :openat, %i[int string int varargs], :int, blocking: true
+    attach_function :renameat, :renameat, %i[int string int string], :int, blocking: true
+    attach_function :unlinkat, :unlinkat, %i[int string int], :int, blocking: true
+    attach_function :fchmodat, :fchmodat, %i[int string uint int], :int, blocking: true if LINUX
   end
 
   private_constant :PosixFilesystem
