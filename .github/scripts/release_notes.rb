@@ -70,12 +70,14 @@ def release_heading_indices(lines, parsed_lines)
     quote_paragraph = false
     quote_prefix = line[QUOTE_PREFIX]
     depth = quote_prefix ? quote_prefix.count('>') : 0
-    if depth.zero? || depth < quote_depth
-      closing_quote_block = closing_nested_quote_block = quoted_list = nil
-    elsif closing_quote_block && depth > quote_depth
+    if closing_quote_block && depth > quote_depth
       # Extra quote markers are part of the open block's content.
       quote_prefix = quote_prefix.scan(QUOTE_MARKER).first(quote_depth).join
       depth = quote_depth
+    end
+    if depth != quote_depth
+      closing_quote_block = closing_nested_quote_block = quoted_list = nil
+      continuing_quote = false if quote_prefix
     end
     quote_depth = depth
     blank = HTML_BLOCK_BLANK_LINE.match?(line)

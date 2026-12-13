@@ -585,6 +585,12 @@ RSpec.describe 'Release workflow' do
     'quoted thematic break only' => "## [2.0.5] - 2026-12-01\n\n> ---\n",
     'quoted empty list item only' => "## [2.0.5] - 2026-12-01\n\n> -\n",
     'quoted link reference definition only' => "## [2.0.5] - 2026-12-01\n\n> [unused]: https://example.com\n",
+    'link reference definitions only across quote depths' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > [a]: /a
+      >> 2. [b]: /b
+    MARKDOWN
     'nested quoted multiline link reference definition only' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
