@@ -7,8 +7,8 @@ module Irasutoya
     extend FFI::Library
 
     ffi_lib [FFI::Library::LIBC]
-    attach_function :acl_get_fd, :acl_get_fd, [:int], :pointer, blocking: false
-    attach_function :acl_set_fd, :acl_set_fd, %i[int pointer], :int, blocking: false
+    attach_function :acl_get_fd, :acl_get_fd, [:int], :pointer, blocking: true
+    attach_function :acl_set_fd, :acl_set_fd, %i[int pointer], :int, blocking: true
     attach_function :acl_init, :acl_init, [:int], :pointer, blocking: false
     attach_function :acl_size, :acl_size, [:pointer], :ssize_t, blocking: false
     attach_function :acl_free, :acl_free, [:pointer], :int, blocking: false
@@ -36,8 +36,10 @@ module Irasutoya
     end
 
     def self.read_size(descriptor)
-      acl = acl_get_fd(descriptor)
-      return checked_size(acl) unless acl.null?
+      # @type var acl: FFI::Pointer?
+      acl = nil
+      current = Thread.handle_interrupt(Object => :never) { acl = acl_get_fd(descriptor) }
+      return checked_size(current) unless current.null?
 
       errno = FFI.errno
       return if errno == Errno::ENOENT::Errno

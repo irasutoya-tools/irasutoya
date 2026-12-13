@@ -1,0 +1,3 @@
+class Thread
+  def self.handle_interrupt: [T] (Hash[Module, Symbol] mask) { () -> T } -> T
+end

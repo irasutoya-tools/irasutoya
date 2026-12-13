@@ -19,11 +19,11 @@ module Irasutoya
     ffi_convention :stdcall
     attach_function :nt_create_file, :NtCreateFile,
                     %i[pointer uint32 pointer pointer pointer uint32 uint32 uint32 uint32 pointer uint32],
-                    :int32, blocking: false
+                    :int32, blocking: true
     attach_function :set_file_information, :SetFileInformationByHandle,
-                    %i[intptr_t int pointer uint32], :int, blocking: false
-    attach_function :close_handle, :CloseHandle, [:intptr_t], :int, blocking: false
-    attach_function :move_file, :MoveFileExW, %i[buffer_in buffer_in uint32], :int, blocking: false
+                    %i[intptr_t int pointer uint32], :int, blocking: true
+    attach_function :close_handle, :CloseHandle, [:intptr_t], :int, blocking: true
+    attach_function :move_file, :MoveFileExW, %i[buffer_in buffer_in uint32], :int, blocking: true
     class UnicodeString < FFI::Struct
       layout :length, :uint16, :max_length, :uint16, :buffer, :pointer
     end
@@ -45,8 +45,10 @@ module Irasutoya
     end
 
     def self.with_locked_directory(path, descriptor)
-      handle = create_locked_directory(path, descriptor)
-      WindowsStagingAccess.verify(handle, descriptor)
+      # @type var handle: Integer?
+      handle = nil
+      opened = Thread.handle_interrupt(Object => :never) { handle = create_locked_directory(path, descriptor) }
+      WindowsStagingAccess.verify(opened, descriptor)
       yield
     ensure
       remove_locked_directory(handle) if handle
@@ -92,24 +94,26 @@ module Irasutoya
     end
 
     def self.write_and_publish(source, destination, &block)
-      created = false
+      # @type var created: bool?
+      # @type var status: Integer?
+      created = status = nil
       result = File.open(source, File::RDWR | File::CREAT | File::EXCL | File::BINARY) do |file|
         created = true
         block.call(file)
       end
-      check(move_file(wide_path(source), wide_path(destination), REPLACE_EXISTING), 'publish image')
-      created = false
+      moved = Thread.handle_interrupt(Object => :never) { status = publish_file(source, destination) }
+      check(moved, 'publish image')
       result
     ensure
-      File.unlink(source) if created
+      File.unlink(source) if created && (status.nil? || status.zero?)
     end
 
     def self.wide(string)
       "#{string}\0".encode(Encoding::UTF_16LE).b
     end
 
-    def self.wide_path(path)
-      wide(native_path(path))
+    def self.publish_file(source, destination)
+      move_file(wide(native_path(source)), wide(native_path(destination)), REPLACE_EXISTING)
     end
 
     def self.native_path(path)
@@ -125,7 +129,7 @@ module Irasutoya
     end
 
     private_class_method :with_locked_directory, :create_locked_directory, :directory_name, :directory_attributes,
-                         :remove_locked_directory, :write_and_publish, :wide, :wide_path,
+                         :remove_locked_directory, :write_and_publish, :wide, :publish_file,
                          :native_path, :check
   end
 
@@ -143,9 +147,9 @@ module Irasutoya
     attach_function :convert_security_descriptor, :ConvertStringSecurityDescriptorToSecurityDescriptorW,
                     %i[buffer_in uint32 pointer pointer], :int, blocking: false
     attach_function :volume_information, :GetVolumeInformationByHandleW,
-                    %i[intptr_t pointer uint32 pointer pointer pointer pointer uint32], :int, blocking: false
+                    %i[intptr_t pointer uint32 pointer pointer pointer pointer uint32], :int, blocking: true
     attach_function :get_security_info, :GetSecurityInfo,
-                    %i[intptr_t int uint32 pointer pointer pointer pointer pointer], :uint32, blocking: false
+                    %i[intptr_t int uint32 pointer pointer pointer pointer pointer], :uint32, blocking: true
     attach_function :descriptor_to_string, :ConvertSecurityDescriptorToStringSecurityDescriptorW,
                     %i[pointer uint32 uint32 pointer pointer], :int, blocking: false
     attach_function :local_free, :LocalFree, [:pointer], :pointer, blocking: false
@@ -159,16 +163,22 @@ module Irasutoya
 
     def self.verify(handle, expected)
       verify_acl_support(handle)
-      storage = FFI::MemoryPointer.new(:pointer, 1, true)
-      status = get_security_info(handle, FILE_OBJECT, DACL_SECURITY_INFORMATION, nil, nil, nil, nil, storage)
-      raise IOError, "Could not read image staging permissions (Windows error #{status})" unless status.zero?
-
-      actual = storage.read_pointer
-      return if dacl_string(actual) == dacl_string(expected)
+      # @type var actual: FFI::Pointer?
+      actual = nil
+      descriptor = Thread.handle_interrupt(Object => :never) { actual = read_security_descriptor(handle) }
+      return if dacl_string(descriptor) == dacl_string(expected)
 
       raise IOError, 'Image staging directory does not have the expected private access control list'
     ensure
       local_free(actual) if actual
+    end
+
+    def self.read_security_descriptor(handle)
+      storage = FFI::MemoryPointer.new(:pointer, 1, true)
+      status = get_security_info(handle, FILE_OBJECT, DACL_SECURITY_INFORMATION, nil, nil, nil, nil, storage)
+      raise IOError, "Could not read image staging permissions (Windows error #{status})" unless status.zero?
+
+      storage.read_pointer
     end
 
     def self.verify_acl_support(handle)
@@ -198,7 +208,7 @@ module Irasutoya
       raise IOError, "Could not #{operation} (Windows error #{FFI.errno})"
     end
 
-    private_class_method :verify_acl_support, :dacl_string, :check
+    private_class_method :read_security_descriptor, :verify_acl_support, :dacl_string, :check
   end
 
   private_constant :WindowsImageStaging, :WindowsStagingAccess

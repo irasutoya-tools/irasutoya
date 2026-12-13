@@ -43,20 +43,24 @@ module Irasutoya
     end
 
     def check
-      file = open_for_stat
-      verify_regular_file(file) if file
+      # @type var file: File?
+      file = nil
+      opened = Thread.handle_interrupt(Object => :never) { file = open_for_stat }
+      verify_regular_file(opened) if opened
     ensure
       file&.close
     end
 
     def apply_permissions(source)
       check
-      existing = open_existing(WRITE_FLAGS)
-      return apply_creation_permissions(source) unless existing
+      # @type var existing: File?
+      existing = nil
+      opened = Thread.handle_interrupt(Object => :never) { existing = open_existing(WRITE_FLAGS) }
+      return apply_creation_permissions(source) unless opened
 
-      stat = verify_regular_file(existing)
+      stat = verify_regular_file(opened)
       preserve_ownership(source, stat)
-      AccessACL.preserve(existing, source, stat.mode & 0o777)
+      AccessACL.preserve(opened, source, stat.mode & 0o777)
     ensure
       existing&.close
     end
@@ -95,8 +99,12 @@ module Irasutoya
 
     def apply_creation_permissions(source)
       probe_name = ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}"
-      probe = open_at(probe_name, File::WRONLY | File::CREAT | File::EXCL, 0o666)
-      AccessACL.preserve(probe, source, probe.stat.mode & 0o777)
+      # @type var probe: File?
+      probe = nil
+      opened = Thread.handle_interrupt(Object => :never) do
+        probe = open_at(probe_name, File::WRONLY | File::CREAT | File::EXCL, 0o666)
+      end
+      AccessACL.preserve(opened, source, opened.stat.mode & 0o777)
     ensure
       probe&.close
       PosixFilesystem.unlinkat(fileno, probe_name, 0) if probe

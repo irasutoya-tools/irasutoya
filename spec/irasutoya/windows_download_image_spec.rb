@@ -54,6 +54,18 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
   end
 
+  it 'reports the native error and removes staging when publication fails' do
+    require 'irasutoya/windows_image_staging'
+    staging = Irasutoya.const_get(:WindowsImageStaging, false)
+    Dir.mkdir(@destination)
+
+    expect do
+      staging.publish(@destination) { |file| file.write(png) }
+    end.to raise_error(IOError, /Could not publish image \(Windows error [1-9]\d*\)/)
+    expect(File.directory?(@destination)).to be(true)
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
   it 'rejects a staging name that already exists without writing to or removing it' do
     allow(SecureRandom).to receive(:hex).and_call_original
     allow(SecureRandom).to receive(:hex).with(16).and_return('occupied')
