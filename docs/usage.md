@@ -41,14 +41,23 @@ puts illustration.published_on if illustration
 
 **Unreleased.** Pass Ruby `Date` objects for `from:` and `until:` to browse
 Japan-local (UTC+09:00) calendar dates. The range includes `from:` and excludes
-`until:`. Invalid bounds, including an end date at or before the start date,
-raise `ArgumentError` when traversal begins.
+`until:`. Although `DateTime` inherits from `Date`, a `DateTime` at either bound
+raises `ArgumentError` when traversal begins. An end date at or before the
+start date also raises `ArgumentError` when traversal begins.
 
 ```ruby
 links = Irasutoya::Irasuto.each_published_between(
   from: Date.new(2020, 1, 1),
   until: Date.new(2020, 2, 1)
 ).take(5)
+```
+
+If a timestamp already represents the intended Japan-local calendar date,
+use `to_date` to extract that date for a bound.
+
+```ruby
+japan_local_timestamp = DateTime.new(2020, 1, 1, 0, 30, 0, '+09:00')
+start_date = japan_local_timestamp.to_date #=> Date.new(2020, 1, 1)
 ```
 
 The method accepts a block or returns an Enumerator. It fetches summary pages

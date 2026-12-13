@@ -86,10 +86,20 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).once
   end
 
+  %i[from until].each do |bound|
+    it "rejects DateTime for #{bound} when traversal begins" do
+      expect(Irasutoya::ResponseFetcher).not_to receive(:get)
+      timestamp = DateTime.parse("#{bounds.fetch(bound)}T00:30:00+09:00")
+      links = described_class.each_published_between(**bounds.merge(bound => timestamp))
+
+      expect { links.to_a }.to raise_error(ArgumentError)
+    end
+  end
+
   it 'rejects invalid dates and page limits before any requests' do
     expect(Irasutoya::ResponseFetcher).not_to receive(:get)
 
-    [{ from: '2020-01-01' }, { from: DateTime.new(2020, 1, 1) }, { until: bounds[:from] },
+    [{ from: '2020-01-01' }, { until: bounds[:from] },
      { until: Date.new(2019, 12, 31) }, { max_pages: 0 }, { max_pages: 1.5 }].each do |invalid|
       expect { described_class.each_published_between(**bounds.merge(invalid)).to_a }.to raise_error(ArgumentError)
     end
