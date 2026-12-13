@@ -264,7 +264,7 @@ def list_quote_block_state(content, quote_prefix, quoted_block, continuing:, &ma
 
   mark_line.call(nil, quote_depth: depth)
   paragraph, *state = list_block_state(content[quote_prefix.length..], closing_block, closing_quote_block, nested_list,
-                                       continuing: continuing, &mark_line)
+                                       continuing: continuing && depth == block_depth, &mark_line)
   [paragraph, nil, [depth, state]]
 end
 

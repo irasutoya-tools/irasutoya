@@ -627,6 +627,12 @@ RSpec.describe 'Release workflow' do
       "## [2.0.5] - 2026-12-01\n\n[project]: https://example.com/project\n",
     'link reference definition only in a list item' =>
       "## [2.0.5] - 2026-12-01\n\n- [project]: https://example.com/project\n",
+    'link reference definitions only in a list item and its quoted ordered list' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      - [a]: /a
+        > 2. [b]: /b
+    MARKDOWN
     'link reference definitions only in nested list items' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
