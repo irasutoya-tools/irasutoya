@@ -1001,6 +1001,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'stages and publishes in the open parent when its path is replaced before staging' do
+    skip 'Requires Linux with procfs' unless RUBY_PLATFORM.include?('linux') && File.directory?('/proc/self/fd')
+
+    self.image_urls = ['https://images.example/image.png']
+    Dir.mktmpdir('irasuto-download') do |root|
+      parent = File.join(root, 'parent')
+      moved = File.join(root, 'moved')
+      path = File.join(parent, 'image.png')
+      Dir.mkdir(parent)
+      Irasutoya.const_get(:ImageStaging)
+      destination = Irasutoya.const_get(:DownloadDestination)
+      expect(destination).to receive(:open_directory).and_wrap_original do |open_directory, directory|
+        open_directory.call(directory).tap do
+          File.rename(directory, moved)
+          Dir.mkdir(directory)
+        end
+      end
+      allow(Irasutoya::ResponseFetcher).to receive(:stream) do |*, &write|
+        expect(Dir.children(moved)).to include(a_string_starting_with('.irasuto-image-'))
+        write.call(png)
+        png.bytesize
+      end
+
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(File.join(moved, File.basename(path)))).to eq(png)
+      expect(Dir.children(moved)).to eq(['image.png'])
+      expect(Dir.children(parent)).to be_empty
+    end
+  end
+
   [false, true].each do |existing|
     action = existing ? 'replaces' : 'creates'
     it "#{action} an image in a directory with write and search permissions only" do
@@ -1299,7 +1329,8 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       File.chmod(0o755, replacement)
       replacement_inode = File.stat(replacement).ino
       allow(Dir).to receive(:mktmpdir).and_call_original
-      expect(Dir).to receive(:mktmpdir).with('.irasuto-image-', File.realpath(dir)).and_wrap_original do |create, *args|
+      parent = satisfy { |entry| File.identical?(entry, dir) }
+      expect(Dir).to receive(:mktmpdir).with('.irasuto-image-', parent).and_wrap_original do |create, *args|
         staging = create.call(*args)
         File.rename(staging, moved)
         File.rename(replacement, staging)
@@ -1321,7 +1352,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       self.image_urls = ['https://images.example/image.png']
       with_destination do |path, dir|
         allow(File).to receive(:open).and_call_original
-        staging_path = a_string_starting_with(File.join(File.realpath(dir), '.irasuto-image-'))
+        staging_path = satisfy do |entry|
+          File.basename(entry).start_with?('.irasuto-image-') && File.identical?(File.dirname(entry), dir)
+        end
         flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
         expect(File).to receive(:open).with(staging_path, flags) do |staging, _flags|
           if replace_staging
