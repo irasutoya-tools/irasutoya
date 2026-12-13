@@ -120,6 +120,9 @@ before decoding. The limit also applies when the shared libraries are unavailabl
 The sum of all WebP animation frame areas may not exceed 41,943,040 pixels, even when every frame
 meets the individual limit. This cumulative limit applies even without libwebp. Exceeding it raises
 `IOError` and preserves any existing destination file.
+Animated WebP downloads allow up to 1,024 frames, independently of the pixel limits.
+The frame-count limit applies with or without libwebp. Exceeding it raises `IOError` and preserves
+any existing destination file.
 If a decoder cannot be loaded, the downloader uses the structural checks for that format.
 Those checks may accept corrupt compressed data inside an otherwise valid image structure.
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
