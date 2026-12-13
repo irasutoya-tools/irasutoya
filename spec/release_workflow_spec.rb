@@ -266,6 +266,20 @@ RSpec.describe 'Release workflow' do
 
       See the [project][project] for details.
     MARKDOWN
+    'a reference link and its definition inside a list' => <<~MARKDOWN,
+      - Read the [project documentation][project].
+      - [project]:
+          <https://example.com/project>
+          "Project documentation"
+    MARKDOWN
+    'reference-definition syntax in a list code block' => <<~MARKDOWN,
+      - ```markdown
+        [project]: https://example.com/project
+        ## Example heading
+        ```
+    MARKDOWN
+    'reference-definition syntax in indented list code' => "-     [project]: /project\n",
+    'reference-like text in separate list items' => "- [project]:\n- /project\n",
     'reference-like text with trailing content' => "[project]: /project trailing text\n",
     'a visible note after an incomplete reference title' => "[project]: /project\n\"Draft\n\nA visible note.\"\n",
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
@@ -571,6 +585,12 @@ RSpec.describe 'Release workflow' do
     'quoted thematic break only' => "## [2.0.5] - 2026-12-01\n\n> ---\n",
     'quoted empty list item only' => "## [2.0.5] - 2026-12-01\n\n> -\n",
     'quoted link reference definition only' => "## [2.0.5] - 2026-12-01\n\n> [unused]: https://example.com\n",
+    'link reference definitions only across quote depths' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > [a]: /a
+      >> 2. [b]: /b
+    MARKDOWN
     'nested quoted multiline link reference definition only' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
@@ -611,6 +631,26 @@ RSpec.describe 'Release workflow' do
     MARKDOWN
     'single-line link reference definition only' =>
       "## [2.0.5] - 2026-12-01\n\n[project]: https://example.com/project\n",
+    'link reference definition followed by an empty list item' =>
+      "## [2.0.5] - 2026-12-01\n\n[project]: /project\n-\n",
+    'link reference definition only in a list item' =>
+      "## [2.0.5] - 2026-12-01\n\n- [project]: https://example.com/project\n",
+    'link reference definitions only in a list item and its quoted ordered list' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      - [a]: /a
+        > 2. [b]: /b
+    MARKDOWN
+    'link reference definitions only in nested list items' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > 1. [project]: /project
+      >    - [docs]:
+      >        </docs>
+      >        "Documentation"
+
+      - > - [help]: /help
+    MARKDOWN
     'multiline link reference definitions and a comment only' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 

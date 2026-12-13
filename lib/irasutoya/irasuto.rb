@@ -138,7 +138,7 @@ module Irasutoya
         max_pages.times do
           feed = publication_feed(window, index)
           entries = feed_entries(feed)
-          entries.filter_map { |entry| publication_link(entry, window) }.each(&block)
+          yield_publication_links(entries, window, &block)
           return if entries.empty? || !next_feed_page?(feed)
 
           index += entries.size
@@ -146,22 +146,34 @@ module Irasutoya
         raise PageLimitExceededError, "Feed traversal exceeded the limit of #{max_pages} pages"
       end
 
+      def yield_publication_links(entries, window)
+        entries.each do |entry|
+          link = publication_link(entry, window)
+          yield link if link
+        end
+      end
+
       def publication_window(first_date, end_date)
-        unless [first_date, end_date].all? { |date| date.is_a?(Date) && !date.is_a?(DateTime) } && first_date < end_date
+        unless [first_date, end_date].all? { |date| calendar_date?(date) } && first_date < end_date
           raise ArgumentError, 'from and until must be Dates with from before until'
         end
 
         japan_midnight(first_date)...japan_midnight(end_date)
       end
 
+      def calendar_date?(date)
+        date.is_a?(Date) && !date.is_a?(DateTime) # steep:ignore DeprecatedReference
+      end
+
       def japan_midnight(date)
-        DateTime.iso8601("#{date}T00:00:00+09:00")
+        DateTime.iso8601("#{date}T00:00:00+09:00").to_time # steep:ignore DeprecatedReference
       end
 
       def publication_feed(window, index)
+        # DateTime preserves the calendar used to construct historical bounds.
         query = URI.encode_www_form(
-          'published-min' => window.begin.new_offset('+00:00').iso8601,
-          'published-max' => window.end.new_offset('+00:00').iso8601,
+          'published-min' => window.begin.getlocal('+00:00').to_datetime.iso8601,
+          'published-max' => window.end.getlocal('+00:00').to_datetime.iso8601,
           'start-index' => index
         )
         with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, "&#{query}") }
@@ -170,7 +182,11 @@ module Irasutoya
       def publication_link(entry, window)
         published = entry['published'] if entry.is_a?(Hash)
         timestamp = published['$t'] if published.is_a?(Hash)
-        return unless timestamp.is_a?(String) && window.cover?(DateTime.rfc3339(timestamp))
+        return unless timestamp.is_a?(String)
+
+        # Preserve strict RFC 3339 parsing, including rejection of invalid calendar dates.
+        published_at = DateTime.rfc3339(timestamp).to_time # steep:ignore DeprecatedReference
+        return unless window.cover?(published_at)
 
         feed_link(entry)
       rescue ArgumentError

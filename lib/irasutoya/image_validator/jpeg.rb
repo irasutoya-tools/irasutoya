@@ -36,6 +36,18 @@ module Irasutoya
           byte
         end
 
+        def marker_code
+          marker = getbyte
+          return marker unless marker == 0xff
+
+          while (chunk = scan_chunk)
+            code_offset = chunk.byteindex(/[^\xff]/n, @offset)
+            @offset = code_offset || chunk.bytesize
+            return getbyte if code_offset
+          end
+          nil
+        end
+
         def read(length)
           return @file.read(length).to_s if exhausted?
 
@@ -117,14 +129,7 @@ module Irasutoya
         end
 
         def read_jpeg_marker(buffer)
-          jpeg_marker_code(buffer) if buffer.getbyte == 0xff
-        end
-
-        def jpeg_marker_code(buffer)
-          # @type var marker: Integer?
-          marker = buffer.getbyte
-          marker = buffer.getbyte while marker == 0xff
-          marker
+          buffer.marker_code if buffer.getbyte == 0xff
         end
 
         def read_jpeg_segment(buffer, marker)
@@ -168,7 +173,7 @@ module Irasutoya
             buffer.offset = match ? boundary + 1 : boundary
             next unless match
 
-            case (marker = jpeg_marker_code(buffer))
+            case (marker = buffer.marker_code)
             when 0 then has_data = true
             when 0xd0..0xd7 then next
             else return has_data ? marker : nil

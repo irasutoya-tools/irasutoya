@@ -16,7 +16,7 @@ module Irasutoya
     end
 
     def self.stage(parent, target, &)
-      path = Dir.mktmpdir('.irasuto-image-', parent)
+      path = Dir.mktmpdir('.irasuto-image-', target.staging_parent(parent))
       stat = File.lstat(path).tap { |entry| verify_private_directory(entry) }
       restore_owner_access(path, stat) unless stat.mode.allbits?(0o700)
       File.open(path, DIRECTORY_FLAGS) do |directory|
@@ -24,7 +24,7 @@ module Irasutoya
         write_and_publish(directory.fileno, target, &)
       end
     ensure
-      remove_directory(target.cleanup_path(path), stat) if path && stat
+      remove_directory(path, stat) if path && stat
     end
 
     def self.verify_private_directory(stat)

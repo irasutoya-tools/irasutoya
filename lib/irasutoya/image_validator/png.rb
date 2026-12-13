@@ -219,8 +219,9 @@ module Irasutoya
         def png_ancillary_chunk_valid?(file, length, type, metadata)
           return png_chunk_crc_valid?(file, length, type) unless %w[zTXt iTXt iCCP].include?(type)
 
-          payload = read_png_chunk_payload(file, length, type)
-          !payload.nil? && metadata.valid?(type, payload)
+          metadata.valid?(type) do |consume|
+            png_chunk_crc_valid?(file, length, type) { |buffer| return false unless consume.call(buffer) }
+          end
         end
 
         def read_png_chunk_header(file, end_offset)
@@ -261,37 +262,9 @@ module Irasutoya
           @remaining = limit
         end
 
-        def valid?(type, payload)
-          separator = payload.index("\0")
-          return false unless separator&.between?(1, 79)
-          return international_text_valid?(payload, separator + 1) if type == 'iTXt'
-
-          compressed_valid?(payload, separator + 1)
-        end
-
-        private
-
-        def international_text_valid?(payload, flag_offset)
-          flag = payload.getbyte(flag_offset)
-          return false unless [0, 1].include?(flag)
-
-          language_end = payload.index("\0", flag_offset + 2)
-          translated_end = payload.index("\0", language_end + 1) if language_end
-          return false unless translated_end
-
-          flag&.zero? || compressed_valid?(payload, flag_offset + 1, translated_end + 1)
-        end
-
-        def compressed_valid?(payload, method_offset, data_offset = method_offset + 1)
-          return false unless payload.getbyte(method_offset)&.zero?
-
-          inflate_within_budget?(payload.byteslice(data_offset..).to_s)
-        end
-
-        def inflate_within_budget?(data)
+        def valid?(type, &)
           inflater = Zlib::Inflate.new
-          inflater.inflate(data) { return false if inflater.total_out > @remaining }
-          return false unless inflater.finished? && inflater.total_in == data.bytesize
+          return false unless inflate_metadata?(type, inflater, &)
 
           @remaining -= inflater.total_out
           true
@@ -300,8 +273,89 @@ module Irasutoya
         ensure
           inflater&.close
         end
+
+        private
+
+        def inflate_metadata?(type, inflater)
+          header = PngMetadataHeader.new(type)
+          consume = ->(buffer) { consume_metadata?(header, inflater, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || inflater.finished?)
+        end
+
+        def consume_metadata?(header, inflater, buffer)
+          offset = header.text_offset(buffer)
+          return false if header.invalid?
+          return true unless offset && header.compressed?
+
+          inflate_slice?(inflater, buffer.byteslice(offset..).to_s)
+        end
+
+        def inflate_slice?(inflater, data)
+          return true if data.empty?
+          return false if inflater.finished?
+
+          expected_input = inflater.total_in + data.bytesize
+          inflater.inflate(data) { return false if inflater.total_out > @remaining }
+          inflater.total_in == expected_input
+        end
       end
       private_constant :PngMetadata
+
+      class PngMetadataHeader
+        def initialize(type)
+          @international = type == 'iTXt'
+          @compressed = true
+          @separators = 0
+          @started = false
+          @invalid = false
+        end
+
+        def text_offset(buffer)
+          offset = @started ? 0 : start_header(buffer)
+          return unless offset
+
+          while @separators.positive?
+            separator = buffer.index("\0", offset)
+            return unless separator
+
+            @separators -= 1
+            offset = separator + 1
+          end
+          offset
+        end
+
+        def compressed?
+          @compressed
+        end
+
+        def complete?
+          @started && @separators.zero?
+        end
+
+        def invalid?
+          @invalid
+        end
+
+        private
+
+        # The keyword, flag, and method fit in the first read.
+        def start_header(buffer)
+          @started = true
+          pattern = @international ? /\A[^\x00]{1,79}\x00(?:\x00.|\x01\x00)/mn : /\A[^\x00]{1,79}\x00\x00/n
+          offset = pattern.match(buffer)&.end(0)
+          @invalid = offset.nil?
+          return unless offset
+
+          start_international_text(buffer, offset) if @international
+          offset
+        end
+
+        def start_international_text(buffer, offset)
+          @compressed = buffer.getbyte(offset - 2) == 1
+          @separators = 2
+        end
+      end
+      private_constant :PngMetadataHeader
 
       class PngIndexedRows
         def initialize(passes, depth, palette_entries)

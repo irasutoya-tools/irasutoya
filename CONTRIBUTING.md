@@ -27,6 +27,16 @@ sudo apt-get install -y ./libjpeg-turbo-official_3.2.1_amd64.deb
 export LD_LIBRARY_PATH="/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
+CI builds libwebp 1.6.0 from the upstream source archive. To test against the same
+version, extract the [libwebp 1.6.0 source archive](https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz),
+then build the shared library with CMake and a C compiler.
+
+```sh
+cmake -S libwebp-1.6.0 -B libwebp-build -DBUILD_SHARED_LIBS=ON
+cmake --build libwebp-build --target webp --parallel 2
+export LD_LIBRARY_PATH="$PWD/libwebp-build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
 Run the same tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
 
 ```sh

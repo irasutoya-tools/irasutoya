@@ -13,7 +13,7 @@ module Irasutoya
     def fileno: () -> Integer
     def check: () -> void
     def apply_permissions: (File source) -> void
-    def cleanup_path: (String path) -> String
+    def staging_parent: (String path) -> String
 
     private def open_for_stat: () -> File?
     private def open_existing: (Integer flags) -> File?

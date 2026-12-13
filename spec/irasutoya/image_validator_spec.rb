@@ -90,8 +90,49 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }
     let(:comment) { png_chunk('tEXt', "Comment\0" + ('a' * (9 * 1024 * 1024))) }
 
+    let(:metadata_slice_size) { 16 * 1024 }
+
     it 'accepts a PNG with a 9 MiB comment using bounded reads' do
-      bytes = png.byteslice(0, 8) + ihdr + comment + idat + png.byteslice(-12, 12)
+      expect_bounded_metadata_reads(comment)
+    end
+
+    it 'accepts a PNG with 9 MiB of low-compressibility zTXt using bounded reads' do
+      text = Random.new(42).bytes(9 * 1024 * 1024).tr("\0", ' ')
+      expect_bounded_metadata_reads(png_chunk('zTXt', "Comment\0\0" + Zlib.deflate(text)))
+    end
+
+    it 'accepts iCCP spanning multiple reads' do
+      profile = Random.new(42).bytes(2 * metadata_slice_size)
+      expect_bounded_metadata_reads(png_chunk('iCCP', "Profile\0\0" + Zlib.deflate(profile)))
+    end
+
+    it 'accepts iTXt with header delimiters and compressed text in separate reads' do
+      prefix = "Title\0\x01\0"
+      language = 'a' * (metadata_slice_size - prefix.bytesize)
+      translated_title = 'b' * (metadata_slice_size - 2)
+      header = "#{prefix}#{language}\0#{translated_title}\0"
+      expect_bounded_metadata_reads(png_chunk('iTXt', header + Zlib.deflate('text')))
+    end
+
+    it 'rejects iTXt without the translated keyword delimiter' do
+      chunk = png_chunk('iTXt', "Title\0\0\xffen\0".b + ('a' * metadata_slice_size))
+      expect(valid_image?(image_with_metadata(chunk))).to be(false)
+    end
+
+    it 'rejects trailing bytes after the metadata stream even in a later read' do
+      header = "Title\0\x01\0en\0"
+      compressed = Zlib.deflate('text')
+      title = 'a' * (metadata_slice_size - header.bytesize - compressed.bytesize - 1)
+      chunk = png_chunk('iTXt', "#{header}#{title}\0#{compressed}trailing")
+      expect(valid_image?(image_with_metadata(chunk))).to be(false)
+    end
+
+    def image_with_metadata(chunk)
+      png.byteslice(0, 8) + ihdr + chunk + idat + png.byteslice(-12, 12)
+    end
+
+    def expect_bounded_metadata_reads(chunk)
+      bytes = image_with_metadata(chunk)
       file = StringIO.new(bytes)
       largest_read = 0
       allow(file).to receive(:read).and_wrap_original do |read, size, *args|
@@ -100,7 +141,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
 
       expect(described_class.valid?(file, bytes.bytesize)).to be(true)
-      expect(largest_read).to be <= 16 * 1024
+      expect(largest_read).to be <= metadata_slice_size
     end
 
     it 'rejects an incorrect CRC on a comment after IDAT' do
@@ -220,6 +261,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
+      bytes = File.binread('spec/files/images/large.jpeg').insert(2, "\xff".b * (8 * 1024 * 1024))
+      file = StringIO.new(bytes)
+      getbyte_calls = 0
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      allow(file).to receive(:getbyte).and_wrap_original do |getbyte|
+        getbyte_calls += 1
+        expect(getbyte_calls).to be <= 16
+        getbyte.call
+      end
+      allow(file).to receive(:read).and_wrap_original do |read, length|
+        expect(length).to be <= 16 * 1024
+        read.call(length)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+    end
+
+    it 'rejects a marker fill run that ends at EOF before the marker code' do
+      bytes = "\xff\xd8".b + ("\xff".b * (32 * 1024))
+      expect(valid_image?(bytes)).to be(false)
+    end
 
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
