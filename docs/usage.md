@@ -75,11 +75,11 @@ If traversal needs another page after that limit, it raises
 
 **Unreleased.** Call `illustration.download_image(path, index: 0)` to fetch the image at `image_urls[index]` and write it to
 `path` in binary mode. The destination can be a `String` or a path-like object such as a `Pathname`.
-The method returns the number of bytes written, shares the same 10-second deadline and
-`Irasutoya::ResponseTooLargeError` protection as other fetches (capped at 10 MiB), and raises `ArgumentError`
-when `index` is outside the range of `image_urls`, the initial URL uses a scheme other than HTTPS, an image
-destination resolves to a blocked address, or the destination path points to an existing non-regular file after
-resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
+The method returns the number of bytes written. It uses a 10-second deadline and the
+[response limits below](#fetch-behavior-in-the-development-version), including a 10 MiB image body limit.
+It raises `ArgumentError` when `index` is outside the range of `image_urls`, the initial URL uses a scheme
+other than HTTPS, an image destination resolves to a blocked address, or the destination path points to
+an existing non-regular file after resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
 Every hop must resolve to public IP addresses. Image downloads connect directly to a validated
 IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before
 the response body is read and leaves any existing destination file unchanged.
@@ -147,5 +147,8 @@ An empty body or a body that fails image validation raises `IOError` and preserv
   would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
 - Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
+- Chunked responses have a separate 10 MiB budget for HTTP chunk framing. Chunk size lines
+  (including extensions), chunk terminators, and trailers all count toward this budget.
+  Exceeding it also raises `Irasutoya::ResponseTooLargeError`.
 - HTML fetches that receive an HTTP error response raise `OpenURI::HTTPError`. Its `io` exposes the response status and headers. The diagnostic body is omitted for HTTP 404 and 410, or if it exceeds 8 KiB, takes too long to read, or cannot be read completely.
 - An HTTP 206 Partial Content response raises `OpenURI::HTTPError` with an empty diagnostic body for HTML fetches and `Net::HTTPError` for feed fetches. Both raise before reading the response body.
