@@ -37,10 +37,26 @@ module Irasutoya
         @remaining: Integer
 
         def initialize: (Integer limit) -> void
-        def valid?: (String type, String payload) -> bool
-        private def international_text_valid?: (String payload, Integer flag_offset) -> bool
-        private def compressed_valid?: (String payload, Integer method_offset, ?Integer data_offset) -> bool
-        private def inflate_within_budget?: (String data) -> bool
+        def valid?: (String type) { (^(String) -> bool) -> bool } -> bool
+        private def inflate_metadata?: (String type, Zlib::Inflate inflater) { (^(String) -> bool) -> bool } -> bool
+        private def consume_metadata?: (PngMetadataHeader header, Zlib::Inflate inflater, String buffer) -> bool
+        private def inflate_slice?: (Zlib::Inflate inflater, String data) -> bool
+      end
+
+      class PngMetadataHeader
+        @international: bool
+        @compressed: bool
+        @separators: Integer
+        @started: bool
+        @invalid: bool
+
+        def initialize: (String type) -> void
+        def text_offset: (String buffer) -> Integer?
+        def compressed?: -> bool
+        def complete?: -> bool
+        def invalid?: -> bool
+        private def start_header: (String buffer) -> Integer?
+        private def start_international_text: (String buffer, Integer offset) -> void
       end
 
       class PngIndexedRows
