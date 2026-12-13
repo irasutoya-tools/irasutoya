@@ -81,14 +81,17 @@ when `index` is outside the range of `image_urls`, the initial URL uses a scheme
 destination resolves to a blocked address, or the destination path points to an existing non-regular file after
 resolving symbolic links. Redirects to non-HTTPS URLs raise `IOError`.
 Every hop must resolve to public IP addresses. Image downloads connect directly to a validated
-IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before the
-destination file is opened.
+IP, bypassing environment proxies. An HTTP 206 Partial Content response raises `Net::HTTPError` before
+the response body is read and leaves any existing destination file unchanged.
 The downloader supports PNG (static only), JPEG, GIF (still or animated), and WebP (still or animated), subject to the limits below.
 It checks the byte signature, file boundaries, and image data structure before atomically replacing the destination file.
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
 On POSIX systems, replacements preserve the existing file's read, write, and execute permissions
-and group. On Linux they also preserve the owner and any extended POSIX access ACL. New files use
+and group. On Linux they also preserve the owner and any extended POSIX access ACL.
+The downloader opens an existing destination file for writing before replacing it.
+If the process lacks write access to that file, the download raises `Errno::EACCES`
+even if the parent directory is writable, and the existing file stays intact. New files use
 the permissions a regular file created with mode `0666` would receive in the destination directory,
 taking the process umask and, on Linux, any default POSIX ACL into account.
 On native Windows, the destination volume must support access control lists, as NTFS does.
