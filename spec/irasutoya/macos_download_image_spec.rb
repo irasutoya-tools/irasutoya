@@ -17,6 +17,8 @@ RSpec.describe 'Image downloads with macOS ACLs' do
   before { skip 'macOS only' unless RUBY_PLATFORM.include?('darwin') }
 
   it 'frees the replacement ACL source when the read is interrupted' do
+    require_relative '../../lib/irasutoya/macos_staging_acl'
+
     acl = Irasutoya.const_get(:MacOSStagingACL)
     pointer = FFI::MemoryPointer.new(:char)
     expect(acl).to receive(:acl_get_fd).with(1) do
