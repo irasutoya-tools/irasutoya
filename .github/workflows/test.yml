@@ -55,8 +55,14 @@ jobs:
           bundler-cache: true
       - name: Install TurboJPEG and ACL tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y acl
+          if ! command -v getfacl >/dev/null || ! command -v setfacl >/dev/null; then
+            apt_sources=(
+              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+              -o Dir::Etc::sourceparts=-
+            )
+            sudo apt-get "${apt_sources[@]}" update
+            sudo apt-get "${apt_sources[@]}" install -y acl
+          fi
 
           version=3.2.1
           package="$RUNNER_TEMP/libjpeg-turbo.deb"
