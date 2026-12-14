@@ -262,7 +262,8 @@ RSpec.describe 'Release workflow' do
     expected_notes = <<~MARKDOWN
       ## [2.0.5] - 2026-12-01
 
-      <div class="release-notes">
+      <div
+        class="release-notes">
       <!-- Draft placeholder
       --> <p>A release note.</p>
       </div>
@@ -636,6 +637,27 @@ RSpec.describe 'Release workflow' do
       <div>
       <!-- Draft placeholder -->
       </div>
+
+    MARKDOWN
+    'an HTML container with multiline tags and a comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      <div
+        class="release-notes"
+        data-label="draft >
+        final">
+      <!-- Draft placeholder -->
+      </div
+      >
+
+    MARKDOWN
+    'a quoted HTML container with multiline attributes and a comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > <div
+      >   class="release-notes"><!--
+      >   Draft placeholder.
+      > --></div>
 
     MARKDOWN
     'nested HTML containers with a multiline comment only' => <<~MARKDOWN,
