@@ -1413,6 +1413,30 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the existing image when the staging directory disappears before it can be opened' do
+    self.image_urls = ['https://images.example/image.png']
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+    open_error = Errno::ENOENT.new('opening image staging directory')
+
+    with_destination do |path, dir|
+      allow(File).to receive(:open).and_call_original
+      staging_path = satisfy do |entry|
+        File.basename(entry).start_with?('.irasuto-image-') && File.identical?(File.dirname(entry), dir)
+      end
+      flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+      expect(File).to receive(:open).with(staging_path, flags) do |staging, _flags|
+        Dir.rmdir(staging)
+        raise open_error
+      end
+
+      expect { illustration.download_image(path) }.to raise_error(Errno::ENOENT) do |error|
+        expect(error).to equal(open_error)
+      end
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   it 'preserves an existing image when the destination cannot be opened for writing' do
     with_destination do |path, dir|
       File.chmod(0o444, path)
