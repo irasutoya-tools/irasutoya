@@ -1615,6 +1615,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_failed_download(headers, compressed, Zlib::BufError)
   end
 
+  it 'preserves the destination when a valid deflate-compressed PNG is followed by a second stream' do
+    compressed = Zlib.deflate(png) + Zlib.deflate('trailing')
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+
+    expect_failed_download(headers, compressed, Zlib::DataError)
+  end
+
   it 'replaces the destination after a complete deflate response' do
     compressed = Zlib.deflate(png)
     headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
