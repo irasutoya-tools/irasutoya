@@ -10,8 +10,14 @@ HTML_BLOCK_TAGS = %w[
   thead title tr track ul
 ].freeze
 HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
-HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
-HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
+HTML_ATTRIBUTE = /
+  [ \t\r\n]+[A-Za-z_:][A-Za-z0-9_.:-]*
+  (?:[ \t\r\n]*=[ \t\r\n]*(?:[^ \t\r\n"'=<>\x60]+|'[^']*'|"[^"]*"))?
+/x
+HTML_TAG = %r{<([A-Za-z][A-Za-z0-9-]*)(?:#{HTML_ATTRIBUTE})*[ \t\r\n]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>}
+HTML_TAG_LINE = /\A(?:#{HTML_TAG})[ \t]*\z/
+HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
+HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 EMPTY_ATX_HEADING = /\A {0,3}\#{1,6}(?:[ \t]+\#+)?[ \t]*\r?\n?\z/
@@ -201,6 +207,13 @@ def html_block_end(line, continuing:)
 end
 
 def remaining_html_block(terminator, line)
+  if terminator == HTML_BLOCK_BLANK_LINE
+    return if terminator.match?(line)
+
+    yield :html_container
+    return terminator
+  end
+
   return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
 
   closing = line.index('-->')
@@ -294,7 +307,7 @@ def continue_nested_list(line, item, &mark_line)
 end
 
 def block_state(content, closing_block, continuing:, &mark_line)
-  mark_line.call(nil, text: content, starts_block: !continuing)
+  mark_line.call(nil, text: content, starts_block: !continuing && closing_block != HTML_BLOCK_BLANK_LINE)
   return [false, remaining_fence(closing_block, content, &mark_line)] if closing_block.is_a?(String)
 
   closing_block ||= html_block_end(content, continuing: continuing)
@@ -332,24 +345,36 @@ end
 def release_notes?(parsed_lines)
   # Container markers have already been consumed by the block parser.
   blocks = parsed_lines.slice_when do |left, right|
-    right.starts_block || left.quote_depth != right.quote_depth || HTML_BLOCK_BLANK_LINE.match?(left.text)
+    right.starts_block || left.quote_depth != right.quote_depth || HTML_BLOCK_BLANK_LINE.match?(left.text) ||
+      (left.kind == :html_container) != (right.kind == :html_container)
   end
   blocks.any? { |block| release_notes_in_block?(block) }
 end
 
 def release_notes_in_block?(block)
   markdown = block.map(&:text).join
+  return visible_html?(markdown) if block.first.kind == :html_container
+
   offset = definition_end = 0
   block.any? do |line|
     line_start = offset
     offset += line.text.length
     next true if line.kind == :code_content
-    next false if line.kind || line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
+    next false if line.kind
+    next false if line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
 
     definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
     definition_end = definition.end(0) if definition
     !definition
   end
+end
+
+def visible_html?(html)
+  content = html.gsub(HTML_CONTAINER_MARKUP) do |markup|
+    tag = Regexp.last_match(1)
+    tag && HTML_RENDERED_ELEMENTS.include?(tag.downcase) ? markup : ''
+  end
+  !content.strip.empty?
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
