@@ -353,13 +353,14 @@ end
 
 def release_notes_in_block?(block)
   markdown = block.map(&:text).join
-  html_lines = visible_html_lines(markdown) if block.first.kind == :html_container
+  return visible_html?(markdown) if block.first.kind == :html_container
+
   offset = definition_end = 0
-  block.each_with_index.any? do |line, index|
+  block.any? do |line|
     line_start = offset
     offset += line.text.length
     next true if line.kind == :code_content
-    next false if html_lines ? html_lines[index].to_s.strip.empty? : line.kind
+    next false if line.kind
     next false if line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
 
     definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
@@ -368,11 +369,12 @@ def release_notes_in_block?(block)
   end
 end
 
-def visible_html_lines(html)
-  html.gsub(HTML_CONTAINER_MARKUP) do |markup|
+def visible_html?(html)
+  content = html.gsub(HTML_CONTAINER_MARKUP) do |markup|
     tag = Regexp.last_match(1)
-    tag && HTML_RENDERED_ELEMENTS.include?(tag.downcase) ? markup : markup.delete("^\n")
-  end.lines
+    tag && HTML_RENDERED_ELEMENTS.include?(tag.downcase) ? markup : ''
+  end
+  !content.strip.empty?
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s

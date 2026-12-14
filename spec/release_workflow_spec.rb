@@ -324,6 +324,8 @@ RSpec.describe 'Release workflow' do
       --> A visible release note.
     MARKDOWN
     'a heading with text' => "### Fixes\n",
+    'a literal thematic break inside an HTML container' => "<div>\n---\n</div>\n",
+    'a literal reference definition inside an HTML container' => "<div>\n[project]: https://example.com\n</div>\n",
     'heading syntax inside a fenced example' => "```markdown\n###\n```\n",
     'heading syntax inside an indented code example' => "    ###\n",
     'comment syntax inside a fenced example' => "```html\n<!-- Literal comment syntax\n```\n",
