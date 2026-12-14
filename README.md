@@ -45,6 +45,18 @@ gem 'irasutoya', github: 'irasutoya-tools/irasutoya', branch: 'master'
 
 Run `bundle install`, then use `bundle exec ruby` to run scripts with that version.
 
+### Build and install from source
+
+To install a standalone gem from a Git checkout, run the following commands. The
+gemspec uses Git to select the files to package.
+
+```sh
+git clone https://github.com/irasutoya-tools/irasutoya.git
+cd irasutoya
+gem build --strict irasutoya.gemspec --output irasutoya-local.gem
+gem install ./irasutoya-local.gem
+```
+
 ## Quick start
 
 Save this example as `find_illustration.rb`:
