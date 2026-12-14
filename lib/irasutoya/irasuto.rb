@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'blogger_feed_client'
 require_relative 'image_validator'
 
 module Irasutoya
@@ -11,7 +12,6 @@ module Irasutoya
     include Modules::HasListPageParser
     include Modules::HasShowPageParser
 
-    MAX_FEED_BYTES = 1024 * 1024
     DEFAULT_RECENT_LIMIT = 10
     MAX_RECENT_LIMIT = 100
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -119,18 +119,9 @@ module Irasutoya
 
       private
 
-      def summary_feed(limit, pagination = '')
-        url = "https://www.irasutoya.com/feeds/posts/summary?max-results=#{limit}&orderby=published&alt=json"
-        body, = ResponseFetcher.get(url + pagination, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        decode_feed(body)
-      end
-
-      def decode_feed(json)
-        payload = JSON.parse(json)
-        feed = payload['feed'] if payload.is_a?(Hash)
-        return feed if feed.is_a?(Hash)
-
-        raise TypeError, 'Malformed Blogger response: expected a feed object'
+      def summary_feed(limit, pagination = {})
+        query = { 'max-results' => limit, 'orderby' => 'published', 'alt' => 'json' }
+        BloggerFeedClient.get(query.merge(pagination))
       end
 
       def each_publication_link(window, max_pages, &block)
@@ -171,12 +162,12 @@ module Irasutoya
 
       def publication_feed(window, index)
         # DateTime preserves the calendar used to construct historical bounds.
-        query = URI.encode_www_form(
+        pagination = {
           'published-min' => window.begin.getlocal('+00:00').to_datetime.iso8601,
           'published-max' => window.end.getlocal('+00:00').to_datetime.iso8601,
           'start-index' => index
-        )
-        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, "&#{query}") }
+        }
+        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, pagination) }
       end
 
       def publication_link(entry, window)
@@ -227,18 +218,7 @@ module Irasutoya
       end
 
       def fetch_feed(index)
-        url = "https://www.irasutoya.com/feeds/posts/summary?start-index=#{index}&max-results=1&alt=json-in-script"
-        body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
-        decode_feed(jsonp_payload(body))
-      end
-
-      def jsonp_payload(body)
-        opening = body.index('{')
-        closing = body.rindex('}')
-        payload = body[opening..closing] if opening && closing && opening < closing
-        return payload if payload
-
-        raise TypeError, 'no implicit conversion of nil into String'
+        BloggerFeedClient.get('start-index' => index, 'max-results' => 1, 'alt' => 'json-in-script')
       end
 
       def load_initial_random_post(url)

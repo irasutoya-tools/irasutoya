@@ -69,9 +69,11 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
   end
 
   it 'preserves the calendar dates in historical feed query bounds' do
-    query = '&published-min=1499-12-31T15%3A00%3A00%2B00%3A00' \
+    query = 'max-results=100&orderby=published&alt=json&published-min=1499-12-31T15%3A00%3A00%2B00%3A00' \
             '&published-max=1500-01-01T15%3A00%3A00%2B00%3A00&start-index=1'
-    expect(described_class).to receive(:summary_feed).with(100, query).and_return({})
+    http = stub_page_http
+    path = "/feeds/posts/summary?#{query}"
+    stub_html(http, '{"feed":{}}', path: path, content_type: 'application/json')
 
     expect(described_class.each_published_between(from: Date.new(1500, 1, 1), until: Date.new(1500, 1, 2)).to_a)
       .to be_empty
