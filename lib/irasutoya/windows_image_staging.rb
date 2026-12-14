@@ -4,7 +4,7 @@ require 'ffi'
 require 'securerandom'
 
 module Irasutoya
-  module WindowsImageStaging
+  module WindowsImageStaging # rubocop:disable Metrics/ModuleLength
     extend FFI::Library
 
     REPLACE_EXISTING = 1
@@ -35,6 +35,7 @@ module Irasutoya
     private_constant :UnicodeString, :ObjectAttributes
 
     def self.publish(destination, &)
+      check_destination(destination)
       directory = File.join(File.dirname(destination), ".irasuto-image-#{SecureRandom.hex(16)}")
       descriptor = WindowsStagingAccess.build
       with_locked_directory(directory, descriptor) do
@@ -113,7 +114,16 @@ module Irasutoya
     end
 
     def self.publish_file(source, destination)
+      check_destination(destination)
       move_file(wide(native_path(source)), wide(native_path(destination)), REPLACE_EXISTING)
+    end
+
+    def self.check_destination(path)
+      return if File.lstat(path).file?
+
+      raise ArgumentError, 'Image download destination must be a regular file'
+    rescue Errno::ENOENT
+      nil
     end
 
     def self.native_path(path)
@@ -130,7 +140,7 @@ module Irasutoya
 
     private_class_method :with_locked_directory, :create_locked_directory, :directory_name, :directory_attributes,
                          :remove_locked_directory, :write_and_publish, :wide, :publish_file,
-                         :native_path, :check
+                         :check_destination, :native_path, :check
   end
 
   module WindowsStagingAccess

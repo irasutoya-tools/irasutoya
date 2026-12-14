@@ -65,9 +65,8 @@ module Irasutoya
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = File.realdirpath(path)
-      return download_windows_image(url, destination) if Gem.win_platform?
-
-      ImageStaging.publish(destination) do |file|
+      staging = Gem.win_platform? ? WindowsImageStaging : ImageStaging
+      staging.publish(destination) do |file|
         with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
       end
     end
@@ -309,23 +308,6 @@ module Irasutoya
     end
 
     private
-
-    def download_windows_image(url, destination)
-      check_windows_destination(destination)
-      WindowsImageStaging.publish(destination) do |file|
-        bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        check_windows_destination(destination)
-        bytes
-      end
-    end
-
-    def check_windows_destination(path)
-      return if File.lstat(path).file?
-
-      raise ArgumentError, 'Image download destination must be a regular file'
-    rescue Errno::ENOENT
-      nil
-    end
 
     def stream_image(url, file, deadline)
       bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES, deadline: deadline) do |chunk|

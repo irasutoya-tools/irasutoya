@@ -25,6 +25,7 @@ module Irasutoya
     private def self.write_and_publish: [Result] (String source, String destination) { (File) -> Result } -> Result
     private def self.wide: (String string) -> String
     private def self.publish_file: (String source, String destination) -> Integer
+    private def self.check_destination: (String path) -> void
     private def self.native_path: (String path) -> String
     private def self.check: (Integer status, String operation) -> void
 
