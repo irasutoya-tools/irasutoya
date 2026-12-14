@@ -188,6 +188,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with one-pixel GIF frames' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:frame) { gif.byteslice(57...-1) }
+
+    [1023, 1024].each do |frame_count|
+      it "saves a GIF with #{frame_count} one-pixel frames unchanged" do
+        expect_successful_download(gif.insert(-2, frame * (frame_count - 1)))
+      end
+    end
+
+    it 'rejects the 1025th GIF frame before validating its LZW data and preserves the destination' do
+      body = gif.insert(-2, frame * 1024)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(gif_validator).to receive(:gif_image_data_valid?).exactly(1024).times.and_call_original
+      end
+    end
+  end
+
   context 'with a GIF frame pixel budget of two pixels' do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:frame) { gif.byteslice(57...-1) }
@@ -1413,6 +1432,30 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'preserves the existing image when the staging directory disappears before it can be opened' do
+    self.image_urls = ['https://images.example/image.png']
+    expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+    open_error = Errno::ENOENT.new('opening image staging directory')
+
+    with_destination do |path, dir|
+      allow(File).to receive(:open).and_call_original
+      staging_path = satisfy do |entry|
+        File.basename(entry).start_with?('.irasuto-image-') && File.identical?(File.dirname(entry), dir)
+      end
+      flags = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+      expect(File).to receive(:open).with(staging_path, flags) do |staging, _flags|
+        Dir.rmdir(staging)
+        raise open_error
+      end
+
+      expect { illustration.download_image(path) }.to raise_error(Errno::ENOENT) do |error|
+        expect(error).to equal(open_error)
+      end
+      expect(File.binread(path)).to eq('existing image')
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   it 'preserves an existing image when the destination cannot be opened for writing' do
     with_destination do |path, dir|
       File.chmod(0o444, path)
@@ -1589,6 +1632,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
 
     expect_failed_download(headers, compressed, Zlib::BufError)
+  end
+
+  it 'preserves the destination when a valid deflate-compressed PNG is followed by a second stream' do
+    compressed = Zlib.deflate(png) + Zlib.deflate('trailing')
+    headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
+
+    expect_failed_download(headers, compressed, Zlib::DataError)
   end
 
   it 'replaces the destination after a complete deflate response' do

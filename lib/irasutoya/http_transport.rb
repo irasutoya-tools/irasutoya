@@ -208,12 +208,18 @@ module Irasutoya
     end
 
     def self.inflate_chunk(inflater, chunk)
-      return if inflater.finished?
+      return if chunk.empty?
 
+      raise Zlib::DataError, 'Trailing bytes after deflate stream' if inflater.finished?
+
+      consumed_before = inflater.total_in
       inflater.inflate(chunk) do |decoded|
         yield decoded
         nil
       end
+      return unless inflater.finished? && inflater.total_in - consumed_before < chunk.bytesize
+
+      raise Zlib::DataError, 'Trailing bytes after deflate stream'
     end
 
     private_class_method :inflate_chunk

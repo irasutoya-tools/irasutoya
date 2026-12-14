@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'time'
 require_relative 'blogger_feed_client'
 require_relative 'image_validator'
 
@@ -65,9 +66,8 @@ module Irasutoya
     def download_image(path, index: 0)
       url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
       destination = File.realdirpath(path)
-      return download_windows_image(url, destination) if Gem.win_platform?
-
-      ImageStaging.publish(destination) do |file|
+      staging = Gem.win_platform? ? WindowsImageStaging : ImageStaging
+      staging.publish(destination) do |file|
         with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
       end
     end
@@ -157,14 +157,14 @@ module Irasutoya
       end
 
       def japan_midnight(date)
-        DateTime.iso8601("#{date}T00:00:00+09:00").to_time # steep:ignore DeprecatedReference
+        gregorian_date = date.gregorian
+        Time.new(gregorian_date.year, gregorian_date.month, gregorian_date.day, 0, 0, 0, '+09:00')
       end
 
       def publication_feed(window, index)
-        # DateTime preserves the calendar used to construct historical bounds.
         pagination = {
-          'published-min' => window.begin.getlocal('+00:00').to_datetime.iso8601,
-          'published-max' => window.end.getlocal('+00:00').to_datetime.iso8601,
+          'published-min' => window.begin.getlocal('+00:00').iso8601,
+          'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         }
         with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, pagination) }
@@ -176,7 +176,7 @@ module Irasutoya
         return unless timestamp.is_a?(String)
 
         # Preserve strict RFC 3339 parsing, including rejection of invalid calendar dates.
-        published_at = DateTime.rfc3339(timestamp).to_time # steep:ignore DeprecatedReference
+        published_at = DateTime.rfc3339(timestamp, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
         return unless window.cover?(published_at)
 
         feed_link(entry)
@@ -289,23 +289,6 @@ module Irasutoya
     end
 
     private
-
-    def download_windows_image(url, destination)
-      check_windows_destination(destination)
-      WindowsImageStaging.publish(destination) do |file|
-        bytes = with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
-        check_windows_destination(destination)
-        bytes
-      end
-    end
-
-    def check_windows_destination(path)
-      return if File.lstat(path).file?
-
-      raise ArgumentError, 'Image download destination must be a regular file'
-    rescue Errno::ENOENT
-      nil
-    end
 
     def stream_image(url, file, deadline)
       bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES, deadline: deadline) do |chunk|

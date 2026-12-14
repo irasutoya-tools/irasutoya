@@ -27,7 +27,7 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
   end
 
-  it 'replaces an existing destination after validating the response' do
+  it 'replaces an existing regular file after validating the response' do
     File.binwrite(@destination, 'existing image')
     stub_download(png) { expect(File.binread(@destination)).to eq('existing image') }
 
@@ -54,10 +54,41 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
   end
 
-  it 'reports the native error and removes staging when publication fails' do
+  it 'rejects an existing directory before invoking the staged writer' do
     require 'irasutoya/windows_image_staging'
     staging = Irasutoya.const_get(:WindowsImageStaging, false)
     Dir.mkdir(@destination)
+    expect(staging).not_to receive(:move_file)
+
+    expect do
+      staging.publish(@destination) { raise 'Writer must not run' }
+    end.to raise_error(ArgumentError, /destination must be a regular file/)
+    expect(File.directory?(@destination)).to be(true)
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'rejects a directory created during writing without attempting replacement and removes staging' do
+    require 'irasutoya/windows_image_staging'
+    staging = Irasutoya.const_get(:WindowsImageStaging, false)
+    expect(staging).not_to receive(:move_file)
+
+    expect do
+      staging.publish(@destination) do |file|
+        file.write(png)
+        Dir.mkdir(@destination)
+      end
+    end.to raise_error(ArgumentError, /destination must be a regular file/)
+    expect(File.directory?(@destination)).to be(true)
+    expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  it 'reports the native error and removes staging when publication fails' do
+    require 'irasutoya/windows_image_staging'
+    staging = Irasutoya.const_get(:WindowsImageStaging, false)
+    allow(staging).to receive(:move_file).and_wrap_original do |move, *arguments|
+      Dir.mkdir(@destination)
+      move.call(*arguments)
+    end
 
     expect do
       staging.publish(@destination) { |file| file.write(png) }

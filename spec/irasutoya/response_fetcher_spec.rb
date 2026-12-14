@@ -101,11 +101,29 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
-  it 'decodes a complete chunked deflate response at the encoded byte limit' do
+  it 'decodes a deflate stream split across chunks at the encoded byte limit' do
     compressed = Zlib.deflate('ok')
-    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n0\r\n\r\n"
+    first_chunk = compressed.byteslice(0...-1)
+    last_chunk = compressed.byteslice(-1, 1)
+    body = "#{first_chunk.bytesize.to_s(16)}\r\n#{first_chunk}\r\n1\r\n#{last_chunk}\r\n0\r\n\r\n"
     with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
       expect(described_class.get(url, max_bytes: compressed.bytesize)).to eq(['ok', nil])
+    end
+  end
+
+  it 'rejects a second deflate stream in the same HTTP chunk' do
+    compressed = Zlib.deflate('first') + Zlib.deflate('second')
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n0\r\n\r\n"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize) }.to raise_error(Zlib::DataError)
+    end
+  end
+
+  it 'rejects trailing deflate bytes in a later HTTP chunk' do
+    compressed = Zlib.deflate('first')
+    body = "#{compressed.bytesize.to_s(16)}\r\n#{compressed}\r\n1\r\nx\r\n0\r\n\r\n"
+    with_response("Content-Encoding: deflate\r\nTransfer-Encoding: chunked", body) do |url|
+      expect { described_class.get(url, max_bytes: compressed.bytesize + 1) }.to raise_error(Zlib::DataError)
     end
   end
 
