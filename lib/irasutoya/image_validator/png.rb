@@ -8,6 +8,7 @@ module Irasutoya
       MAX_PNG_PIXELS = 40 * 1024 * 1024
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
+      PNG_READ_SIZE = 16 * 1024
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
       PNG_BIT_DEPTHS = {
         0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -25,7 +26,7 @@ module Irasutoya
         [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
       end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
-      private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES
+      private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES, :PNG_READ_SIZE
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -46,7 +47,7 @@ module Irasutoya
           passes = png_scanline_layout(ihdr)
           return false if passes.empty?
 
-          png_data_chunks_valid?(file, end_offset, passes, ihdr)
+          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), end_offset, passes, ihdr)
         end
 
         private
@@ -225,7 +226,9 @@ module Irasutoya
         end
 
         def read_png_chunk_header(file, end_offset)
-          header = file.read(8).to_s
+          header = file.read(8)
+          return unless header
+
           length = header.unpack1('N')
           type = header.byteslice(4, 4)
           return unless length.is_a?(Integer)
@@ -238,10 +241,10 @@ module Irasutoya
 
         def png_chunk_crc_valid?(file, length, type)
           crc = Zlib.crc32(type)
-          buffer = ''.b
           while length.positive?
-            size = [length, 16 * 1024].min
-            return false unless file.read(size, buffer)&.bytesize == size
+            size = [length, PNG_READ_SIZE].min
+            buffer = file.read(size)
+            return false unless buffer
 
             crc = Zlib.crc32(buffer, crc)
             yield buffer if block_given?
@@ -256,6 +259,39 @@ module Irasutoya
           data if data.bytesize == length && Zlib.crc32(data, Zlib.crc32(type)) == expected_crc
         end
       end
+
+      class PngChunkReader
+        attr_reader :pos
+
+        def initialize(file, end_offset)
+          @file = file
+          @end_offset = end_offset
+          @pos = file.pos
+          @buffer = ''.b
+          @offset = 0
+        end
+
+        def read(size)
+          refill if @buffer.bytesize - @offset < size
+          return if @buffer.bytesize - @offset < size
+
+          data = @buffer.byteslice(@offset, size)
+          @offset += size
+          @pos += size
+          data
+        end
+
+        private
+
+        def refill
+          remaining = @buffer.byteslice(@offset..).to_s
+          # Read up to the IEND boundary and retain any unconsumed bytes.
+          size = [PNG_READ_SIZE, @end_offset - @pos].min - remaining.bytesize
+          @buffer = remaining + @file.read(size).to_s
+          @offset = 0
+        end
+      end
+      private_constant :PngChunkReader
 
       class PngMetadata
         def initialize(limit)

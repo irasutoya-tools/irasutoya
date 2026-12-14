@@ -162,6 +162,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:compressed) { Zlib.deflate("\0\0") }
     let(:header) { png.byteslice(0, 8) + ihdr }
     let(:iend) { png.byteslice(-12, 12) }
+    let(:read_size) { 16 * 1024 }
 
     it 'accepts a single large IDAT using bounded reads' do
       width = height = 3072
@@ -182,6 +183,47 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'accepts a zlib stream split across consecutive IDAT chunks, including empty chunks' do
       chunks = ['', compressed.byteslice(0, 1), compressed.byteslice(1..), '']
       expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
+    end
+
+    it 'reads heavily fragmented IDAT chunks in bounded batches' do
+      chunks = (png_chunk('IDAT', '') * 6000) + png_chunk('IDAT', compressed)
+      bytes = header + chunks + iend
+      file = StringIO.new(bytes)
+      reads = []
+      allow(file).to receive(:read).and_wrap_original do |read, size, *args|
+        reads << size
+        read.call(size, *args)
+      end
+
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(reads.size).to be <= 4 + chunks.bytesize.fdiv(read_size).ceil
+      expect(reads.max).to be <= read_size
+    end
+
+    it 'checks an empty IDAT CRC split across refills' do
+      padding = png_chunk('tEXt', 'a' * (read_size - 22))
+      empty_idat = png_chunk('IDAT', '')
+      idat = png_chunk('IDAT', compressed)
+      expect(valid_image?(header + padding + empty_idat + idat + iend)).to be(true)
+
+      empty_idat.setbyte(-1, empty_idat.getbyte(-1) ^ 1)
+      expect(valid_image?(header + padding + empty_idat + idat + iend)).to be(false)
+    end
+
+    it 'rejects an IDAT whose CRC is truncated across refills' do
+      idat = png_chunk('IDAT', compressed)
+      padding = png_chunk('tEXt', 'a' * (read_size - 22 - compressed.bytesize))
+
+      expect(valid_image?(header + padding + idat + iend)).to be(true)
+      expect(valid_image?(header + padding + idat.byteslice(0...-1) + iend)).to be(false)
+    end
+
+    it 'rejects nonconsecutive IDAT chunks with a header split across refills' do
+      idat = png_chunk('IDAT', compressed)
+      padding = png_chunk('tEXt', 'a' * (read_size - 16 - idat.bytesize))
+
+      expect(valid_image?(header + idat + padding + iend)).to be(true)
+      expect(valid_image?(header + idat + padding + png_chunk('IDAT', '') + iend)).to be(false)
     end
 
     it 'checks the CRC of payload bytes beyond the end of the zlib stream' do
