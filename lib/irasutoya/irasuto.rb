@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'time'
 require_relative 'image_validator'
 
 module Irasutoya
@@ -166,14 +167,14 @@ module Irasutoya
       end
 
       def japan_midnight(date)
-        DateTime.iso8601("#{date}T00:00:00+09:00").to_time # steep:ignore DeprecatedReference
+        gregorian_date = date.gregorian
+        Time.new(gregorian_date.year, gregorian_date.month, gregorian_date.day, 0, 0, 0, '+09:00')
       end
 
       def publication_feed(window, index)
-        # DateTime preserves the calendar used to construct historical bounds.
         query = URI.encode_www_form(
-          'published-min' => window.begin.getlocal('+00:00').to_datetime.iso8601,
-          'published-max' => window.end.getlocal('+00:00').to_datetime.iso8601,
+          'published-min' => window.begin.getlocal('+00:00').iso8601,
+          'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         )
         with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, "&#{query}") }
@@ -185,7 +186,7 @@ module Irasutoya
         return unless timestamp.is_a?(String)
 
         # Preserve strict RFC 3339 parsing, including rejection of invalid calendar dates.
-        published_at = DateTime.rfc3339(timestamp).to_time # steep:ignore DeprecatedReference
+        published_at = DateTime.rfc3339(timestamp, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
         return unless window.cover?(published_at)
 
         feed_link(entry)
