@@ -3,8 +3,9 @@
 module Irasutoya
   module ImageValidator
     module Gif
+      MAX_FRAMES = 1024
       MAX_TOTAL_FRAME_PIXELS = 40 * 1024 * 1024
-      private_constant :MAX_TOTAL_FRAME_PIXELS
+      private_constant :MAX_FRAMES, :MAX_TOTAL_FRAME_PIXELS
 
       class << self
         def matches?(header)
@@ -28,17 +29,22 @@ module Irasutoya
 
         private
 
-        def gif_blocks_valid?(file, screen_width, screen_height, global_entries) # rubocop:disable Metrics/MethodLength
+        # rubocop:disable-next Metrics/CyclomaticComplexity, Metrics/MethodLength
+        def gif_blocks_valid?(file, screen_width, screen_height, global_entries)
+          frames = 0
           remaining_pixels = MAX_TOTAL_FRAME_PIXELS
           loop do
             case file.getbyte
             when 0x21 then return false unless gif_extension_valid?(file)
             when 0x2c
+              return false if frames >= MAX_FRAMES
+
               pixels = gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
               return false unless pixels
 
+              frames += 1
               remaining_pixels -= pixels
-            when 0x3b then return remaining_pixels < MAX_TOTAL_FRAME_PIXELS && file.eof?
+            when 0x3b then return frames.positive? && file.eof?
             else return false
             end
           end
