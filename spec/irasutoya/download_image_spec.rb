@@ -188,6 +188,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with one-pixel GIF frames' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:frame) { gif.byteslice(57...-1) }
+
+    [1023, 1024].each do |frame_count|
+      it "saves a GIF with #{frame_count} one-pixel frames unchanged" do
+        expect_successful_download(gif.insert(-2, frame * (frame_count - 1)))
+      end
+    end
+
+    it 'rejects the 1025th GIF frame before validating its LZW data and preserves the destination' do
+      body = gif.insert(-2, frame * 1024)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(gif_validator).to receive(:gif_image_data_valid?).exactly(1024).times.and_call_original
+      end
+    end
+  end
+
   context 'with a GIF frame pixel budget of two pixels' do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:frame) { gif.byteslice(57...-1) }
