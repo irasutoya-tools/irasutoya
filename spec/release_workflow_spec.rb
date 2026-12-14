@@ -258,6 +258,29 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'preserves visible HTML container content in CI and before publishing' do
+    expected_notes = <<~MARKDOWN
+      ## [2.0.5] - 2026-12-01
+
+      <div class="release-notes">
+      <!-- Draft placeholder
+      --> <p>A release note.</p>
+      </div>
+    MARKDOWN
+
+    with_proposed_release(expected_notes) do |directory|
+      output, status = run_step(validation_step, directory)
+      expect(status).to be_success, output
+      expect(output).to eq(expected_notes)
+
+      Tempfile.create do |summary|
+        output, status = run_step(notes_step, directory, 'GITHUB_STEP_SUMMARY' => summary.path)
+        expect(status).to be_success, output
+        expect(summary.read).to eq(expected_notes)
+      end
+    end
+  end
+
   {
     'a visible note using a reference link' => <<~MARKDOWN,
       [project]:
@@ -607,6 +630,23 @@ RSpec.describe 'Release workflow' do
     'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
     'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
+    'an HTML container with a comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      <div>
+      <!-- Draft placeholder -->
+      </div>
+
+    MARKDOWN
+    'nested HTML containers with a multiline comment only' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > <div data-label="draft > final"><p><!--
+      > Hidden note.
+      > --></p></div>
+
+    MARKDOWN
+    'an empty HTML container' => "## [2.0.5] - 2026-12-01\n\n<div></div>\n\n",
     'multiline comment followed by a comment on the closing line' =>
       "## [2.0.5] - 2026-12-01\n\n<!-- Draft --!>\nHidden note.\n--> <!-- Another comment -->\n",
     'consecutive comments with a multiline second comment' => <<~MARKDOWN,

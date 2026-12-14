@@ -11,7 +11,10 @@ HTML_BLOCK_TAGS = %w[
 ].freeze
 HTML_BLOCK_TAG = %r{\A</?(?:#{HTML_BLOCK_TAGS.join('|')})(?=[ \t]|/?>|\z)}i
 HTML_ATTRIBUTE = /[ \t]+[A-Za-z_:][A-Za-z0-9_.:-]*(?:[ \t]*=[ \t]*(?:[^ \t"'=<>\x60]+|'[^']*'|"[^"]*"))?/
-HTML_TAG_LINE = %r{\A(?:<[A-Za-z][A-Za-z0-9-]*(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>)[ \t]*\z}
+HTML_TAG = %r{<([A-Za-z][A-Za-z0-9-]*)(?:#{HTML_ATTRIBUTE})*[ \t]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t]*>}
+HTML_TAG_LINE = /\A(?:#{HTML_TAG})[ \t]*\z/
+HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
+HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 EMPTY_ATX_HEADING = /\A {0,3}\#{1,6}(?:[ \t]+\#+)?[ \t]*\r?\n?\z/
@@ -200,7 +203,11 @@ def html_block_end(line, continuing:)
   HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
 end
 
-def remaining_html_block(terminator, line)
+def remaining_html_block(terminator, line, &mark_line)
+  if terminator == HTML_BLOCK_BLANK_LINE || terminator == :html_container_comment
+    return remaining_html_container(terminator, line, &mark_line)
+  end
+
   return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
 
   closing = line.index('-->')
@@ -214,6 +221,28 @@ def remaining_html_block(terminator, line)
 
   yield :html_comment
   :html_comment unless closing
+end
+
+def remaining_html_container(terminator, line)
+  return if HTML_BLOCK_BLANK_LINE.match?(line)
+
+  if terminator == :html_container_comment
+    closing = line.index('-->')
+    unless closing
+      yield :html_markup
+      return terminator
+    end
+    line = line[(closing + 3)..]
+  end
+
+  open_comment = false
+  content = line.gsub(HTML_CONTAINER_MARKUP) do |markup|
+    tag = Regexp.last_match(1)
+    open_comment ||= markup.start_with?('<!--') && !markup.end_with?('-->')
+    tag && HTML_RENDERED_ELEMENTS.include?(tag.downcase) ? markup : ''
+  end
+  yield :html_markup if content.strip.empty?
+  open_comment ? :html_container_comment : HTML_BLOCK_BLANK_LINE
 end
 
 def paragraph_line?(line, continuing:)
