@@ -3,6 +3,7 @@ module Irasutoya
     MAX_FEED_BYTES: Integer
     DEFAULT_RECENT_LIMIT: Integer
     MAX_RECENT_LIMIT: Integer
+    PUBLICATION_TIME: Regexp
     MAX_IMAGE_BYTES: Integer
     FEED_COUNT_TTL: Integer
     FEED_COUNT_CACHE: FeedCountCache
