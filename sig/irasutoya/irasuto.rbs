@@ -1,6 +1,5 @@
 module Irasutoya
   class Irasuto
-    MAX_FEED_BYTES: Integer
     DEFAULT_RECENT_LIMIT: Integer
     MAX_RECENT_LIMIT: Integer
     MAX_IMAGE_BYTES: Integer
@@ -42,9 +41,7 @@ module Irasutoya
     private def self.search_url: (String) -> String
     private def self.validate_input_url: (String) -> void
     private def self.fetch_feed: (Integer) -> Hash[String, untyped]
-    private def self.summary_feed: (Integer, ?String) -> Hash[String, untyped]
-    private def self.decode_feed: (String) -> Hash[String, untyped]
-    private def self.jsonp_payload: (String) -> String
+    private def self.summary_feed: (Integer, ?Hash[String, String | Integer]) -> Hash[String, untyped]
     private def self.each_publication_link: (Range[Time], Integer) { (IrasutoLink) -> void } -> void
     private def self.yield_publication_links: (Array[untyped], Range[Time]) { (IrasutoLink) -> void } -> void
     private def self.publication_window: (Date, Date) -> Range[Time]

@@ -1,0 +1,10 @@
+module Irasutoya
+  module BloggerFeedClient
+    SUMMARY_URL: String
+    MAX_FEED_BYTES: Integer
+
+    def self.get: (Hash[String, String | Integer]) -> Hash[String, untyped]
+    private def self.decode_feed: (String) -> Hash[String, untyped]
+    private def self.jsonp_payload: (String) -> String
+  end
+end
