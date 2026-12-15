@@ -1103,7 +1103,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   context 'with Linux POSIX ACLs' do
-    before { skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux') }
+    before do
+      skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux')
+
+      require 'irasutoya/access_acl'
+    end
 
     let(:named_uid) { mapped_acl_id('uid', Process.uid) }
     let(:named_gid) { mapped_acl_id('gid', Process.gid) }
@@ -1174,6 +1178,37 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'preserves the destination mode when there is no inherited ACL to clear' do
+      with_destination do |path, _dir|
+        File.chmod(0o640, path)
+        stub_acl_removal_error(Errno::ENODATA)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+      end
+    end
+
+    it 'keeps the original image and cleans up when clearing the inherited ACL is denied' do
+      with_destination do |path, dir|
+        original = File.stat(path)
+        stub_acl_removal_error(Errno::EPERM)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EPERM, /clear inherited access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, mode: original.mode)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
     it 'leaves the original file intact and cleans up when reading its access ACL fails' do
       with_destination do |path, dir|
         original = File.stat(path)
@@ -1211,6 +1246,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(access_acl(path)).to eq(original_acl)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
+    end
+
+    def stub_acl_removal_error(error)
+      acl = Irasutoya.const_get(:AccessACL)
+      allow(acl).to receive(:fgetxattr).and_return(-1)
+      allow(acl).to receive(:fremovexattr).and_return(-1)
+      allow(FFI).to receive(:errno).and_return(Errno::ENODATA::Errno, error::Errno)
     end
 
     def mapped_acl_id(kind, current)
