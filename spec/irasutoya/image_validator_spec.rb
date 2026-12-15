@@ -240,6 +240,59 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF sub-block buffering' do
+    let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
+    let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }
+    let(:comment) { header + "\x21\xfe".b }
+    let(:read_size) { 16 * 1024 }
+
+    it 'batches one-byte comment blocks without allocating a string per payload' do
+      bytes = comment + ("\x01a" * 2_040_000) + "\x00" + frame
+      file = StringIO.new(bytes)
+      reads = []
+      file.define_singleton_method(:read) do |size|
+        reads << size
+        super(size)
+      end
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(reads.size).to be <= 2 + bytes.bytesize.fdiv(read_size).ceil
+      expect(reads.max).to be <= read_size
+      expect(allocations).to be < 20_000
+    end
+
+    it 'skips a comment payload spanning two reads' do
+      expect(valid_image?(padded_comment(2) + "\x03abc\x00" + frame)).to be(true)
+    end
+
+    it 'decodes image data split across reads inside a sub-block' do
+      expect(valid_image?(padded_comment(14) + "\x00" + frame)).to be(true)
+    end
+
+    it 'rejects a truncated comment payload across a read boundary' do
+      expect(valid_image?(padded_comment(2) + "\x03ab")).to be(false)
+    end
+
+    it 'rejects a missing comment terminator after a complete frame' do
+      expect(valid_image?(header + frame.chop + "\x21\xfe\x01a;".b)).to be(false)
+    end
+
+    it 'rejects trailing bytes buffered after the trailer' do
+      expect(valid_image?(header + frame + 'x')).to be(false)
+    end
+
+    def padded_comment(remaining)
+      # The first buffer starts after the 13-byte GIF header and screen descriptor.
+      padding = read_size - (comment.bytesize - 13) - remaining
+      blocks, tail = padding.divmod(256)
+      comment + (("\xff".b + ('a' * 255)) * blocks) + [tail - 1].pack('C') + ('a' * (tail - 1))
+    end
+  end
+
   describe 'GIF extension headers' do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
 
