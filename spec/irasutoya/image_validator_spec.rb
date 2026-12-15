@@ -304,6 +304,42 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
+    it 'buffers 400,000 comments before the first frame without allocating a string per comment' do
+      comments = "\xff\xfe\x00\x03a".b * 400_000
+      bytes = File.binread('spec/files/images/large.jpeg').insert(2, comments)
+      file = StringIO.new(bytes)
+      reads = 0
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      expect(file).not_to receive(:getbyte)
+      allow(file).to receive(:read).and_wrap_original do |read, length|
+        reads += 1
+        expect(reads).to be <= 1 + (bytes.bytesize - 2).ceildiv(16 * 1024)
+        expect(length).to be <= 16 * 1024
+        read.call(length)
+      end
+
+      before = GC.stat(:total_allocated_objects)
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    it 'skips a comment spanning multiple chunks and resumes at the next marker' do
+      comment = "\xff\xfe\xff\xff".b + ("a" * 65_533)
+      bytes = frame.dup.insert(2, comment) + scan_header + "\x11\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects a comment whose length is missing its second byte' do
+      buffer = scan_buffer(StringIO.new(padding + "\x03".b))
+      buffer.read(padding.bytesize)
+      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+    end
+
+    it 'rejects a skipped comment missing its last payload byte across chunks' do
+      buffer = scan_buffer(StringIO.new("\xff\xff".b + ("a" * 65_532)))
+      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+    end
+
     it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
       bytes = File.binread('spec/files/images/large.jpeg').insert(2, "\xff".b * (8 * 1024 * 1024))
       file = StringIO.new(bytes)
@@ -375,7 +411,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     [3, 5].each do |header_bytes|
       it "reads a following scan header split after #{header_bytes} bytes" do
-        data = "\x11".b * ((16 * 1024) - header_bytes)
+        prefix_size = frame.bytesize - 2 + scan_header.bytesize
+        data = "\x11".b * ((16 * 1024) - prefix_size - header_bytes)
         bytes = frame + scan_header + data + scan_header + "\x11\xff\xd9".b
         expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
       end
