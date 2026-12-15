@@ -21,7 +21,8 @@ RSpec.describe 'Irasutoya gem metadata' do
 
     paths = signatures.flat_map { |file| ['-I', file] }
     libraries = %w[date ipaddr net-http open-uri zlib].flat_map { |name| ['-r', name] }
-    output, status = Open3.capture2e(Gem.ruby, Gem.bin_path('rbs', 'rbs'), *paths, *libraries, 'validate')
+    output, status = Open3.capture2e(Gem.ruby, Gem.bin_path('rbs', 'rbs'), '--no-collection',
+                                     *paths, *libraries, 'validate')
     expect(status).to be_success, output
   end
 
