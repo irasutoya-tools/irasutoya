@@ -66,6 +66,6 @@ The scraping specs use saved HTML and feed responses in [`spec/files/`](spec/fil
 
 Update `lib/irasutoya/version.rb` and `CHANGELOG.md`, then run `bundle lock` to update the version in `Gemfile.lock`. Add a level-two heading in the form `## [MAJOR.MINOR.PATCH] - YYYY-MM-DD`
 for the new version, followed by nonempty release notes before the next level-two heading or the end of the file.
-Submit those changes in a pull request. CI checks the changelog entry for the gemspec version.
+Submit those changes in a pull request. CI and the release workflow check that the locked gem version matches the gemspec and that the changelog contains a matching entry. Run `ruby .github/scripts/check_locked_version.rb` to verify the locked version locally.
 
 Once the release commit is on `master` and CI has passed, push a matching tag in the form `vMAJOR.MINOR.PATCH` to the upstream repository. The [release workflow](.github/workflows/release.yaml) validates the tag against the gem version, writes the matching dated changelog entry to the job summary, builds the gem, and publishes it to RubyGems.org.

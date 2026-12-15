@@ -1,0 +1,8 @@
+module Irasutoya
+  class FetchDeadlineExceeded < StandardError
+  end
+
+  module FetchDeadline
+    def self.with_timeout: [A] (Numeric) { (Float) -> A } -> A
+  end
+end

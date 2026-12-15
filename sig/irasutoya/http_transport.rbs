@@ -1,9 +1,6 @@
 $ERROR_INFO: Exception?
 
 module Irasutoya
-  class FetchDeadlineExceeded < StandardError
-  end
-
   class PinnedConnectionError < StandardError
   end
 

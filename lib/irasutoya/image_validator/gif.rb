@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
+require_relative 'animation_budget'
+
 module Irasutoya
   module ImageValidator
     module Gif
-      MAX_FRAMES = 1024
-      MAX_TOTAL_FRAME_PIXELS = 40 * 1024 * 1024
-      private_constant :MAX_FRAMES, :MAX_TOTAL_FRAME_PIXELS
-
       class << self
         def matches?(header)
           header.match?(/\AGIF8[79]a/n)
@@ -20,31 +18,23 @@ module Irasutoya
           width, height = screen.unpack('v2')
           return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
 
+          buffer = BlockBuffer.new(file)
           flags = screen.getbyte(4)
-          global_entries = gif_color_table_entries(file, flags.to_i)
+          global_entries = gif_color_table_entries(buffer, flags.to_i)
           return false unless global_entries
 
-          gif_blocks_valid?(file, width.to_i, height.to_i, global_entries)
+          gif_blocks_valid?(buffer, width.to_i, height.to_i, global_entries)
         end
 
         private
 
-        # rubocop:disable-next Metrics/CyclomaticComplexity, Metrics/MethodLength
-        def gif_blocks_valid?(file, screen_width, screen_height, global_entries)
-          frames = 0
-          remaining_pixels = MAX_TOTAL_FRAME_PIXELS
+        def gif_blocks_valid?(file, width, height, global_entries)
+          budget = AnimationBudget.new
           loop do
             case file.getbyte
             when 0x21 then return false unless gif_extension_valid?(file)
-            when 0x2c
-              return false if frames >= MAX_FRAMES
-
-              pixels = gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
-              return false unless pixels
-
-              frames += 1
-              remaining_pixels -= pixels
-            when 0x3b then return frames.positive? && file.eof?
+            when 0x2c then return false unless gif_image_valid?(file, width, height, global_entries, budget)
+            when 0x3b then return budget.any_frames? && file.eof?
             else return false
             end
           end
@@ -53,10 +43,10 @@ module Irasutoya
         def gif_extension_valid?(file)
           case file.getbyte
           when 0xf9 then gif_graphic_control_valid?(file)
-          when 0xff then gif_fixed_header_valid?(file, 11) && gif_sub_blocks_valid?(file)
-          when 0x01 then gif_fixed_header_valid?(file, 12) && gif_sub_blocks_valid?(file)
+          when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
+          when 0x01 then gif_fixed_header_valid?(file, 12) && file.sub_blocks_valid?
           when nil then false
-          else gif_sub_blocks_valid?(file)
+          else file.sub_blocks_valid?
           end
         end
 
@@ -68,19 +58,18 @@ module Irasutoya
           file.getbyte == size && file.read(size).to_s.bytesize == size
         end
 
-        def gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
+        def gif_image_valid?(file, screen_width, screen_height, global_entries, budget)
           descriptor = file.read(9).to_s
           flags = descriptor.getbyte(8)
-          return unless flags
+          return false unless flags
 
           pixel_count = gif_frame_pixel_count(descriptor, screen_width, screen_height)
-          return unless pixel_count.positive? && pixel_count <= remaining_pixels
+          budget.accept_frame?(pixel_count) do
+            local_entries = gif_color_table_entries(file, flags)
+            next false unless local_entries
 
-          local_entries = gif_color_table_entries(file, flags)
-          return unless local_entries
-
-          palette_entries = local_entries.nonzero? || global_entries
-          pixel_count if gif_image_data_valid?(file, pixel_count, palette_entries)
+            gif_image_data_valid?(file, pixel_count, local_entries.nonzero? || global_entries)
+          end
         end
 
         def gif_frame_pixel_count(descriptor, screen_width, screen_height)
@@ -98,7 +87,7 @@ module Irasutoya
           return false unless code_size && (2..8).cover?(code_size)
 
           validator = GifLzwValidator.new(code_size, pixel_count, palette_entries)
-          gif_sub_blocks_valid?(file) { |block| return false unless validator.consume_block?(block) } &&
+          file.sub_blocks_valid? { |block| return false unless validator.consume_block?(block) } &&
             validator.complete?
         end
 
@@ -109,19 +98,56 @@ module Irasutoya
           size = 3 * entries
           entries if file.read(size).to_s.bytesize == size
         end
+      end
 
-        def gif_sub_blocks_valid?(file)
-          while (size = file.getbyte)
+      class BlockBuffer
+        def initialize(file)
+          @file = file
+          @buffer = ''.b
+          @offset = 0
+        end
+
+        def getbyte
+          return unless skip?(1)
+
+          @buffer.getbyte(@offset - 1)
+        end
+
+        def read(size)
+          return unless skip?(size)
+
+          @buffer.byteslice(@offset - size, size)
+        end
+
+        def sub_blocks_valid?
+          while (size = getbyte)
             return true if size.zero?
+            return false unless skip?(size)
 
-            block = file.read(size).to_s
-            return false unless block.bytesize == size
-
-            yield block if block_given?
+            yield @buffer.byteslice(@offset - size, size).to_s if block_given?
           end
           false
         end
+
+        def eof?
+          @offset == @buffer.bytesize && @file.eof?
+        end
+
+        private
+
+        def skip?(size)
+          while @offset + size > @buffer.bytesize
+            chunk = @file.read(16 * 1024)
+            return false if chunk.nil? || chunk.empty?
+
+            @buffer = @buffer.byteslice(@offset..).to_s << chunk
+            @offset = 0
+          end
+          @offset += size
+          true
+        end
       end
+      private_constant :BlockBuffer
 
       class GifLzwValidator
         def initialize(minimum_width, pixel_count, palette_entries)

@@ -97,7 +97,7 @@ RSpec.describe 'Illustration HTTP connections' do
       entry = JSON.generate(feed: {
                               entry: [{ link: [{ rel: 'alternate', href: "#{trusted_origin}/detail" }] }]
                             })
-      stub_const('Irasutoya::Irasuto::MAX_FEED_BYTES', entry.bytesize)
+      stub_const('Irasutoya::BloggerFeedClient::MAX_FEED_BYTES', entry.bytesize)
       allow(Random).to receive(:rand).with(2).and_return(1)
       count_response = http_response('200 OK', '{"feed":{"openSearch$totalResults":{"$t":"2"}}}')
       expect(self).to receive(:response_for).with(count_path).ordered.and_return(count_response)

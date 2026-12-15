@@ -93,18 +93,24 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
   it 'expresses historical Julian bounds as Gregorian UTC timestamps' do
     query = '&published-min=1500-01-09T15%3A00%3A00%2B00%3A00' \
             '&published-max=1500-01-10T15%3A00%3A00%2B00%3A00&start-index=1'
-    expect(described_class).to receive(:summary_feed).with(100, query).and_return({})
+    http = stub_page_http
+    path = "/feeds/posts/summary?max-results=100&orderby=published&alt=json#{query}"
+    stub_html(http, '{"feed":{}}', path: path, content_type: 'application/json')
 
     expect(described_class.each_published_between(from: Date.new(1500, 1, 1), until: Date.new(1500, 1, 2)).to_a)
       .to be_empty
+    expect(http).to have_received(:request_get).with(path).once
   end
 
   it 'includes the Gregorian start and excludes the Julian end thirteen days later' do
-    query = '&published-min=2019-12-31T15%3A00%3A00%2B00%3A00' \
-            '&published-max=2020-01-13T15%3A00%3A00%2B00%3A00&start-index=1'
+    pagination = {
+      'published-min' => '2019-12-31T15:00:00+00:00',
+      'published-max' => '2020-01-13T15:00:00+00:00',
+      'start-index' => 1
+    }
     timestamps = ['2020-01-13T15:00:00Z', '2019-12-31T15:00:00Z', '2019-12-31T14:59:59Z']
     entries = publication_entries(timestamps)
-    expect(described_class).to receive(:summary_feed).with(100, query).and_return({ 'entry' => entries })
+    expect(described_class).to receive(:summary_feed).with(100, pagination).and_return({ 'entry' => entries })
 
     from = Date.new(2020, 1, 1, Date::GREGORIAN)
     end_date = Date.new(2020, 1, 1, Date::JULIAN)
@@ -113,14 +119,17 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
   end
 
   it 'traverses proleptic Gregorian dates in the calendar reform gap' do
-    query = '&published-min=1582-10-09T15%3A00%3A00%2B00%3A00' \
-            '&published-max=1582-10-10T15%3A00%3A00%2B00%3A00&start-index=1'
+    pagination = {
+      'published-min' => '1582-10-09T15:00:00+00:00',
+      'published-max' => '1582-10-10T15:00:00+00:00',
+      'start-index' => 1
+    }
     entry = {
       'title' => { '$t' => 'Historical entry' },
       'published' => { '$t' => '1582-10-10T00:00:00Z' },
       'link' => [{ 'rel' => 'alternate', 'href' => 'https://www.irasutoya.com/1582/10/post.html' }]
     }
-    expect(described_class).to receive(:summary_feed).with(100, query).and_return({ 'entry' => [entry] })
+    expect(described_class).to receive(:summary_feed).with(100, pagination).and_return({ 'entry' => [entry] })
 
     from = Date.new(1582, 10, 10, Date::GREGORIAN)
     expect(described_class.each_published_between(from: from, until: from + 1).map(&:title)).to eq(['Historical entry'])
