@@ -64,7 +64,7 @@ module Irasutoya
     end
 
     def download_image(path, index: 0)
-      url = @image_urls.fetch(index) { raise ArgumentError, "No image at index #{index}" }
+      url = image_url_at(index)
       destination = File.realdirpath(path)
       staging = Gem.win_platform? ? WindowsImageStaging : ImageStaging
       staging.publish(destination) do |file|
@@ -289,6 +289,12 @@ module Irasutoya
     end
 
     private
+
+    def image_url_at(index)
+      @image_urls.fetch(index)
+    rescue IndexError, RangeError
+      raise ArgumentError, "No image at index #{index}"
+    end
 
     def stream_image(url, file, deadline)
       bytes = ResponseFetcher.stream(url, max_bytes: MAX_IMAGE_BYTES, deadline: deadline) do |chunk|
