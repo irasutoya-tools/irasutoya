@@ -5,7 +5,7 @@ target :lib do
     # Dynamic callbacks and cleanup paths still rely on Steep's untyped inference.
     diagnostics[Steep::Diagnostic::Ruby::FallbackAny] = :hint
   end
-  signature 'sig', 'spec/support'
+  signature 'sig'
   library 'cgi'
   library 'date'
   library 'ipaddr'

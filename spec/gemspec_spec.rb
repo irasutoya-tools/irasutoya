@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'open3'
 require 'rubygems/package'
 require 'tmpdir'
 
@@ -12,6 +13,17 @@ RSpec.describe 'Irasutoya gem metadata' do
 
   it 'does not advertise a command-line interface' do
     expect([specification.summary, specification.description].join(' ')).not_to match(/\b(?:CLI|command[- ]line)\b/i)
+  end
+
+  it 'resolves the packaged signatures with only their standard library dependencies' do
+    signatures = specification.files.grep(%r{\Asig/.*\.rbs\z})
+    expect(signatures).to include('sig/irasutoya/windows_image_staging.rbs')
+
+    paths = signatures.flat_map { |file| ['-I', file] }
+    libraries = %w[date ipaddr net-http open-uri tempfile zlib].flat_map { |name| ['-r', name] }
+    output, status = Open3.capture2e(RbConfig.ruby, Gem.bin_path('rbs', 'rbs'), '--no-collection',
+                                     *paths, *libraries, 'validate')
+    expect(status).to be_success, output
   end
 
   it 'packages the gem without a platform-specific WebP runtime gem' do
