@@ -966,14 +966,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'downloads the image at the given index' do
-    second = png
-    with_response("Content-Length: #{second.bytesize}", second) do |second_url|
-      self.image_urls = ['http://unused.invalid/first.png', second_url]
-      Tempfile.create('irasuto-image') do |file|
-        illustration.download_image(file.path, index: 1)
+  [1, -1].each do |index|
+    it "downloads the second image at index #{index}" do
+      second = png
+      with_response("Content-Length: #{second.bytesize}", second) do |second_url|
+        self.image_urls = ['http://unused.invalid/first.png', second_url]
+        Tempfile.create('irasuto-image') do |file|
+          illustration.download_image(file.path, index: index)
 
-        expect(File.binread(file.path)).to eq(second)
+          expect(File.binread(file.path)).to eq(second)
+        end
       end
     end
   end
@@ -1723,14 +1725,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'raises ArgumentError for an out-of-range index without making a request' do
-    self.image_urls = ['http://127.0.0.1:1/unused']
+  [1, -2, 2**100, -(2**100)].each do |index|
+    it "rejects out-of-range index #{index} before accessing the filesystem or network" do
+      self.image_urls = ['https://images.example/image.png']
+      expect(File).not_to receive(:realdirpath)
+      expect(Addrinfo).not_to receive(:getaddrinfo)
+      expect(Net::HTTP).not_to receive(:new)
 
-    Tempfile.create('irasuto-image') do |file|
-      expect { illustration.download_image(file.path, index: 1) }
-        .to raise_error(ArgumentError, 'No image at index 1')
-      expect(File.exist?(file.path)).to be(true)
-      expect(File.binread(file.path)).to eq('')
+      expect { illustration.download_image('unused', index: index) }
+        .to raise_error(ArgumentError, "No image at index #{index}")
     end
   end
 
