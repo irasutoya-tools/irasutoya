@@ -298,11 +298,43 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG sample precision' do
+    it 'accepts 12-bit extended sequential frames' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      frame = bytes.index("\xff\xc0".b)
+      bytes.setbyte(frame + 1, 0xc1)
+      bytes.setbyte(frame + 4, 12)
+      expect(valid_image?(bytes)).to be(true)
+    end
+
+    it 'rejects 10-bit progressive frames' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      bytes.setbyte(bytes.index("\xff\xc2".b) + 4, 10)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    { 1 => false, 2 => true, 16 => true, 17 => false }.each do |precision, valid|
+      it "#{valid ? 'accepts' : 'rejects'} #{precision}-bit lossless frames" do
+        bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+        bytes.setbyte(bytes.index("\xff\xc3".b) + 4, precision)
+        expect(valid_image?(bytes)).to be(valid)
+      end
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'rejects invalid precision in a later baseline frame' do
+      later_frame = frame.byteslice(2..)
+      later_frame.setbyte(4, 12)
+      bytes = frame + scan_header + "\x11".b + later_frame + scan_header + "\x11\xff\xd9".b
+      expect(jpeg.const_get(:DECODER)).not_to receive(:available?)
+      expect(valid_image?(bytes)).to be(false)
+    end
 
     it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
       bytes = File.binread('spec/files/images/large.jpeg').insert(2, "\xff".b * (8 * 1024 * 1024))

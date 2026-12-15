@@ -29,7 +29,8 @@ module Irasutoya
       private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
-      private def self.jpeg_frame_valid?: (String segment) -> bool
+      private def self.jpeg_frame_valid?: (Integer marker, String segment) -> bool
+      private def self.jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
       private def self.jpeg_scan_header_valid?: (String segment) -> bool
       private def self.read_jpeg_scan: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_scan_data?: (String chunk, Range[Integer] range) -> bool
