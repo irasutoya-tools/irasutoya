@@ -1,16 +1,15 @@
 # frozen_string_literal: true
 
+require_relative 'animation_budget'
 require_relative 'native_decoder'
 require_relative 'webp_chunk_reader'
 
 module Irasutoya
   module ImageValidator
     module Webp # rubocop:disable Metrics/ModuleLength
-      MAX_WEBP_ANIMATION_FRAMES = 1024
-      MAX_WEBP_ANIMATION_PIXELS = 40 * 1024 * 1024
       MAX_WEBP_CANVAS_PIXELS = 0xffff_ffff
       DECODER = NativeDecoder.new('irasutoya/webp_decoder')
-      private_constant :DECODER, :MAX_WEBP_ANIMATION_FRAMES, :MAX_WEBP_ANIMATION_PIXELS, :MAX_WEBP_CANVAS_PIXELS
+      private_constant :DECODER, :MAX_WEBP_CANVAS_PIXELS
 
       class << self # rubocop:disable Metrics/ClassLength
         def matches?(header)
@@ -194,43 +193,38 @@ module Irasutoya
         end
 
         def webp_animation_valid?(file, end_offset, canvas)
-          # @type var budget: [Integer, Integer]
           has_control = false
-          budget = [MAX_WEBP_ANIMATION_FRAMES, MAX_WEBP_ANIMATION_PIXELS]
+          budget = AnimationBudget.new
           while file.pos < end_offset
             result = webp_animation_chunk(file, end_offset, canvas, has_control, budget)
             return false unless result
             return false if has_control && result == :control
 
             has_control ||= result == :control
-            budget = [budget[0] - 1, budget[1] - result] if result.is_a?(Integer)
           end
-          budget[0] < MAX_WEBP_ANIMATION_FRAMES
+          budget.any_frames?
         end
 
         def webp_animation_chunk(file, end_offset, canvas, has_control, budget)
           chunk = read_webp_chunk(file, end_offset)
           return unless chunk
 
-          remaining_frames, remaining_pixels = budget
-          return if remaining_frames.zero? && chunk[0] == 'ANMF'
-
           _, length, payload_end = chunk
-          result = webp_animation_chunk_type(file, chunk, canvas, has_control, remaining_pixels)
+          result = webp_animation_chunk_type(file, chunk, canvas, has_control, budget)
           file.seek(payload_end + (length % 2))
           result
         end
 
-        def webp_animation_chunk_type(file, chunk, canvas, has_control, remaining_pixels)
+        def webp_animation_chunk_type(file, chunk, canvas, has_control, budget)
           type, length, payload_end = chunk
           return :control if type == 'ANIM' && length == 6
-          return webp_frame_pixels(file, length, payload_end, canvas, remaining_pixels) if type == 'ANMF' && has_control
+          return webp_animation_frame(file, length, payload_end, canvas, budget) if type == 'ANMF' && has_control
           return if ['ANIM', 'ANMF', 'VP8X', 'ALPH', 'VP8 ', 'VP8L'].include?(type)
 
           :metadata
         end
 
-        def webp_frame_pixels(file, length, payload_end, canvas, remaining_pixels)
+        def webp_animation_frame(file, length, payload_end, canvas, budget)
           return if length <= 16
 
           frame = file.read(16).to_s
@@ -239,10 +233,10 @@ module Irasutoya
           width, height = webp_dimensions(frame, 6)
           return if x + width > canvas[0] || y + height > canvas[1]
 
-          pixels = width * height
-          return if pixels > remaining_pixels
-
-          pixels if webp_chunks_valid?(file, payload_end, dimensions: [width, height])
+          valid = budget.accept_frame?(width * height) do
+            webp_chunks_valid?(file, payload_end, dimensions: [width, height])
+          end
+          :frame if valid
         end
 
         def webp_dimensions(data, offset)

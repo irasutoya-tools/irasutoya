@@ -198,6 +198,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'saves a GIF with comments between frames and after the 1024th frame' do
+      comment = "!\xfe\x01x\0".b
+      expect_successful_download(gif.insert(-2, comment + (frame * 1023) + comment))
+    end
+
     it 'rejects the 1025th GIF frame before validating its LZW data and preserves the destination' do
       body = gif.insert(-2, frame * 1024)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
@@ -212,7 +217,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     let(:frame) { gif.byteslice(57...-1) }
 
     before do
-      stub_const('Irasutoya::ImageValidator::Gif::MAX_TOTAL_FRAME_PIXELS', 2)
+      stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
       gif[6, 4] = [2, 2].pack('v2')
     end
 
@@ -223,7 +228,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'rejects an animation over the cumulative frame pixel limit and preserves the destination' do
       body = gif.insert(-2, frame * 2)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
+                             message: 'Image response body is not a supported image') do
+        expect(gif_validator).to receive(:gif_image_data_valid?).twice.and_call_original
+      end
     end
   end
 
@@ -734,7 +741,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'saves a WebP animation at both pixel limits with lossy alpha and lossless frames' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -766,7 +773,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -795,7 +802,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(webp_validator).to receive(:webp_frame_pixels).exactly(1024).times.and_call_original
+      expect(webp_validator).to receive(:webp_chunks_valid?).exactly(1024).times.and_call_original
     end
   end
 
@@ -810,7 +817,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
