@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'irasutoya/fetch_deadline'
+
 module Irasutoya
   # A waiter that times out does not cancel the in-flight refresh; a refresh that times out
   # just lets the next caller start a replacement.

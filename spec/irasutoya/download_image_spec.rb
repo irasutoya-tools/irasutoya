@@ -210,6 +210,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'saves a GIF with comments between frames and after the 1024th frame' do
+      comment = "!\xfe\x01x\0".b
+      expect_successful_download(gif.insert(-2, comment + (frame * 1023) + comment))
+    end
+
     it 'rejects the 1025th GIF frame before validating its LZW data and preserves the destination' do
       body = gif.insert(-2, frame * 1024)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
@@ -224,7 +229,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     let(:frame) { gif.byteslice(57...-1) }
 
     before do
-      stub_const('Irasutoya::ImageValidator::Gif::MAX_TOTAL_FRAME_PIXELS', 2)
+      stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
       gif[6, 4] = [2, 2].pack('v2')
     end
 
@@ -235,7 +240,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'rejects an animation over the cumulative frame pixel limit and preserves the destination' do
       body = gif.insert(-2, frame * 2)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
+                             message: 'Image response body is not a supported image') do
+        expect(gif_validator).to receive(:gif_image_data_valid?).twice.and_call_original
+      end
     end
   end
 
@@ -746,7 +753,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'saves a WebP animation at both pixel limits with lossy alpha and lossless frames' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frames = [alpha_chunk + vp8_chunk, vp8l_chunk].map.with_index do |chunk, x|
       frame_header = [x].pack('C') + ("\0" * 11) + [100].pack('V')
       'ANMF' + [frame_header.bytesize + chunk.bytesize].pack('V') + frame_header + chunk
@@ -778,7 +785,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'rejects a WebP frame before decoding when the animation exceeds its pixel budget' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -807,7 +814,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image') do
-      expect(webp_validator).to receive(:webp_frame_pixels).exactly(1024).times.and_call_original
+      expect(webp_validator).to receive(:webp_chunks_valid?).exactly(1024).times.and_call_original
     end
   end
 
@@ -822,7 +829,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the destination when a WebP animation exceeds its pixel budget without libwebp' do
-    stub_const('Irasutoya::ImageValidator::Webp::MAX_WEBP_ANIMATION_PIXELS', 2)
+    stub_const('Irasutoya::ImageValidator::AnimationBudget::MAX_TOTAL_FRAME_PIXELS', 2)
     frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
     chunks = animation_header + (frame * 3)
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -978,14 +985,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'downloads the image at the given index' do
-    second = png
-    with_response("Content-Length: #{second.bytesize}", second) do |second_url|
-      self.image_urls = ['http://unused.invalid/first.png', second_url]
-      Tempfile.create('irasuto-image') do |file|
-        illustration.download_image(file.path, index: 1)
+  [1, -1].each do |index|
+    it "downloads the second image at index #{index}" do
+      second = png
+      with_response("Content-Length: #{second.bytesize}", second) do |second_url|
+        self.image_urls = ['http://unused.invalid/first.png', second_url]
+        Tempfile.create('irasuto-image') do |file|
+          illustration.download_image(file.path, index: index)
 
-        expect(File.binread(file.path)).to eq(second)
+          expect(File.binread(file.path)).to eq(second)
+        end
       end
     end
   end
@@ -1108,7 +1117,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   context 'with Linux POSIX ACLs' do
-    before { skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux') }
+    before do
+      skip 'POSIX ACL tests require Linux' unless RUBY_PLATFORM.include?('linux')
+
+      require 'irasutoya/access_acl'
+    end
 
     let(:named_uid) { mapped_acl_id('uid', Process.uid) }
     let(:named_gid) { mapped_acl_id('gid', Process.gid) }
@@ -1179,6 +1192,37 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'preserves the destination mode when there is no inherited ACL to clear' do
+      with_destination do |path, _dir|
+        File.chmod(0o640, path)
+        stub_acl_removal_error(Errno::ENODATA)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect(illustration.download_image(path)).to eq(png.bytesize)
+        end
+
+        expect(File.binread(path)).to eq(png)
+        expect(File.stat(path).mode & 0o777).to eq(0o640)
+      end
+    end
+
+    it 'keeps the original image and cleans up when clearing the inherited ACL is denied' do
+      with_destination do |path, dir|
+        original = File.stat(path)
+        stub_acl_removal_error(Errno::EPERM)
+
+        with_response("Content-Length: #{png.bytesize}", png) do |url|
+          self.image_urls = [url]
+          expect { illustration.download_image(path) }.to raise_error(Errno::EPERM, /clear inherited access ACL/)
+        end
+
+        expect(File.binread(path)).to eq('existing image')
+        expect(File.stat(path)).to have_attributes(ino: original.ino, mode: original.mode)
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
     it 'leaves the original file intact and cleans up when reading its access ACL fails' do
       with_destination do |path, dir|
         original = File.stat(path)
@@ -1216,6 +1260,13 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
         expect(access_acl(path)).to eq(original_acl)
         expect(Dir.children(dir)).to eq(['image.png'])
       end
+    end
+
+    def stub_acl_removal_error(error)
+      acl = Irasutoya.const_get(:AccessACL)
+      allow(acl).to receive(:fgetxattr).and_return(-1)
+      allow(acl).to receive(:fremovexattr).and_return(-1)
+      allow(FFI).to receive(:errno).and_return(Errno::ENODATA::Errno, error::Errno)
     end
 
     def mapped_acl_id(kind, current)
@@ -1735,14 +1786,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'raises ArgumentError for an out-of-range index without making a request' do
-    self.image_urls = ['http://127.0.0.1:1/unused']
+  [1, -2, 2**100, -(2**100)].each do |index|
+    it "rejects out-of-range index #{index} before accessing the filesystem or network" do
+      self.image_urls = ['https://images.example/image.png']
+      expect(File).not_to receive(:realdirpath)
+      expect(Addrinfo).not_to receive(:getaddrinfo)
+      expect(Net::HTTP).not_to receive(:new)
 
-    Tempfile.create('irasuto-image') do |file|
-      expect { illustration.download_image(file.path, index: 1) }
-        .to raise_error(ArgumentError, 'No image at index 1')
-      expect(File.exist?(file.path)).to be(true)
-      expect(File.binread(file.path)).to eq('')
+      expect { illustration.download_image('unused', index: index) }
+        .to raise_error(ArgumentError, "No image at index #{index}")
     end
   end
 

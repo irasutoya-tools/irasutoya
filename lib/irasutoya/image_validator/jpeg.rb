@@ -29,7 +29,7 @@ module Irasutoya
         end
 
         def getbyte
-          return @file.getbyte if exhausted?
+          return unless scan_chunk
 
           byte = @chunk.getbyte(@offset)
           @offset += 1
@@ -48,15 +48,24 @@ module Irasutoya
           nil
         end
 
-        def read(length)
-          return @file.read(length).to_s if exhausted?
+        def segment_length
+          high = getbyte
+          low = getbyte
+          (high << 8) | low if high && low
+        end
 
-          buffered_length = [length, @chunk.bytesize - @offset].min.to_i
-          buffered = @chunk.byteslice(@offset, buffered_length).to_s
-          @offset += buffered_length
-          return buffered if buffered_length == length
+        def read(length, capture: true)
+          payload = ''.b if capture
+          while length.positive?
+            chunk = scan_chunk
+            return unless chunk
 
-          buffered + @file.read(length - buffered_length).to_s
+            size = [length, chunk.bytesize - @offset].min.to_i
+            payload << chunk.byteslice(@offset, size).to_s if payload
+            @offset += size
+            length -= size
+          end
+          payload || ''
         end
 
         def eof?
@@ -136,14 +145,13 @@ module Irasutoya
         end
 
         def read_jpeg_segment(buffer, marker)
-          return ''.b if marker == 0x01 # TEM is a standalone marker.
+          return '' if marker == 0x01 # TEM is a standalone marker.
           return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
-          length = buffer.read(2).unpack1('n')
-          return unless length.is_a?(Integer) && length >= 2
+          length = buffer.segment_length
+          return unless length && length >= 2
 
-          segment = buffer.read(length - 2)
-          segment if segment.bytesize == length - 2
+          buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
         def jpeg_frame_marker?(marker)

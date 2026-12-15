@@ -138,6 +138,31 @@ Those checks may accept corrupt compressed data inside an otherwise valid image 
 PNG scanline data is validated incrementally and must match the dimensions and encoding in the image header.
 An empty body or a body that fails image validation raises `IOError` and preserves the existing file.
 
+## Proxy configuration
+
+**Unreleased.** The [development version](../README.md#install-the-development-version)
+reads proxy settings from the environment for HTML pages and feeds.
+`download_image` always connects directly, even when the page that listed the
+image was fetched through a proxy.
+
+| Variable | Behavior |
+| --- | --- |
+| `https_proxy` | First choice for HTTPS requests. Use an HTTP proxy URL such as `http://proxy.example:8080`. |
+| `http_proxy` | Used for HTTP requests and as a fallback when `https_proxy` selects no proxy for HTTPS. |
+| `no_proxy` | Lists destinations to reach directly. Both proxy lookups use the destination port, so `www.irasutoya.com:443` bypasses both settings for HTTPS. |
+
+To run the [getting started example](getting-started.md#search-and-open-a-match)
+through an HTTP proxy, replace the example host and port with your proxy's address.
+
+```sh
+https_proxy=http://proxy.example:8080 bundle exec ruby browse_illustrations.rb
+```
+
+If you see `Unsupported proxy scheme`, check that the proxy URL starts with
+`http://` even for HTTPS destinations. For an authenticated proxy, percent-encode
+reserved characters in the username and password. For example, the password in
+`http://alice:p%40ss@proxy.example:8080` decodes to `p@ss`. A literal `+` stays `+`.
+
 ## Fetch behavior in the development version
 
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.

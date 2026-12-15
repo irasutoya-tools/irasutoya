@@ -1,19 +1,29 @@
 module Irasutoya
   module ImageValidator
     module Gif
-      MAX_FRAMES: Integer
-      MAX_TOTAL_FRAME_PIXELS: Integer
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
-      private def self.gif_blocks_valid?: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries) -> bool
-      private def self.gif_extension_valid?: (image_io file) -> bool
-      private def self.gif_graphic_control_valid?: (image_io file) -> bool
-      private def self.gif_fixed_header_valid?: (image_io file, Integer size) -> bool
-      private def self.gif_image_pixels: (image_io file, Integer screen_width, Integer screen_height, Integer global_entries, Integer remaining_pixels) -> Integer?
+      private def self.gif_blocks_valid?: (BlockBuffer file, Integer width, Integer height, Integer global_entries) -> bool
+      private def self.gif_extension_valid?: (BlockBuffer file) -> bool
+      private def self.gif_graphic_control_valid?: (BlockBuffer file) -> bool
+      private def self.gif_fixed_header_valid?: (BlockBuffer file, Integer size) -> bool
+      private def self.gif_image_valid?: (BlockBuffer file, Integer screen_width, Integer screen_height, Integer global_entries, AnimationBudget budget) -> bool
       private def self.gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer
-      private def self.gif_image_data_valid?: (image_io file, Integer pixel_count, Integer palette_entries) -> bool
-      private def self.gif_color_table_entries: (image_io file, Integer flags) -> Integer?
-      private def self.gif_sub_blocks_valid?: (image_io file) ?{ (String) -> void } -> bool
+      private def self.gif_image_data_valid?: (BlockBuffer file, Integer pixel_count, Integer palette_entries) -> bool
+      private def self.gif_color_table_entries: (BlockBuffer file, Integer flags) -> Integer?
+
+      class BlockBuffer
+        @file: image_io
+        @buffer: String
+        @offset: Integer
+
+        def initialize: (image_io file) -> void
+        def getbyte: () -> Integer?
+        def read: (Integer size) -> String?
+        def sub_blocks_valid?: () ?{ (String) -> void } -> bool
+        private def skip?: (Integer size) -> bool
+        def eof?: () -> bool
+      end
 
       class GifLzwValidator
         @minimum_width: Integer
