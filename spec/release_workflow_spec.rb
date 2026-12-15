@@ -37,6 +37,23 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'checks the locked gem version in CI and before publishing' do
+    steps = workflow.dig('jobs', 'push', 'steps')
+    publish = steps.find { |step| step['uses']&.start_with?('rubygems/release-gem@') }
+    check = steps.find { |step| step['name'] == 'Verify locked gem version' }
+    expect(steps.index(check)).to be < steps.index(publish)
+    expect(ci.dig('jobs', 'lint', 'steps')).to include(check)
+    expect(run_step(check, project).last).to be_success
+
+    with_proposed_release('', version: '2.0.5') do |directory|
+      File.write(File.join(directory, 'Gemfile'), 'gemspec')
+      File.write(File.join(directory, 'Gemfile.lock'), "PATH\n  remote: .\n  specs:\n    irasutoya (2.0.4)\n")
+      output, status = run_step(check, directory)
+      expect(status).not_to be_success
+      expect(output).to include('Gemfile.lock must list irasutoya at version 2.0.5')
+    end
+  end
+
   it 'uses the repository Ruby version and tests it in CI' do
     ruby_version = File.read(File.join(project, '.ruby-version')).strip
     steps = workflow.fetch('jobs').fetch('push').fetch('steps')
@@ -819,7 +836,7 @@ RSpec.describe 'Release workflow' do
     Dir.mktmpdir do |directory|
       FileUtils.mkdir_p(File.join(directory, '.github'))
       FileUtils.cp_r(File.join(project, '.github/scripts'), File.join(directory, '.github'))
-      gemspec = "Gem::Specification.new { |spec| spec.version = #{version.inspect} }\n"
+      gemspec = "Gem::Specification.new { |spec| spec.name = 'irasutoya'; spec.version = #{version.inspect} }\n"
       File.write(File.join(directory, 'irasutoya.gemspec'), gemspec)
       File.write(File.join(directory, 'CHANGELOG.md'), changelog)
       yield directory

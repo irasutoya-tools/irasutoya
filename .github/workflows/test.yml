@@ -29,6 +29,8 @@ jobs:
         with:
           ruby-version: .ruby-version
           bundler-cache: true
+      - name: Verify locked gem version
+        run: ruby .github/scripts/check_locked_version.rb
       - name: Validate release changelog
         run: ruby .github/scripts/release_notes.rb
       - name: Run lint
