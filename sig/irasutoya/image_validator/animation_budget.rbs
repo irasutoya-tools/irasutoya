@@ -1,0 +1,15 @@
+module Irasutoya
+  module ImageValidator
+    class AnimationBudget
+      MAX_FRAMES: Integer
+      MAX_TOTAL_FRAME_PIXELS: Integer
+
+      @frames: Integer
+      @remaining_pixels: Integer
+
+      def initialize: () -> void
+      def accept_frame?: (Integer pixels) { () -> bool } -> bool
+      def any_frames?: () -> bool
+    end
+  end
+end

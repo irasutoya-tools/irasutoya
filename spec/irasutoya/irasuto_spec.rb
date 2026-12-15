@@ -506,14 +506,14 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
     end
 
     it 'rejects an oversized count feed before choosing a random index' do
-      stub_const('Irasutoya::Irasuto::MAX_FEED_BYTES', feed_body.bytesize - 1)
+      stub_const('Irasutoya::BloggerFeedClient::MAX_FEED_BYTES', feed_body.bytesize - 1)
       expect(Random).not_to receive(:rand)
 
       expect { described_class.random }.to raise_error(Irasutoya::ResponseTooLargeError)
     end
 
     it 'rejects an oversized entry feed before fetching its detail page' do
-      stub_const('Irasutoya::Irasuto::MAX_FEED_BYTES', feed_body.bytesize)
+      stub_const('Irasutoya::BloggerFeedClient::MAX_FEED_BYTES', feed_body.bytesize)
       oversized = Net::HTTPOK.new('1.1', '200', 'OK')
       allow(oversized).to receive(:read_body).and_yield(feed_body).and_yield(' ')
       allow(Random).to receive(:rand).with(feed_count).and_return(feed_count - 1)

@@ -2,6 +2,7 @@
 
 require 'stringio'
 require 'timeout'
+require 'irasutoya/fetch_deadline'
 require 'irasutoya/modules/dual_level'
 
 module Irasutoya
@@ -27,19 +28,8 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout
-        # Thread#[] keeps the active deadline local to the current fiber.
-        active_deadline = Thread.current[:irasutoya_fetch_deadline]
-        return yield active_deadline if active_deadline
-
-        begin
-          Thread.current[:irasutoya_fetch_deadline] = Process.clock_gettime(Process::CLOCK_MONOTONIC) + FETCH_TIMEOUT
-          Timeout.timeout(FETCH_TIMEOUT, FetchDeadlineExceeded) { yield Thread.current[:irasutoya_fetch_deadline] }
-        rescue FetchDeadlineExceeded => e
-          raise Timeout::Error, e.message
-        ensure
-          Thread.current[:irasutoya_fetch_deadline] = nil
-        end
+      def self.with_fetch_timeout(&)
+        FetchDeadline.with_timeout(FETCH_TIMEOUT, &)
       end
 
       module Methods
