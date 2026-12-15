@@ -18,11 +18,12 @@ module Irasutoya
           width, height = screen.unpack('v2')
           return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
 
+          buffer = BlockBuffer.new(file)
           flags = screen.getbyte(4)
-          global_entries = gif_color_table_entries(file, flags.to_i)
+          global_entries = gif_color_table_entries(buffer, flags.to_i)
           return false unless global_entries
 
-          gif_blocks_valid?(file, width.to_i, height.to_i, global_entries)
+          gif_blocks_valid?(buffer, width.to_i, height.to_i, global_entries)
         end
 
         private
@@ -42,10 +43,10 @@ module Irasutoya
         def gif_extension_valid?(file)
           case file.getbyte
           when 0xf9 then gif_graphic_control_valid?(file)
-          when 0xff then gif_fixed_header_valid?(file, 11) && gif_sub_blocks_valid?(file)
-          when 0x01 then gif_fixed_header_valid?(file, 12) && gif_sub_blocks_valid?(file)
+          when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
+          when 0x01 then gif_fixed_header_valid?(file, 12) && file.sub_blocks_valid?
           when nil then false
-          else gif_sub_blocks_valid?(file)
+          else file.sub_blocks_valid?
           end
         end
 
@@ -86,7 +87,7 @@ module Irasutoya
           return false unless code_size && (2..8).cover?(code_size)
 
           validator = GifLzwValidator.new(code_size, pixel_count, palette_entries)
-          gif_sub_blocks_valid?(file) { |block| return false unless validator.consume_block?(block) } &&
+          file.sub_blocks_valid? { |block| return false unless validator.consume_block?(block) } &&
             validator.complete?
         end
 
@@ -97,19 +98,56 @@ module Irasutoya
           size = 3 * entries
           entries if file.read(size).to_s.bytesize == size
         end
+      end
 
-        def gif_sub_blocks_valid?(file)
-          while (size = file.getbyte)
+      class BlockBuffer
+        def initialize(file)
+          @file = file
+          @buffer = ''.b
+          @offset = 0
+        end
+
+        def getbyte
+          return unless skip?(1)
+
+          @buffer.getbyte(@offset - 1)
+        end
+
+        def read(size)
+          return unless skip?(size)
+
+          @buffer.byteslice(@offset - size, size)
+        end
+
+        def sub_blocks_valid?
+          while (size = getbyte)
             return true if size.zero?
+            return false unless skip?(size)
 
-            block = file.read(size).to_s
-            return false unless block.bytesize == size
-
-            yield block if block_given?
+            yield @buffer.byteslice(@offset - size, size).to_s if block_given?
           end
           false
         end
+
+        def eof?
+          @offset == @buffer.bytesize && @file.eof?
+        end
+
+        private
+
+        def skip?(size)
+          while @offset + size > @buffer.bytesize
+            chunk = @file.read(16 * 1024)
+            return false if chunk.nil? || chunk.empty?
+
+            @buffer = @buffer.byteslice(@offset..).to_s << chunk
+            @offset = 0
+          end
+          @offset += size
+          true
+        end
       end
+      private_constant :BlockBuffer
 
       class GifLzwValidator
         def initialize(minimum_width, pixel_count, palette_entries)
