@@ -1,12 +1,10 @@
 # frozen_string_literal: true
 
+require_relative 'animation_budget'
+
 module Irasutoya
   module ImageValidator
     module Gif
-      MAX_FRAMES = 1024
-      MAX_TOTAL_FRAME_PIXELS = 40 * 1024 * 1024
-      private_constant :MAX_FRAMES, :MAX_TOTAL_FRAME_PIXELS
-
       class << self
         def matches?(header)
           header.match?(/\AGIF8[79]a/n)
@@ -29,22 +27,13 @@ module Irasutoya
 
         private
 
-        # rubocop:disable-next Metrics/CyclomaticComplexity, Metrics/MethodLength
-        def gif_blocks_valid?(file, screen_width, screen_height, global_entries)
-          frames = 0
-          remaining_pixels = MAX_TOTAL_FRAME_PIXELS
+        def gif_blocks_valid?(file, width, height, global_entries)
+          budget = AnimationBudget.new
           loop do
             case file.getbyte
             when 0x21 then return false unless gif_extension_valid?(file)
-            when 0x2c
-              return false if frames >= MAX_FRAMES
-
-              pixels = gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
-              return false unless pixels
-
-              frames += 1
-              remaining_pixels -= pixels
-            when 0x3b then return frames.positive? && file.eof?
+            when 0x2c then return false unless gif_image_valid?(file, width, height, global_entries, budget)
+            when 0x3b then return budget.any_frames? && file.eof?
             else return false
             end
           end
@@ -68,19 +57,18 @@ module Irasutoya
           file.getbyte == size && file.read(size).to_s.bytesize == size
         end
 
-        def gif_image_pixels(file, screen_width, screen_height, global_entries, remaining_pixels)
+        def gif_image_valid?(file, screen_width, screen_height, global_entries, budget)
           descriptor = file.read(9).to_s
           flags = descriptor.getbyte(8)
-          return unless flags
+          return false unless flags
 
           pixel_count = gif_frame_pixel_count(descriptor, screen_width, screen_height)
-          return unless pixel_count.positive? && pixel_count <= remaining_pixels
+          budget.accept_frame?(pixel_count) do
+            local_entries = gif_color_table_entries(file, flags)
+            next false unless local_entries
 
-          local_entries = gif_color_table_entries(file, flags)
-          return unless local_entries
-
-          palette_entries = local_entries.nonzero? || global_entries
-          pixel_count if gif_image_data_valid?(file, pixel_count, palette_entries)
+            gif_image_data_valid?(file, pixel_count, local_entries.nonzero? || global_entries)
+          end
         end
 
         def gif_frame_pixel_count(descriptor, screen_width, screen_height)
