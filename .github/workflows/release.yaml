@@ -25,6 +25,8 @@ jobs:
         with:
           bundler-cache: true
           ruby-version: .ruby-version
+      - name: Verify locked gem version
+        run: ruby .github/scripts/check_locked_version.rb
       - name: Verify release tag
         run: |
           ruby -r ./.github/scripts/release_version -e '
