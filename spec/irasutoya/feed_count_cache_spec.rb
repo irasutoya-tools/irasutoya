@@ -1,9 +1,26 @@
 # frozen_string_literal: true
 
+require 'open3'
+require 'rbconfig'
+
 RSpec.describe Irasutoya::FeedCountCache do
   let(:deadline) { Irasutoya.const_get(:FetchDeadlineExceeded) }
   let(:requests) { Queue.new }
   let(:release) { Queue.new }
+
+  it 'fetches independently without loading the HTTP transport or installing its fork hook' do
+    script = <<~RUBY
+      require 'irasutoya/feed_count_cache'
+      p Irasutoya::FeedCountCache.new(ttl: 1) { [1, {}] }.fetch
+      abort 'HTTP transport loaded' if Irasutoya.const_defined?(:HTTP_TRANSPORT, false)
+      abort 'Fork hook installed' if Process.singleton_class.ancestors.map(&:name).include?('Irasutoya::ForkCleanup')
+    RUBY
+
+    lib = File.expand_path('../../lib', __dir__)
+    output, status = Open3.capture2e(RbConfig.ruby, '-I', lib, '-e', script)
+    expect(status.success?).to be(true), output
+    expect(output.chomp).to eq('[1, {}]')
+  end
 
   def new_cache(ttl: 300)
     described_class.new(ttl: ttl) do

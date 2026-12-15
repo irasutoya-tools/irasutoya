@@ -3,10 +3,9 @@
 require 'English'
 require 'timeout'
 require 'zlib'
+require 'irasutoya/fetch_deadline'
 
 module Irasutoya
-  # Net::HTTP retries Timeout::Error, so translate the deadline at the fetch boundary.
-  class FetchDeadlineExceeded < StandardError; end
   class PinnedConnectionError < StandardError; end
 
   module ChunkedReadGuard
@@ -581,7 +580,7 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :FetchDeadlineExceeded, :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions,
+  private_constant :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions,
                    :EncodedResponseBody, :GzipResponse, :DeflateResponse, :SessionWaiters, :HttpSessionPool,
                    :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end
