@@ -34,6 +34,16 @@ module Irasutoya
             published_on: PrivateMethods.published_on_from(post: post)
           }
         end
+
+        private
+
+        def load_detail(url)
+          PageLoader.load_detail(
+            url,
+            fetch: ->(page_url) { fetch_page_and_parse(page_url) },
+            parse: method(:parse_show_page)
+          )
+        end
       end
 
       module PrivateMethods
