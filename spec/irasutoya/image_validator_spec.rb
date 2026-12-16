@@ -531,6 +531,51 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'indexed PNG Up filters' do
+    def indexed_png(width, height, scanlines, depth: 8, interlace: 0)
+      ihdr = [width, height, depth, 3, 0, 0, interlace].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+      png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+    end
+
+    it 'reuses unchanged samples across inflater chunks and retains changes for the next row' do
+      width = 32_768
+      first = "\x00".b + ("\x01".b * width)
+      up = "\x02".b + ("\0".b * width)
+      mixed = up.dup
+      mixed.setbyte(3, 255)
+      mixed.setbyte(width - 1, 255)
+      last = up.dup
+      last.setbyte(3, 1)
+      last.setbyte(width - 1, 1)
+      last.setbyte(width, 255)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:unfilter).exactly(5).times.and_call_original
+
+      expect(valid_image?(indexed_png(width, 4, first + mixed + up + last))).to be(true)
+    end
+
+    it 'rejects an invalid reconstructed index after a zero run spanning inflater chunks' do
+      width = 32_768
+      scanlines = "\x00" + ("\x01" * width) + "\x02" + ("\0" * (width - 2)) + "\x01\x00"
+      expect(valid_image?(indexed_png(width, 2, scanlines))).to be(false)
+    end
+
+    it 'preserves padding bits when skipping the last packed byte' do
+      rows = [0, 0x01, 0x1f, 2, 0xff, 0, 2, 0, 0].pack('C*')
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'starts each Adam7 pass with zero predictors and retains its first Up row' do
+      rows = [2, 1, 2, 1, 2, 1, 2, 255].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+      rows.setbyte(5, 0)
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
+    end
+  end
+
   describe 'PNG filter boundaries' do
     [1, 2].each do |width|
       stride = width + 1
