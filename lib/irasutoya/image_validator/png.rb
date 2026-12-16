@@ -299,30 +299,32 @@ module Irasutoya
         end
 
         def valid?(type, &)
-          inflater = Zlib::Inflate.new
-          return false unless inflate_metadata?(type, inflater, &)
+          return false unless inflate_metadata?(type, &)
 
-          @remaining -= inflater.total_out
+          inflater = @inflater
+          @remaining -= inflater.total_out if inflater
           true
         rescue Zlib::Error
           false
         ensure
-          inflater&.close
+          @inflater&.close
+          @inflater = nil
         end
 
         private
 
-        def inflate_metadata?(type, inflater)
+        def inflate_metadata?(type)
           header = PngMetadataHeader.new(type)
-          consume = ->(buffer) { consume_metadata?(header, inflater, buffer) } # : ^(String) -> bool
-          yield(consume) && header.complete? && (!header.compressed? || inflater.finished?)
+          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || @inflater&.finished? == true)
         end
 
-        def consume_metadata?(header, inflater, buffer)
+        def consume_metadata?(header, buffer)
           offset = header.text_offset(buffer)
           return false if header.invalid?
           return true unless offset && header.compressed?
 
+          inflater = (@inflater ||= Zlib::Inflate.new)
           inflate_slice?(inflater, buffer.byteslice(offset..).to_s)
         end
 
