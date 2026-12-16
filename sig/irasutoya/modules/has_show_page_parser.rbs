@@ -12,8 +12,9 @@ module Irasutoya
 
       def self.parse_detail: (_DetailParser, untyped, String) -> detail
 
-      module Methods
+      module Methods : HasDocumentFetcher::Methods
         def parse_show_page: (document: untyped, ?url: String?) -> detail
+        private def load_detail: (String) -> Irasuto
       end
 
       module PrivateMethods

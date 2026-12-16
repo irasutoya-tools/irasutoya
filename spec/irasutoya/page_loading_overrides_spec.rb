@@ -45,6 +45,27 @@ RSpec.describe 'Page loading overrides' do
         .and(have_attributes(url: detail_url, title: 'Custom title', description: 'Custom description',
                              image_urls: image_urls, categories: [], published_on: nil))
     end
+
+    it 'passes the final document URL to URL-aware parser overrides' do
+      final_url = 'https://www.irasutoya.com/search/post.html'
+      html = <<~HTML
+        <div class="post">
+          <div class="title"><h2>Cat</h2></div>
+          <div class="entry"><img src="cat.png"></div>
+          <div class="category"><a rel="tag" href="label/Cats">Cats</a></div>
+        </div>
+      HTML
+      redirected_document = Nokogiri::HTML.parse(html, final_url)
+      allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(redirected_document)
+      receiver.define_singleton_method(:parse_show_page) do |document:, url:|
+        super(document: document, url: url).merge(description: url)
+      end
+
+      expect(illustration).to have_attributes(
+        url: detail_url, description: final_url, image_url: 'https://www.irasutoya.com/search/cat.png'
+      )
+      expect(illustration.categories.map(&:list_url)).to eq(['https://www.irasutoya.com/search/label/Cats'])
+    end
   end
 
   shared_examples 'detail post validation' do
@@ -255,19 +276,6 @@ RSpec.describe 'Page loading overrides' do
 
       expect { receiver.from_url('https://www.irasutoya.com:bad/post.html') }
         .to raise_error(ArgumentError, 'Invalid Irasutoya page URL')
-    end
-
-    it 'passes the final document URL to URL-aware parser overrides' do
-      final_url = 'https://www.irasutoya.com/2026/11/post.html'
-      expected_document = Nokogiri::HTML.parse('<html></html>', final_url)
-      allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(expected_document)
-      receiver.define_singleton_method(:parse_show_page) do |document:, url:|
-        raise 'Unexpected document' unless document.equal?(expected_document)
-
-        { title: 'Saved post', description: '', image_urls: [URI.join(url, 'image.png').to_s] }
-      end
-
-      expect(receiver.from_url(detail_url).image_url).to eq('https://www.irasutoya.com/2026/11/image.png')
     end
 
     it 'resolves relative images against the fetched document URL while retaining the requested URL' do
