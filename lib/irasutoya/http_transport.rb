@@ -130,7 +130,33 @@ module Irasutoya
   end
 
   module EncodedResponseBody
-    def self.read(http, response, max_bytes)
+    def self.decoder_for(response)
+      return unless response.decode_content && !response['content-range']
+
+      case response['content-encoding']&.downcase
+      when 'gzip', 'x-gzip' then GzipResponse
+      when 'deflate' then DeflateResponse
+      end
+    end
+
+    def self.read(http, response, decoder, max_bytes, &)
+      inflater = Zlib::Inflate.new(decoder.window_bits)
+      response.decode_content = false
+      read_chunks(http, response, max_bytes) { |chunk| decoder.inflate_chunk(inflater, chunk, &) }
+      inflater.finish if response.class.body_permitted? && !inflater.finished?
+    rescue Zlib::Error
+      http.finish
+      raise
+    ensure
+      inflater&.close
+    end
+
+    def self.update_headers(response, bytes)
+      response.delete('content-encoding')
+      response['content-length'] = bytes.to_s if response['content-length']
+    end
+
+    def self.read_chunks(http, response, max_bytes)
       bytes = 0
       response.read_body do |chunk|
         bytes += chunk.bytesize
@@ -142,32 +168,16 @@ module Irasutoya
         yield chunk
       end
     end
+
+    private_class_method :read_chunks
   end
 
   module GzipResponse
-    def self.encoded?(response)
-      encoding = response['content-encoding']&.downcase
-      response.decode_content && !response['content-range'] && %w[gzip x-gzip].include?(encoding)
+    def self.window_bits
+      Zlib::MAX_WBITS + 16
     end
 
-    def self.read(http, response, max_bytes, &)
-      inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 16)
-      response.decode_content = false
-      EncodedResponseBody.read(http, response, max_bytes) { |chunk| inflate_chunk(http, inflater, chunk, &) }
-      inflater.finish if response.class.body_permitted? && !inflater.finished?
-      response.delete('content-encoding')
-    ensure
-      inflater&.close
-    end
-
-    def self.inflate_chunk(http, inflater, chunk, &)
-      inflate_members(inflater, chunk, &)
-    rescue Zlib::Error
-      http.finish
-      raise
-    end
-
-    def self.inflate_members(inflater, chunk, &)
+    def self.inflate_chunk(inflater, chunk, &)
       offset = 0
       slice_size = 32
       while (input = chunk.byteslice(offset, slice_size)) && !input.empty?
@@ -187,23 +197,13 @@ module Irasutoya
       inflater.total_in - consumed_before
     end
 
-    private_class_method :inflate_chunk, :inflate_members, :inflate_slice
+    private_class_method :inflate_slice
   end
 
   module DeflateResponse
-    def self.encoded?(response)
-      response.decode_content && !response['content-range'] && response['content-encoding']&.downcase == 'deflate'
-    end
-
-    def self.read(http, response, max_bytes, &)
+    def self.window_bits
       # Match Net::HTTP's zlib and gzip autodetection.
-      inflater = Zlib::Inflate.new(Zlib::MAX_WBITS + 32)
-      response.decode_content = false
-      EncodedResponseBody.read(http, response, max_bytes) { |chunk| inflate_chunk(inflater, chunk, &) }
-      inflater.finish if response.class.body_permitted? && !inflater.finished?
-      response.delete('content-encoding')
-    ensure
-      inflater&.close
+      Zlib::MAX_WBITS + 32
     end
 
     def self.inflate_chunk(inflater, chunk)
@@ -220,8 +220,6 @@ module Irasutoya
 
       raise Zlib::DataError, 'Trailing bytes after deflate stream'
     end
-
-    private_class_method :inflate_chunk
   end
 
   class SessionWaiters
@@ -286,15 +284,14 @@ module Irasutoya
 
     def stream_body(http, response, max_bytes)
       bytes = 0
-      gzip = GzipResponse.encoded?(response)
-      deflate = DeflateResponse.encoded?(response)
-      read_response_body(http, response, gzip, deflate, max_bytes) do |chunk|
+      decoder = EncodedResponseBody.decoder_for(response)
+      read_response_body(http, response, decoder, max_bytes) do |chunk|
         bytes += chunk.bytesize
         abort_download(http, max_bytes) if bytes > max_bytes
 
         deliver_chunk(http) { yield chunk }
       end
-      response['content-length'] = bytes.to_s if (gzip || deflate) && response['content-length']
+      EncodedResponseBody.update_headers(response, bytes) if decoder
       bytes
     end
 
@@ -310,18 +307,17 @@ module Irasutoya
       raise
     end
 
-    def read_response_body(http, response, gzip, deflate, max_bytes, &)
+    def read_response_body(http, response, decoder, max_bytes, &)
       socket = response.instance_variable_get(:@socket)
-      return read_payload(http, response, gzip, deflate, max_bytes, &) unless response.chunked? && socket
+      return read_payload(http, response, decoder, max_bytes, &) unless response.chunked? && socket
 
       socket.extend(ChunkedReadGuard).with_chunk_framing_budget do
-        read_payload(http, response, gzip, deflate, max_bytes, &)
+        read_payload(http, response, decoder, max_bytes, &)
       end
     end
 
-    def read_payload(http, response, gzip, deflate, max_bytes, &)
-      return GzipResponse.read(http, response, max_bytes, &) if gzip
-      return DeflateResponse.read(http, response, max_bytes, &) if deflate
+    def read_payload(http, response, decoder, max_bytes, &)
+      return EncodedResponseBody.read(http, response, decoder, max_bytes, &) if decoder
 
       response.read_body(&)
     end

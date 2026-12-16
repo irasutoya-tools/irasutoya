@@ -16,7 +16,7 @@ RSpec.describe Irasutoya.const_get(:GzipResponse) do
       end
 
       decoded = ''.b
-      described_class.send(:inflate_members, inflater, chunk) { |output| decoded << output }
+      described_class.inflate_chunk(inflater, chunk) { |output| decoded << output }
 
       expect(decoded).to eq('x' * count)
       expect(submitted_bytes).to be <= chunk.bytesize * 2

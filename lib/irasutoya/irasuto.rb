@@ -237,14 +237,6 @@ module Irasutoya
         load_detail(url)
       end
 
-      def load_detail(url)
-        PageLoader.load_detail(
-          url,
-          fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-          parse: method(:parse_show_page)
-        )
-      end
-
       def alternate_url(entry, require_post_path: false)
         links = entry&.[]('link')
         return nil unless links.is_a?(Array)
