@@ -713,6 +713,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
   lossless_frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
 
+  [2, 3].each do |method|
+    pair = 'ALPH' + [2, method, 64].pack('VCC') + vp8_chunk
+    frame = ("\0" * 16) + pair
+    {
+      'still' => alpha_header + pair,
+      'animation' => animation_header.sub("\x02", "\x12") + 'ANMF' + [frame.bytesize].pack('V') + frame
+    }.each do |kind, chunks|
+      it "rejects a WebP #{kind} with reserved alpha compression method #{method} before checking libwebp" do
+        body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(webp_loader).not_to receive(:available?)
+        end
+      end
+    end
+  end
+
   it 'saves a WebP animation with an ancillary chunk before its frame' do
     chunks = animation_header + 'TEST' + [1].pack('V') + "x\0" + lossless_frame
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -726,9 +743,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  { 'paired image data' => '', 'an ancillary chunk before VP8' => 'TEST' + [1].pack('V') + "x\0" }.each do |kind, extra|
+  # Compressed ALPH uses the VP8L bitstream without its five-byte image header.
+  compressed_alpha = "\x01" + vp8l_chunk.byteslice(13, vp8l_chunk.unpack1('@4V') - 5)
+  compressed_chunk = 'ALPH' + [compressed_alpha.bytesize].pack('V') + compressed_alpha + "\0"
+  {
+    'paired image data' => alpha_chunk,
+    'an ancillary chunk before VP8' => alpha_chunk + 'TEST' + [1].pack('V') + "x\0",
+    'filtered uncompressed alpha' => 'ALPH' + [2, 4, 64].pack('VCC'),
+    'losslessly compressed alpha' => compressed_chunk
+  }.each do |kind, alpha|
     it "validates a lossy WebP with transparency and #{kind} before replacing the destination" do
-      chunks = alpha_header + alpha_chunk + extra + vp8_chunk
+      chunks = alpha_header + alpha + vp8_chunk
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]

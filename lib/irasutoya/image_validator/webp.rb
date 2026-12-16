@@ -94,9 +94,9 @@ module Irasutoya
         end
 
         def webp_alpha_frame_valid?(file, length, end_offset, dimensions)
-          return false if length <= 1
-
           alpha_offset = file.pos
+          return false unless webp_alpha_header_valid?(file, length)
+
           file.seek(alpha_offset + length + (length % 2))
           frame = read_webp_reconstruction_chunk(file, end_offset)
           return false unless frame && frame[0] == 'VP8 '
@@ -105,6 +105,13 @@ module Irasutoya
             file.seek(alpha_offset)
             webp_alpha_chunks(width, height, file.read(length).to_s)
           end
+        end
+
+        def webp_alpha_header_valid?(file, length)
+          return false if length <= 1
+
+          header = file.read(1).getbyte(0)
+          !header.nil? && (header & 0x03) <= 1
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
