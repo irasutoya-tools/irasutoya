@@ -114,6 +114,20 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect_bounded_metadata_reads(png_chunk('iTXt', header + Zlib.deflate('text')))
     end
 
+    it 'creates only the IDAT inflater for uncompressed iTXt, including a split header' do
+      short = png_chunk('iTXt', "a\0\0\0\0\0b")
+      split = png_chunk('iTXt', "Title\0\0\0en\0#{'a' * metadata_slice_size}\0text")
+      expect(Zlib::Inflate).to receive(:new).once.and_call_original
+
+      expect_bounded_metadata_reads(short + split)
+    end
+
+    it 'rejects uncompressed iTXt with an invalid CRC' do
+      chunk = png_chunk('iTXt', "a\0\0\0\0\0b")
+      chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+      expect(valid_image?(image_with_metadata(chunk))).to be(false)
+    end
+
     it 'rejects iTXt without the translated keyword delimiter' do
       chunk = png_chunk('iTXt', "Title\0\0\xffen\0".b + ('a' * metadata_slice_size))
       expect(valid_image?(image_with_metadata(chunk))).to be(false)

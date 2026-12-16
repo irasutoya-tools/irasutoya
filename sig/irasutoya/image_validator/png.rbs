@@ -48,11 +48,12 @@ module Irasutoya
 
       class PngMetadata
         @remaining: Integer
+        @inflater: Zlib::Inflate?
 
         def initialize: (Integer limit) -> void
         def valid?: (String type) { (^(String) -> bool) -> bool } -> bool
-        private def inflate_metadata?: (String type, Zlib::Inflate inflater) { (^(String) -> bool) -> bool } -> bool
-        private def consume_metadata?: (PngMetadataHeader header, Zlib::Inflate inflater, String buffer) -> bool
+        private def inflate_metadata?: (String type) { (^(String) -> bool) -> bool } -> bool
+        private def consume_metadata?: (PngMetadataHeader header, String buffer) -> bool
         private def inflate_slice?: (Zlib::Inflate inflater, String data) -> bool
       end
 
