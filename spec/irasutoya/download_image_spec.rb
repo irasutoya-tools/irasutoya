@@ -1526,14 +1526,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.chmod(0o600, path)
-      filesystem = Irasutoya.const_get(:PosixFilesystem)
-      allow(filesystem).to receive(:openat).and_call_original
-      flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
-      expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
-                                            .and_wrap_original do |open, *args|
-        File.unlink(path)
-        open.call(*args)
-      end
+      before_destination_write(path) { File.unlink(path) }
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
@@ -1545,6 +1538,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   ensure
     File.umask(previous_umask)
+  end
+
+  it 'rejects a destination replaced by a symbolic link just before opening it for writing' do
+    self.image_urls = ['https://images.example/image.png']
+    allow(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+
+    with_destination do |path, dir|
+      original = File.join(dir, 'original.png')
+      before_destination_write(path) do
+        File.rename(path, original)
+        File.symlink(original, path)
+      end
+
+      expect { illustration.download_image(path) }
+        .to raise_error(ArgumentError, 'Image download destination must be a regular file')
+      expect(File.readlink(path)).to eq(original)
+      expect(File.binread(original)).to eq('existing image')
+      expect(Dir.children(dir)).to match_array(%w[image.png original.png])
+    end
   end
 
   it 'updates the target of a relative symbolic link while preserving the link' do
@@ -1920,6 +1932,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   attr_accessor :image_urls
+
+  def before_destination_write(path)
+    require 'irasutoya/posix_filesystem'
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    allow(filesystem).to receive(:openat).and_call_original
+    flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
+    expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
+                                          .and_wrap_original do |open, *args|
+      yield
+      open.call(*args)
+    end
+  end
 
   def expect_pipe_destination_rejected(destination, pipe)
     self.image_urls = ['http://images.example/image.png']
