@@ -87,8 +87,7 @@ module Irasutoya
           return false unless code_size && (2..8).cover?(code_size)
 
           validator = GifLzwValidator.new(code_size, pixel_count, palette_entries)
-          file.sub_blocks_valid? { |block| return false unless validator.consume_block?(block) } &&
-            validator.complete?
+          file.sub_blocks_valid?(validator) && validator.complete?
         end
 
         def gif_color_table_entries(file, flags)
@@ -119,12 +118,12 @@ module Irasutoya
           @buffer.byteslice(@offset - size, size)
         end
 
-        def sub_blocks_valid?
+        def sub_blocks_valid?(validator = nil)
           while (size = getbyte)
             return true if size.zero?
             return false unless skip?(size)
 
-            yield @buffer.byteslice(@offset - size, size).to_s if block_given?
+            return false if validator && !validator.consume_block?(@buffer, @offset - size, @offset)
           end
           false
         end
@@ -163,14 +162,16 @@ module Irasutoya
           reset_dictionary
         end
 
-        def consume_block?(block)
-          return true if @ended
+        def consume_block?(buffer, offset, limit)
+          while offset < limit && !@ended
+            byte = buffer.getbyte(offset)
+            return false unless byte
 
-          block.each_byte do |byte|
             @pending_bits |= byte << @pending_count
             @pending_count += 8
             return false unless consume_pending_codes?
-            break if @ended
+
+            offset += 1
           end
           true
         end
