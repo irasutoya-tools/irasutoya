@@ -265,6 +265,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(allocations).to be < 20_000
     end
 
+    it 'decodes one-byte image sub-blocks across reads without allocating a string per payload' do
+      screen = 'GIF89a' + [200, 200, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6)
+      descriptor = ',' + [0, 0, 200, 200, 0, 2].pack('v4C2')
+      # Each repetition encodes four clear-code/literal-zero pairs in three one-byte sub-blocks.
+      blocks = "\x01\x04\x01\x41\x01\x10" * 10_000
+      bytes = screen + descriptor + blocks + "\x01\x05\x00;"
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+    end
+
     it 'skips a comment payload spanning two reads' do
       expect(valid_image?(padded_comment(2) + "\x03abc\x00" + frame)).to be(true)
     end
