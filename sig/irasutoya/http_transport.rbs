@@ -45,22 +45,24 @@ module Irasutoya
     def parse_proxy: (URI::HTTP, untyped) -> URI::Generic?
   end
 
+  type response_decoder = singleton(GzipResponse) | singleton(DeflateResponse)
+
   module EncodedResponseBody
-    def self.read: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
+    def self.decoder_for: (Net::HTTPResponse) -> response_decoder?
+    def self.read: (Net::HTTP, Net::HTTPResponse, response_decoder, Integer) { (String) -> void } -> void
+    def self.update_headers: (Net::HTTPResponse, Integer) -> void
+    private def self.read_chunks: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
   end
 
   module GzipResponse
-    def self.encoded?: (Net::HTTPResponse) -> bool
-    def self.read: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
-    private def self.inflate_chunk: (Net::HTTP, Zlib::Inflate, String) { (String) -> void } -> void
-    private def self.inflate_members: (Zlib::Inflate, String) { (String) -> void } -> void
+    def self.window_bits: () -> Integer
+    def self.inflate_chunk: (Zlib::Inflate, String) { (String) -> void } -> void
     private def self.inflate_slice: (Zlib::Inflate, String) { (String) -> void } -> Integer
   end
 
   module DeflateResponse
-    def self.encoded?: (Net::HTTPResponse) -> bool
-    def self.read: (Net::HTTP, Net::HTTPResponse, Integer) { (String) -> void } -> void
-    private def self.inflate_chunk: (Zlib::Inflate, String) { (String) -> void } -> void
+    def self.window_bits: () -> Integer
+    def self.inflate_chunk: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
   type origin = [Integer, String?, String?, Integer?, String?]
@@ -90,8 +92,8 @@ module Irasutoya
     private
 
     def deliver_chunk: (Net::HTTP) { () -> void } -> void
-    def read_response_body: (Net::HTTP, Net::HTTPResponse, bool, bool, Integer) { (String) -> void } -> void
-    def read_payload: (Net::HTTP, Net::HTTPResponse, bool, bool, Integer) { (String) -> void } -> void
+    def read_response_body: (Net::HTTP, Net::HTTPResponse, response_decoder?, Integer) { (String) -> void } -> void
+    def read_payload: (Net::HTTP, Net::HTTPResponse, response_decoder?, Integer) { (String) -> void } -> void
     def abort_download: (Net::HTTP, Integer) -> bot
   end
 
