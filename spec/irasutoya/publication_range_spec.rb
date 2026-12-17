@@ -10,6 +10,16 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     stub_html(http, File.read("spec/files/publication_feed_#{page}.json"), path: path, content_type: 'application/json')
   end
 
+  def publication_entries(timestamps)
+    timestamps.map.with_index do |timestamp, index|
+      {
+        'title' => { '$t' => timestamp },
+        'published' => { '$t' => timestamp },
+        'link' => [{ 'rel' => 'alternate', 'href' => "https://www.irasutoya.com/2020/01/post#{index}.html" }]
+      }
+    end
+  end
+
   it 'yields trusted links in feed order across pages within the Japan-local date boundaries' do
     http = stub_page_http
     stub_feed(http, 'first', index: 1)
@@ -31,6 +41,18 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
 
     expect { described_class.recent(limit: 51) }.to raise_error(ArgumentError)
     expect(described_class.each_published_between(**bounds).count).to eq(3)
+  end
+
+  it 'skips invalid clock times and offsets while preserving feed order' do
+    first = '2019-12-31T10:00:00-05:00'
+    last = '2020-02-01T00:59:59.999+10:00'
+    timestamps = [
+      first, '2020-01-01T24:00:00Z', '2020-01-01T00:00:00+99:00',
+      '2020-01-01T00:00:00+09:60', '2020-01-01T00:00:00-24:00', last
+    ]
+    allow(described_class).to receive(:summary_feed).and_return({ 'entry' => publication_entries(timestamps) })
+
+    expect(described_class.each_published_between(**bounds).map(&:title)).to eq([first, last])
   end
 
   it 'fetches nothing until enumeration and stops on the first page when enough links are found' do
@@ -97,13 +119,7 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
       'start-index' => 1
     }
     timestamps = ['2020-01-13T15:00:00Z', '2019-12-31T15:00:00Z', '2019-12-31T14:59:59Z']
-    entries = timestamps.map.with_index do |timestamp, index|
-      {
-        'title' => { '$t' => timestamp },
-        'published' => { '$t' => timestamp },
-        'link' => [{ 'rel' => 'alternate', 'href' => "https://www.irasutoya.com/2020/01/post#{index}.html" }]
-      }
-    end
+    entries = publication_entries(timestamps)
     expect(described_class).to receive(:summary_feed).with(100, pagination).and_return({ 'entry' => entries })
 
     from = Date.new(2020, 1, 1, Date::GREGORIAN)

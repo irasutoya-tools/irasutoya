@@ -92,8 +92,8 @@ module Irasutoya
         def valid_chunk?: (String chunk) -> bool
         private def consume_samples: (String chunk, Integer position) -> Integer?
         private def valid_samples?: (String samples) -> bool
-        private def consume_up?: (String samples) -> bool
-        private def skip_unchanged: (String samples, Integer position) -> Integer
+        private def consume_sub_or_up?: (String samples) -> bool
+        private def consume_zero_run: (String samples, Integer position) -> Integer
         private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
         private def start_pass: -> void
         private def consume_filtered_byte?: (Integer byte) -> bool

@@ -34,13 +34,15 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect(http).to have_received(:request_get).with('/2014/03/blog-post_5924.html').twice
     end
 
-    it 'loads the post without a publish date when the calendar date is invalid' do
-      html = File.read('spec/files/show.html').sub('2014/12/09</span>', '2014/02/30</span>')
-      stub_html(stub_page_http, html)
+    %w[2014/02/30 2024/01/123 12024/01/12].each do |date|
+      it "loads the post without a publish date for #{date}" do
+        html = File.read('spec/files/show.html').sub('2014/12/09</span>', "#{date}</span>")
+        stub_html(stub_page_http, html)
 
-      illustration = described_class.from_url('https://www.irasutoya.com/2014/03/blog-post_5924.html')
+        illustration = described_class.from_url('https://www.irasutoya.com/2014/03/blog-post_5924.html')
 
-      expect(illustration).to have_attributes(title: '太った少年のイラスト（肥満）', published_on: nil)
+        expect(illustration).to have_attributes(title: '太った少年のイラスト（肥満）', published_on: nil)
+      end
     end
 
     it 'trims relative image sources and skips blank sources in document order' do
@@ -122,6 +124,13 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         has_multiple_images: false,
         published_on: nil
       )
+    end
+
+    it 'rejects a post with an image and only Unicode whitespace in the title' do
+      stub_page('show_with_blank_title.html')
+
+      expect { described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html') }
+        .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
     end
 
     it 'rejects a titled post with only missing or blank image sources even when another entry has an image' do
@@ -567,6 +576,14 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
 
       it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
       it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
+
+      it 'refreshes once when the selected title contains only Unicode whitespace' do
+        stub_html(page_http, File.read('spec/files/show_with_blank_title.html'), path: missing_path)
+        expect(page_http).to receive(:request_get).with(missing_path).once.ordered
+        expect_feed_refresh
+
+        expect(described_class.random.url).to eq(show_url)
+      end
 
       it 'loads the refreshed selection within the original deadline after a redirect to a listing' do
         allow(Timeout).to receive(:timeout).and_call_original

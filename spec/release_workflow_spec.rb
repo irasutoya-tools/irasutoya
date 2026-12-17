@@ -341,6 +341,10 @@ RSpec.describe 'Release workflow' do
       --> A visible release note.
     MARKDOWN
     'a heading with text' => "### Fixes\n",
+    'a heading with text and a comment' => "### Fixes <!-- internal note -->\n",
+    'a heading with text between comments' => "### <!-- draft --> Fixes <!-- internal note -->\n",
+    'a heading with a comment in inline code' => "### `<!-- TODO -->`\n",
+    'a comment-only heading inside a fenced example' => "```markdown\n### <!-- TODO -->\n```\n",
     'a literal thematic break inside an HTML container' => "<div>\n---\n</div>\n",
     'a literal reference definition inside an HTML container' => "<div>\n[project]: https://example.com\n</div>\n",
     'heading syntax inside a fenced example' => "```markdown\n###\n```\n",
@@ -625,6 +629,9 @@ RSpec.describe 'Release workflow' do
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
     'an empty heading only' => "## [2.0.5] - 2026-12-01\n\n###\n",
+    'a comment-only heading' => "## [2.0.5] - 2026-12-01\n### <!-- TODO -->\n",
+    'a quoted heading with only comments and closing markers' =>
+      "## [2.0.5] - 2026-12-01\n> ### <!-- TODO --> <!-- draft --> ###\n",
     'empty headings with closing markers' => "## [2.0.5] - 2026-12-01\n\n # #\n   ######\t###  \n",
     'empty headings in containers' => "## [2.0.5] - 2026-12-01\n\n> ###\n\n- ###\n",
     'empty and whitespace-only code fences' =>

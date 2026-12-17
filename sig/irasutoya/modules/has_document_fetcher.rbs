@@ -3,7 +3,6 @@ module Irasutoya
     module HasDocumentFetcher
       extend DualLevel::ClassMethods
 
-      TRUSTED_HOST: String
       FETCH_TIMEOUT: Integer
       MAX_HTML_BYTES: Integer
 
