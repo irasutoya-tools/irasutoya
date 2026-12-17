@@ -209,7 +209,7 @@ module Irasutoya
       end
 
       def search_url(query)
-        "https://www.irasutoya.com/search?q=#{CGI.escape query}"
+        "#{SITE_ORIGIN}/search?q=#{CGI.escape query}"
       end
 
       def validate_input_url(url)

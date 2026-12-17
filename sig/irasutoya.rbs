@@ -1,0 +1,3 @@
+module Irasutoya
+  SITE_ORIGIN: URI::HTTPS
+end
