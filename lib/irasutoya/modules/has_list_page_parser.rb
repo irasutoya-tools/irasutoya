@@ -52,7 +52,7 @@ module Irasutoya
             script = box.at_css('.boxim a script')
             thumbnail_call = %r{\bdocument\.write\(\s*bp_thumbnail_resize\(\s*(["'])(https?://[^"'\s\\]+)\1\s*,}
             url = script&.text&.[](thumbnail_call, 2)
-            url if url && URI.parse(url).host
+            url if url && !URI.parse(url).host.to_s.empty?
           rescue URI::InvalidURIError
             nil
           end
