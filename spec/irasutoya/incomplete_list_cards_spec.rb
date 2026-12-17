@@ -5,7 +5,10 @@ RSpec.describe 'Listings with incomplete result cards' do
     [
       ['Kitten', 'https://www.irasutoya.com/2018/09/kitten.html', 'https://example.com/kitten.png'],
       ['Mouse', 'https://www.irasutoya.com/2018/09/mouse.html', 'https://example.com/mouse.png'],
-      ['Bird', 'https://www.irasutoya.com/2018/09/bird.html', nil]
+      ['Bird', 'https://www.irasutoya.com/2018/09/bird.html', nil],
+      ['Duck', 'https://www.irasutoya.com/2018/09/duck.html', nil],
+      ['Goat', 'https://www.irasutoya.com/2018/09/goat.html', nil],
+      ['Seal', 'https://www.irasutoya.com/2018/09/seal.html', nil]
     ]
   end
 

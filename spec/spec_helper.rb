@@ -29,14 +29,14 @@ module PageFixtures
     request.and_yield(response).and_return(response)
   end
 
-  def stub_page_http
-    http = Net::HTTP.new('www.irasutoya.com', 443, nil)
+  def stub_page_http(host: 'www.irasutoya.com')
+    http = Net::HTTP.new(host, 443, nil)
     allow(http).to receive(:start) do
       allow(http).to receive(:started?).and_return(true)
       http
     end
     allow(http).to receive(:finish)
-    allow(Net::HTTP).to receive(:new).with('www.irasutoya.com', 443, any_args).and_return(http)
+    allow(Net::HTTP).to receive(:new).with(host, 443, any_args).and_return(http)
     http
   end
 end

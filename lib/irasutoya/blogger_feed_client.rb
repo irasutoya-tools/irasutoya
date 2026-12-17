@@ -5,12 +5,11 @@ require 'uri'
 
 module Irasutoya
   module BloggerFeedClient
-    SUMMARY_URL = 'https://www.irasutoya.com/feeds/posts/summary'
     MAX_FEED_BYTES = 1024 * 1024
 
     class << self
       def get(query)
-        url = "#{SUMMARY_URL}?#{URI.encode_www_form(query)}"
+        url = "#{SITE_ORIGIN}/feeds/posts/summary?#{URI.encode_www_form(query)}"
         body, = ResponseFetcher.get(url, max_bytes: MAX_FEED_BYTES, follow_redirects: false)
         decode_feed(query['alt'] == 'json-in-script' ? jsonp_payload(body) : body)
       end

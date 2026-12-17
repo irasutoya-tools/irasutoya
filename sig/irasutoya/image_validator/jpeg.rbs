@@ -9,15 +9,20 @@ module Irasutoya
         @file: image_io
 
         @chunk: String
+        @lossless: bool
+        @component_ids: Array[Integer]
         attr_accessor offset: Integer
 
         def initialize: (image_io file) -> void
         def scan_chunk: () -> String?
         def getbyte: () -> Integer?
         def marker_code: () -> Integer?
-        def segment_length: () -> Integer?
+        def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def accept_frame?: (Integer marker, String segment) -> bool
+        def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
+        private def jpeg_frame_valid?: (String segment) -> bool
         private def exhausted?: () -> bool
       end
 
@@ -25,13 +30,11 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_decode_valid?: (image_io file, Integer marker) -> bool
       private def self.read_jpeg_frame: (ScanBuffer buffer) -> [Integer, Integer]?
-      private def self.jpeg_scans_valid?: (ScanBuffer buffer, Integer frame_marker) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment, Integer frame_marker) -> Integer?
+      private def self.jpeg_scans_valid?: (ScanBuffer buffer) -> bool
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment) -> Integer?
       private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
-      private def self.jpeg_frame_valid?: (String segment) -> bool
-      private def self.jpeg_scan_header_valid?: (String segment, Integer frame_marker) -> bool
       private def self.read_jpeg_scan: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_scan_data?: (String chunk, Range[Integer] range) -> bool
     end
