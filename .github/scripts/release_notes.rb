@@ -20,7 +20,11 @@ HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
 HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
-EMPTY_ATX_HEADING = /\A {0,3}\#{1,6}(?:[ \t]+\#+)?[ \t]*\r?\n?\z/
+EMPTY_ATX_HEADING = /
+  \A[ ]{0,3}\#{1,6}(?=[ \t]|\r?\n?\z)
+  (?:[ \t]*(?><!--.*?-->))*
+  (?:[ \t]+\#+)?[ \t]*\r?\n?\z
+/x
 SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
 QUOTE_MARKER = / {0,3}>[ \t]?/
