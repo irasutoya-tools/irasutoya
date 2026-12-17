@@ -466,16 +466,16 @@ module Irasutoya
 
         def valid_samples?(samples)
           return consume_unfiltered?(samples) if @filter.zero?
-          return consume_up?(samples) if @filter == 2
+          return consume_sub_or_up?(samples) if @filter == 1 || @filter == 2
 
           samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
         end
 
-        def consume_up?(samples)
+        def consume_sub_or_up?(samples)
           position = 0
           while (byte = samples.getbyte(position))
             if byte.zero?
-              position = skip_unchanged(samples, position)
+              position = consume_zero_run(samples, position)
             else
               return false unless consume_filtered_byte?(byte)
 
@@ -485,10 +485,12 @@ module Irasutoya
           true
         end
 
-        # Zero residuals leave the validated bytes in @previous unchanged.
-        def skip_unchanged(samples, position)
+        def consume_zero_run(samples, position)
           changed = samples.index(/[^\x00]/n, position) || samples.bytesize
-          @offset += changed - position
+          length = changed - position
+          # Sub repeats zero or a validated full byte, also valid with padding. Up keeps the previous bytes.
+          @previous << (@left.chr * length) if @filter == 1
+          @offset += length
           changed
         end
 
@@ -521,7 +523,7 @@ module Irasutoya
           # Up predicts zero throughout the first row of each pass.
           @filter = filter == 2 && @previous.empty? ? 0 : filter
           @left = @upper_left = 0
-          @previous.clear if filter.zero?
+          @previous.clear if @filter <= 1
           @offset = 1
         end
 

@@ -11,6 +11,7 @@ require 'irasutoya/feed_count_cache'
 require 'irasutoya/irasuto'
 require 'irasutoya/irasuto_link'
 require 'irasutoya/version'
+require 'uri'
 require 'cgi'
 require 'json'
 require 'open-uri'
@@ -18,4 +19,6 @@ require 'net/http'
 require 'nokogiri'
 
 module Irasutoya
+  SITE_ORIGIN = URI::HTTPS.build(host: 'www.irasutoya.com').freeze
+  private_constant :SITE_ORIGIN
 end

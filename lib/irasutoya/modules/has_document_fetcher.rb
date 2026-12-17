@@ -10,12 +10,11 @@ module Irasutoya
     module HasDocumentFetcher
       include Irasutoya::Modules::DualLevel
 
-      TRUSTED_HOST = 'www.irasutoya.com'
       FETCH_TIMEOUT = 10
       MAX_HTML_BYTES = 4 * 1024 * 1024
 
       def self.trusted_page_origin?(uri)
-        uri.is_a?(URI::HTTP) && uri.host&.casecmp?(TRUSTED_HOST) == true &&
+        uri.is_a?(URI::HTTP) && uri.host&.casecmp?(SITE_ORIGIN.host) == true &&
           uri.port == uri.default_port && uri.userinfo.nil?
       end
 
@@ -23,7 +22,7 @@ module Irasutoya
         uri = URI.parse(url)
         return unless uri.is_a?(URI::HTTP) && trusted_page_origin?(uri)
 
-        "https://#{TRUSTED_HOST}#{uri.request_uri}"
+        "#{SITE_ORIGIN}#{uri.request_uri}"
       rescue URI::Error
         nil
       end
@@ -133,7 +132,7 @@ module Irasutoya
         def trusted_page_uri(uri)
           raise ArgumentError, 'Untrusted Irasutoya page URL' unless HasDocumentFetcher.trusted_page_origin?(uri)
 
-          URI::HTTPS.build(host: TRUSTED_HOST, path: uri.path, query: uri.query)
+          URI::HTTPS.build(host: SITE_ORIGIN.host, path: uri.path, query: uri.query)
         end
 
         def redirect(uri, response, document)

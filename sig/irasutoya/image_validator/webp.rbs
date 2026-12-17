@@ -12,6 +12,7 @@ module Irasutoya
       private def self.webp_chunks_valid?: (WebpChunkReader file, Integer end_offset, ?dimensions: [Integer, Integer]?) -> bool
       private def self.webp_chunk_result: (WebpChunkReader file, Integer end_offset, [Integer, Integer]? dimensions, has_image: bool) -> bool?
       private def self.webp_alpha_frame_valid?: (WebpChunkReader file, Integer length, Integer end_offset, [Integer, Integer]? dimensions) -> bool
+      private def self.webp_alpha_header_valid?: (WebpChunkReader file, Integer length) -> bool
       private def self.read_webp_reconstruction_chunk: (WebpChunkReader file, Integer end_offset) -> [String, Integer, Integer]?
       private def self.webp_frame_valid?: (WebpChunkReader file, [String, Integer, Integer] chunk, [Integer, Integer]? dimensions) ?{ () -> String } -> bool
       private def self.webp_frame_data: (String payload, String type, [Integer, Integer] dimensions) ?{ () -> String } -> String

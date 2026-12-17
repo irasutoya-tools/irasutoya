@@ -381,11 +381,52 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG restart intervals' do
+    let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    [2, 3, 5].each do |length|
+      it "rejects a DRI segment of length #{length} before the frame" do
+        segment = [0xffdd, length].pack('nn') + ("\0" * (length - 2))
+        expect(valid_image?(jpeg.insert(2, segment))).to be(false)
+      end
+    end
+
+    it 'accepts a DRI segment with a two-byte interval' do
+      expect(valid_image?(jpeg.insert(2, [0xffdd, 4, 4].pack('nnn')))).to be(true)
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'rejects an undefined scan component after the first selector without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'matches selectors by declared ID even when the frame has only one component' do
+      frame.setbyte(12, 255)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(frame + scan_header + "\x11\xff\xd9".b)).to be(false)
+      scan_header.setbyte(5, 255)
+      expect(valid_image?(frame + scan_header + "\x11\xff\xd9".b)).to be(true)
+    end
+
+    it 'checks component IDs in later progressive scans without TurboJPEG' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(bytes.rindex("\xff\xda".b) + 5, 255)
+      expect(valid_image?(bytes)).to be(false)
+    end
 
     it 'buffers 400,000 comments before the first frame without allocating a string per comment' do
       comments = "\xff\xfe\x00\x03a".b * 400_000
@@ -590,6 +631,34 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'resets the predictor between consecutive unfiltered Adam7 passes' do
       rows = [0, 1, 0, 1, 2, 1, 2, 255].pack('C*')
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+    end
+
+    it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
+      width = 32_768
+      first = "\0" * (width + 1)
+      sub = "\x01\x01".b + ("\0" * (width - 1))
+      sub.setbyte(width - 3, 255)
+      sub.setbyte(width - 1, 1)
+      up = "\x02".b + ("\0" * width)
+      up.setbyte(width - 4, 255)
+      up.setbyte(width - 2, 1)
+      up.setbyte(width, 255)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:unfilter).exactly(6).times.and_call_original
+
+      expect(valid_image?(indexed_png(width, 3, first + sub + up))).to be(true)
+    end
+
+    it 'rejects an invalid Sub index reconstructed after a run of nonzero samples' do
+      scanline = "\x01\x01" + ("\0" * 32_766) + "\x01"
+      expect(valid_image?(indexed_png(32_768, 1, scanline))).to be(false)
+    end
+
+    it 'retains a repeated packed Sub byte including its padding for the next Up row' do
+      rows = [1, 0x11, 0, 0, 2, 0, 0, 0x0e].pack('C*')
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 0x0f)
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(false)
     end
 
     it 'reuses unchanged samples across inflater chunks and retains changes for the next row' do
