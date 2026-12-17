@@ -43,6 +43,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  context 'when reconstructing WebP frames' do
+    let(:decoder) { double('WebP decoder') }
+
+    before do
+      loader = described_class.const_get(:Webp).const_get(:DECODER)
+      allow(loader).to receive(:available?).and_return(true)
+      stub_const('Irasutoya::WebPDecoder', decoder)
+    end
+
+    { 'VP8' => 'pixel.webp', 'odd-length VP8L' => 'pixel-lossless.webp' }.each do |format, filename|
+      it "passes the original standalone #{format} bytes for an extended image" do
+        original = File.binread("spec/files/images/#{filename}")
+        expect(decoder).to receive(:valid?).with(original, 1, 1).and_return(true)
+
+        expect(valid_image?(extended_webp(original.byteslice(12..), 0))).to be(true)
+      end
+    end
+
+    it 'pads odd alpha and VP8 payloads separately and omits intervening metadata' do
+      alpha = webp_chunk('ALPH', "\0xx") + "\0"
+      frame = webp_chunk('VP8 ', File.binread('spec/files/images/pixel.webp').byteslice(20..) + "x") + "\0"
+      expected = extended_webp(alpha + frame, 0x10)
+      expect(decoder).to receive(:valid?).with(expected, 1, 1).twice.and_return(true)
+
+      chunks = alpha + webp_chunk('JUNK', 'skip') + frame
+      expect(valid_image?(animated_webp(chunks, flags: 0x10))).to be(true)
+    end
+  end
+
   context 'with libwebp available' do
     let(:decoder) { Irasutoya.const_get(:WebPDecoder) }
     let(:alpha_pair) { "ALPH\x02\0\0\0\0\x40" + File.binread('spec/files/images/pixel.webp').byteslice(12..) }
