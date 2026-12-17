@@ -56,7 +56,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       body = File.binread("spec/files/images/#{filename}")
       decoder = Irasutoya.const_get(:WebPDecoder)
       expect_successful_download(body) do
-        expect(webp_validator).not_to receive(:webp_chunk)
+        expect(webp_validator).not_to receive(:webp_frame_data)
         expect(decoder).to receive(:valid?).with(body, 1, 1).and_call_original
       end
     end
