@@ -15,7 +15,7 @@ module Irasutoya
         def scan_chunk: () -> String?
         def getbyte: () -> Integer?
         def marker_code: () -> Integer?
-        def segment_length: () -> Integer?
+        def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
         def eof?: () -> bool
         private def exhausted?: () -> bool

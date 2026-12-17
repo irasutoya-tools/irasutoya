@@ -381,6 +381,21 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG restart intervals' do
+    let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    [2, 3, 5].each do |length|
+      it "rejects a DRI segment of length #{length} before the frame" do
+        segment = [0xffdd, length].pack('nn') + ("\0" * (length - 2))
+        expect(valid_image?(jpeg.insert(2, segment))).to be(false)
+      end
+    end
+
+    it 'accepts a DRI segment with a two-byte interval' do
+      expect(valid_image?(jpeg.insert(2, [0xffdd, 4, 4].pack('nnn')))).to be(true)
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
