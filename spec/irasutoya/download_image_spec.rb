@@ -56,7 +56,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       body = File.binread("spec/files/images/#{filename}")
       decoder = Irasutoya.const_get(:WebPDecoder)
       expect_successful_download(body) do
-        expect(webp_validator).not_to receive(:webp_chunk)
+        expect(webp_validator).not_to receive(:webp_frame_data)
         expect(decoder).to receive(:valid?).with(body, 1, 1).and_call_original
       end
     end
@@ -104,6 +104,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects an empty DRI segment before the scan and preserves the destination' do
+      body = jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 2].pack('nn'))
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a missing end marker and preserves the destination' do
       body = jpeg.byteslice(0...-2)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
@@ -117,6 +123,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'saves a structurally valid JPEG' do
       expect_successful_download(jpeg) do
         expect(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
+    it 'rejects an undefined scan component and preserves the destination' do
+      jpeg.setbyte(jpeg.index("\xff\xda".b) + 5, 255)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
       end
     end
 
@@ -725,6 +739,23 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
   lossless_frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
 
+  [2, 3].each do |method|
+    pair = 'ALPH' + [2, method, 64].pack('VCC') + vp8_chunk
+    frame = ("\0" * 16) + pair
+    {
+      'still' => alpha_header + pair,
+      'animation' => animation_header.sub("\x02", "\x12") + 'ANMF' + [frame.bytesize].pack('V') + frame
+    }.each do |kind, chunks|
+      it "rejects a WebP #{kind} with reserved alpha compression method #{method} before checking libwebp" do
+        body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(webp_loader).not_to receive(:available?)
+        end
+      end
+    end
+  end
+
   it 'saves a WebP animation with an ancillary chunk before its frame' do
     chunks = animation_header + 'TEST' + [1].pack('V') + "x\0" + lossless_frame
     body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
@@ -738,9 +769,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  { 'paired image data' => '', 'an ancillary chunk before VP8' => 'TEST' + [1].pack('V') + "x\0" }.each do |kind, extra|
+  # Compressed ALPH uses the VP8L bitstream without its five-byte image header.
+  compressed_alpha = "\x01" + vp8l_chunk.byteslice(13, vp8l_chunk.unpack1('@4V') - 5)
+  compressed_chunk = 'ALPH' + [compressed_alpha.bytesize].pack('V') + compressed_alpha + "\0"
+  {
+    'paired image data' => alpha_chunk,
+    'an ancillary chunk before VP8' => alpha_chunk + 'TEST' + [1].pack('V') + "x\0",
+    'filtered uncompressed alpha' => 'ALPH' + [2, 4, 64].pack('VCC'),
+    'losslessly compressed alpha' => compressed_chunk
+  }.each do |kind, alpha|
     it "validates a lossy WebP with transparency and #{kind} before replacing the destination" do
-      chunks = alpha_header + alpha_chunk + extra + vp8_chunk
+      chunks = alpha_header + alpha + vp8_chunk
       body = 'RIFF' + [4 + chunks.bytesize].pack('V') + 'WEBP' + chunks
       with_response("Content-Length: #{body.bytesize}", body) do |url|
         self.image_urls = [url]
@@ -1538,14 +1577,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     previous_umask = File.umask(0o027)
     with_destination do |path, dir|
       File.chmod(0o600, path)
-      filesystem = Irasutoya.const_get(:PosixFilesystem)
-      allow(filesystem).to receive(:openat).and_call_original
-      flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
-      expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
-                                            .and_wrap_original do |open, *args|
-        File.unlink(path)
-        open.call(*args)
-      end
+      before_destination_write(path) { File.unlink(path) }
 
       with_response("Content-Length: #{png.bytesize}", png) do |url|
         self.image_urls = [url]
@@ -1557,6 +1589,25 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   ensure
     File.umask(previous_umask)
+  end
+
+  it 'rejects a destination replaced by a symbolic link just before opening it for writing' do
+    self.image_urls = ['https://images.example/image.png']
+    allow(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+
+    with_destination do |path, dir|
+      original = File.join(dir, 'original.png')
+      before_destination_write(path) do
+        File.rename(path, original)
+        File.symlink(original, path)
+      end
+
+      expect { illustration.download_image(path) }
+        .to raise_error(ArgumentError, 'Image download destination must be a regular file')
+      expect(File.readlink(path)).to eq(original)
+      expect(File.binread(original)).to eq('existing image')
+      expect(Dir.children(dir)).to match_array(%w[image.png original.png])
+    end
   end
 
   it 'updates the target of a relative symbolic link while preserving the link' do
@@ -1874,6 +1925,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   %w[127.0.0.1 10.0.0.1 172.31.0.1 192.168.0.1 169.254.169.254 0.0.0.0
+     192.0.2.1 198.51.100.1 203.0.113.1 [2001:db8::1] [3fff::1] [3fff:fff::1]
      [::1] [fe80::1] [fd00::1] [::ffff:127.0.0.1]].each do |host|
     it "rejects #{host} before creating an HTTP session" do
       self.image_urls = ["https://#{host}/image.png"]
@@ -1882,13 +1934,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a hostname with both public and private DNS answers' do
-    self.image_urls = ['https://images.example/image.png']
-    expect(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 443, nil, :STREAM)
-      .and_return([Addrinfo.tcp('8.8.8.8', 443), Addrinfo.tcp('192.168.1.2', 443)])
-    expect(Net::HTTP).not_to receive(:new)
-    expect_blocked_download
+  %w[192.168.1.2 192.0.2.1 2001:db8::1].each do |address|
+    it "rejects a hostname resolving to both a public IP and #{address}" do
+      self.image_urls = ['https://images.example/image.png']
+      expect(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 443, nil, :STREAM)
+        .and_return([Addrinfo.tcp('8.8.8.8', 443), Addrinfo.tcp(address, 443)])
+      expect(Net::HTTP).not_to receive(:new)
+      expect_blocked_download
+    end
   end
 
   it 'rejects a hostname with no DNS answers before creating an HTTP session' do
@@ -1911,12 +1965,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a redirect to a private address before connecting to it' do
-    allow(Addrinfo).to receive(:getaddrinfo).with('127.0.0.1', 1, nil, :STREAM).and_call_original
-    with_response('Location: https://127.0.0.1:1/internal', '', status: '302 Found') do |url|
-      self.image_urls = [url]
-      expect(Net::HTTP).not_to receive(:new).with('127.0.0.1', any_args)
-      expect_blocked_download
+  %w[127.0.0.1 203.0.113.1 [3fff::1]].each do |host|
+    it "rejects a redirect to #{host} before connecting to it" do
+      target = URI("https://#{host}:1/internal")
+      allow(Addrinfo).to receive(:getaddrinfo).with(target.hostname, 1, nil, :STREAM).and_call_original
+      with_response("Location: #{target}", '', status: '302 Found') do |url|
+        self.image_urls = [url]
+        expect(Net::HTTP).not_to receive(:new).with(target.hostname, any_args)
+        expect_blocked_download
+      end
     end
   end
 
@@ -1932,6 +1989,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   attr_accessor :image_urls
+
+  def before_destination_write(path)
+    require 'irasutoya/posix_filesystem'
+    filesystem = Irasutoya.const_get(:PosixFilesystem)
+    allow(filesystem).to receive(:openat).and_call_original
+    flags = File::WRONLY | File::NONBLOCK | File::NOFOLLOW
+    expect(filesystem).to receive(:openat).with(Integer, File.basename(path), flags, :int, 0)
+                                          .and_wrap_original do |open, *args|
+      yield
+      open.call(*args)
+    end
+  end
 
   def expect_pipe_destination_rejected(destination, pipe)
     self.image_urls = ['http://images.example/image.png']

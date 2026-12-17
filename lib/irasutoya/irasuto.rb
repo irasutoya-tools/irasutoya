@@ -15,6 +15,11 @@ module Irasutoya
 
     DEFAULT_RECENT_LIMIT = 10
     MAX_RECENT_LIMIT = 100
+    # DateTime.rfc3339 can normalize out-of-range hours and offsets.
+    PUBLICATION_TIME = /
+      [T ] (?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60) (?:\.\d+)?
+      (?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d) \z
+    /ix
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -173,9 +178,8 @@ module Irasutoya
       def publication_link(entry, window)
         published = entry['published'] if entry.is_a?(Hash)
         timestamp = published['$t'] if published.is_a?(Hash)
-        return unless timestamp.is_a?(String)
+        return unless timestamp.is_a?(String) && PUBLICATION_TIME.match?(timestamp)
 
-        # Preserve strict RFC 3339 parsing, including rejection of invalid calendar dates.
         published_at = DateTime.rfc3339(timestamp, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
         return unless window.cover?(published_at)
 
@@ -198,14 +202,14 @@ module Irasutoya
         return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
 
         title = entry['title']['$t']
-        return unless title.is_a?(String) && !title.strip.empty?
+        return unless title.is_a?(String) && !PageLoader.blank_title?(title)
 
         url = alternate_url(entry, require_post_path: true)
         IrasutoLink.new(title: title, show_url: url) if url
       end
 
       def search_url(query)
-        "https://www.irasutoya.com/search?q=#{CGI.escape query}"
+        "#{SITE_ORIGIN}/search?q=#{CGI.escape query}"
       end
 
       def validate_input_url(url)

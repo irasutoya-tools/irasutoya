@@ -15,16 +15,21 @@
    image URLs. The loader requires a title and at least one image URL before
    building an `Irasuto`. Direct URL lookups use the same detail loader.
 
-## Follow an HTTP request
+## Follow a Blogger feed request
 
-`Irasuto.random` uses [`ResponseFetcher`][response] to read the posts feed with
-redirect following disabled. An HTTP 302 from a feed request raises
-`Net::HTTPRetriableError` and aborts the lookup without requesting the redirect
-target. After selecting a post, the detail loader fetches its HTML. The HTML
-fetcher can follow redirects within the trusted origin and uses the
-[shared redirect follower][redirects] to cap the number of hops.
-Both fetchers use the [shared HTTP transport][transport], which pools Net::HTTP
-connections and enforces the caller's response size limit while reading the body.
+[`Irasuto`][irasuto] uses [`BloggerFeedClient`][feed-client] for three lookups.
+The client encodes the query, calls [`ResponseFetcher`][response] with a 1 MiB
+limit, and extracts the `feed` object from JSON or JSONP. It disables redirects,
+so an HTTP 302 raises `Net::HTTPRetriableError` without contacting the redirect
+target.
+
+- `Irasuto.recent` requests one JSON page. Its `feed_link` helper turns entries
+  with a usable title and trusted post URL into `IrasutoLink` objects.
+- `Irasuto.each_published_between` requests JSON pages on demand. It checks
+  each publication timestamp against the Japan-local date range before
+  passing the entry to the same `feed_link` helper.
+- `Irasuto.random` requests JSONP and loads the selected post's detail page
+  immediately. The other two methods leave that request to `IrasutoLink#fetch_irasuto`.
 
 `Irasuto.random` picks an entry's index from the feed's post count. [`FeedCountCache`][feed-count-cache]
 coalesces concurrent count refreshes behind a short-lived cache, so simultaneous
@@ -35,6 +40,14 @@ in-flight refresh are shared across the whole class hierarchy. A subclass's own
 `fetch_feed_count` override still runs the refresh, because `random_entry` builds the
 fetch callable from the actual receiver at call time instead of relying on the cache's
 own fallback block.
+
+## Follow an HTTP request
+
+Unlike feed requests, HTML requests can follow redirects within the trusted
+origin. The HTML fetcher uses the [shared redirect follower][redirects] to cap
+the number of hops. Both the HTML fetcher and `ResponseFetcher` use the
+[shared HTTP transport][transport], which pools Net::HTTP connections and
+enforces the caller's response size limit while reading the body.
 
 ## Follow an image download
 
@@ -60,6 +73,9 @@ own fallback block.
   specs][detail-spec].
 - For request deadlines and connection reuse, see the [fetch timeout
   specs][timeout-spec] and [HTTP connection specs][connection-spec].
+- For shared feed validation, see the [feed envelope specs][envelope-spec].
+  For entry filtering and pagination, see the [recent posts specs][recent-spec]
+  and [publication range specs][range-spec].
 - For feed-count caching and coalescing, see the [feed count cache
   specs][feed-count-cache-spec] and [random feed count specs][random-feed-count-spec].
 - For image format checks, start with the [image validator specs][image-validator-spec].
@@ -75,6 +91,7 @@ The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [list-parser]: ../lib/irasutoya/modules/has_list_page_parser.rb
 [link]: ../lib/irasutoya/irasuto_link.rb
 [detail-parser]: ../lib/irasutoya/modules/has_show_page_parser.rb
+[feed-client]: ../lib/irasutoya/blogger_feed_client.rb
 [response]: ../lib/irasutoya/response_fetcher.rb
 [transport]: ../lib/irasutoya/http_transport.rb
 [redirects]: ../lib/irasutoya/redirect_follower.rb
@@ -88,6 +105,9 @@ The parser specs use saved pages under [`spec/files/`][fixtures]. See
 [detail-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/irasuto_spec.rb
 [timeout-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/fetch_timeout_spec.rb
 [connection-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/http_connection_spec.rb
+[envelope-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/feed_envelope_spec.rb
+[recent-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/recent_spec.rb
+[range-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/publication_range_spec.rb
 [feed-count-cache-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/feed_count_cache_spec.rb
 [random-feed-count-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/random_feed_count_spec.rb
 [image-validator-spec]: https://github.com/irasutoya-tools/irasutoya/blob/master/spec/irasutoya/image_validator_spec.rb

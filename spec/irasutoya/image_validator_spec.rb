@@ -114,6 +114,20 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect_bounded_metadata_reads(png_chunk('iTXt', header + Zlib.deflate('text')))
     end
 
+    it 'creates only the IDAT inflater for uncompressed iTXt, including a split header' do
+      short = png_chunk('iTXt', "a\0\0\0\0\0b")
+      split = png_chunk('iTXt', "Title\0\0\0en\0#{'a' * metadata_slice_size}\0text")
+      expect(Zlib::Inflate).to receive(:new).once.and_call_original
+
+      expect_bounded_metadata_reads(short + split)
+    end
+
+    it 'rejects uncompressed iTXt with an invalid CRC' do
+      chunk = png_chunk('iTXt', "a\0\0\0\0\0b")
+      chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+      expect(valid_image?(image_with_metadata(chunk))).to be(false)
+    end
+
     it 'rejects iTXt without the translated keyword delimiter' do
       chunk = png_chunk('iTXt', "Title\0\0\xffen\0".b + ('a' * metadata_slice_size))
       expect(valid_image?(image_with_metadata(chunk))).to be(false)
@@ -265,6 +279,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(allocations).to be < 20_000
     end
 
+    it 'decodes one-byte image sub-blocks across reads without allocating a string per payload' do
+      screen = 'GIF89a' + [200, 200, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6)
+      descriptor = ',' + [0, 0, 200, 200, 0, 2].pack('v4C2')
+      # Each repetition encodes four clear-code/literal-zero pairs in three one-byte sub-blocks.
+      blocks = "\x01\x04\x01\x41\x01\x10" * 10_000
+      bytes = screen + descriptor + blocks + "\x01\x05\x00;"
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+    end
+
     it 'skips a comment payload spanning two reads' do
       expect(valid_image?(padded_comment(2) + "\x03abc\x00" + frame)).to be(true)
     end
@@ -351,6 +381,21 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG restart intervals' do
+    let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    [2, 3, 5].each do |length|
+      it "rejects a DRI segment of length #{length} before the frame" do
+        segment = [0xffdd, length].pack('nn') + ("\0" * (length - 2))
+        expect(valid_image?(jpeg.insert(2, segment))).to be(false)
+      end
+    end
+
+    it 'accepts a DRI segment with a two-byte interval' do
+      expect(valid_image?(jpeg.insert(2, [0xffdd, 4, 4].pack('nnn')))).to be(true)
+    end
+  end
+
   describe 'JPEG sample precision' do
     it 'accepts 12-bit extended sequential frames' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
@@ -380,6 +425,32 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'rejects an undefined scan component after the first selector without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'matches selectors by declared ID even when the frame has only one component' do
+      frame.setbyte(12, 255)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(frame + scan_header + "\x11\xff\xd9".b)).to be(false)
+      scan_header.setbyte(5, 255)
+      expect(valid_image?(frame + scan_header + "\x11\xff\xd9".b)).to be(true)
+    end
+
+    it 'checks component IDs in later progressive scans without TurboJPEG' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(bytes.rindex("\xff\xda".b) + 5, 255)
+      expect(valid_image?(bytes)).to be(false)
+    end
 
     it 'rejects invalid precision in a later baseline frame' do
       later_frame = frame.byteslice(2..)
@@ -560,6 +631,79 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
                png.byteslice(-12, 12)
         expect(valid_image?(body)).to eq(valid)
       end
+    end
+  end
+
+  describe 'indexed PNG Sub and Up filters' do
+    def indexed_png(width, height, scanlines, depth: 8, interlace: 0)
+      ihdr = [width, height, depth, 3, 0, 0, interlace].pack('NNCCCCC')
+      idat = png_chunk('IDAT', Zlib.deflate(scanlines))
+      png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+    end
+
+    it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
+      width = 32_768
+      first = "\0" * (width + 1)
+      sub = "\x01\x01".b + ("\0" * (width - 1))
+      sub.setbyte(width - 3, 255)
+      sub.setbyte(width - 1, 1)
+      up = "\x02".b + ("\0" * width)
+      up.setbyte(width - 4, 255)
+      up.setbyte(width - 2, 1)
+      up.setbyte(width, 255)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:unfilter).exactly(6).times.and_call_original
+
+      expect(valid_image?(indexed_png(width, 3, first + sub + up))).to be(true)
+    end
+
+    it 'rejects an invalid Sub index reconstructed after a run of nonzero samples' do
+      scanline = "\x01\x01" + ("\0" * 32_766) + "\x01"
+      expect(valid_image?(indexed_png(32_768, 1, scanline))).to be(false)
+    end
+
+    it 'retains a repeated packed Sub byte including its padding for the next Up row' do
+      rows = [1, 0x11, 0, 0, 2, 0, 0, 0x0e].pack('C*')
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 0x0f)
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(false)
+    end
+
+    it 'reuses unchanged samples across inflater chunks and retains changes for the next row' do
+      width = 32_768
+      first = "\x00".b + ("\x01".b * width)
+      up = "\x02".b + ("\0".b * width)
+      mixed = up.dup
+      mixed.setbyte(3, 255)
+      mixed.setbyte(width - 1, 255)
+      last = up.dup
+      last.setbyte(3, 1)
+      last.setbyte(width - 1, 1)
+      last.setbyte(width, 255)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:unfilter).exactly(5).times.and_call_original
+
+      expect(valid_image?(indexed_png(width, 4, first + mixed + up + last))).to be(true)
+    end
+
+    it 'rejects an invalid reconstructed index after a zero run spanning inflater chunks' do
+      width = 32_768
+      scanlines = "\x00" + ("\x01" * width) + "\x02" + ("\0" * (width - 2)) + "\x01\x00"
+      expect(valid_image?(indexed_png(width, 2, scanlines))).to be(false)
+    end
+
+    it 'preserves padding bits when skipping the last packed byte' do
+      rows = [0, 0x01, 0x1f, 2, 0xff, 0, 2, 0, 0].pack('C*')
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'starts each Adam7 pass with zero predictors and retains its first Up row' do
+      rows = [2, 1, 2, 1, 2, 1, 2, 255].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+      rows.setbyte(5, 0)
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
     end
   end
 

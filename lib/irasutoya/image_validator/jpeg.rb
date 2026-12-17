@@ -18,6 +18,7 @@ module Irasutoya
           @file = file
           @chunk = ''.b
           @offset = 0
+          @component_ids = []
         end
 
         def scan_chunk
@@ -48,10 +49,15 @@ module Irasutoya
           nil
         end
 
-        def segment_length
+        def segment_length(marker)
           high = getbyte
           low = getbyte
-          (high << 8) | low if high && low
+          return unless high && low
+
+          length = (high << 8) | low
+          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
+
+          length if length >= 2
         end
 
         def read(length, capture: true)
@@ -68,11 +74,40 @@ module Irasutoya
           payload || ''
         end
 
+        def accept_frame?(marker, segment)
+          return false unless jpeg_frame_valid?(marker, segment)
+
+          @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
+          true
+        end
+
+        def valid_scan_header?(segment)
+          components = segment.getbyte(0).to_i
+          return false unless components.positive? && segment.bytesize == 4 + (2 * components)
+
+          components.times.all? { |index| @component_ids.include?(segment.getbyte(1 + (2 * index))) }
+        end
+
         def eof?
           exhausted? && @file.eof?
         end
 
         private
+
+        def jpeg_frame_valid?(marker, segment)
+          return false if segment.bytesize < 6
+
+          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
+          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+            components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def jpeg_precision_valid?(marker, precision)
+          return precision == 8 if marker == 0xc0
+          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+
+          [8, 12].include?(precision)
+        end
 
         def exhausted?
           @offset == @chunk.bytesize
@@ -113,7 +148,7 @@ module Irasutoya
             segment = read_jpeg_segment(buffer, marker)
             return unless segment
             next unless jpeg_frame_marker?(marker)
-            return unless jpeg_frame_valid?(marker, segment)
+            return unless buffer.accept_frame?(marker, segment)
 
             return [marker, segment.getbyte(0).to_i]
           end
@@ -134,10 +169,10 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !jpeg_frame_valid?(marker, segment)
+          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
-          read_jpeg_scan(buffer) if jpeg_scan_header_valid?(segment)
+          read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
         end
 
         def read_jpeg_marker(buffer)
@@ -148,34 +183,14 @@ module Irasutoya
           return '' if marker == 0x01 # TEM is a standalone marker.
           return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
-          length = buffer.segment_length
-          return unless length && length >= 2
+          length = buffer.segment_length(marker)
+          return unless length
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
         def jpeg_frame_marker?(marker)
           (0xc0..0xcf).cover?(marker) && ![0xc4, 0xc8, 0xcc].include?(marker)
-        end
-
-        def jpeg_frame_valid?(marker, segment)
-          return false if segment.bytesize < 6
-
-          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
-          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
-            components.positive? && segment.bytesize == 6 + (3 * components)
-        end
-
-        def jpeg_precision_valid?(marker, precision)
-          return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
-
-          [8, 12].include?(precision)
-        end
-
-        def jpeg_scan_header_valid?(segment)
-          components = segment.getbyte(0)
-          !!(components&.positive? && segment.bytesize == 4 + (2 * components))
         end
 
         def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength

@@ -20,7 +20,7 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def getbyte: () -> Integer?
         def read: (Integer size) -> String?
-        def sub_blocks_valid?: () ?{ (String) -> void } -> bool
+        def sub_blocks_valid?: (?GifLzwValidator? validator) -> bool
         private def skip?: (Integer size) -> bool
         def eof?: () -> bool
       end
@@ -40,7 +40,7 @@ module Irasutoya
         @previous_length: Integer
 
         def initialize: (Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
-        def consume_block?: (String block) -> bool
+        def consume_block?: (String buffer, Integer offset, Integer limit) -> bool
         def complete?: -> bool
         private def consume_pending_codes?: -> bool
         private def reset_dictionary: -> void

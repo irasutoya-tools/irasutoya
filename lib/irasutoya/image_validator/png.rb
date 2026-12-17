@@ -299,30 +299,32 @@ module Irasutoya
         end
 
         def valid?(type, &)
-          inflater = Zlib::Inflate.new
-          return false unless inflate_metadata?(type, inflater, &)
+          return false unless inflate_metadata?(type, &)
 
-          @remaining -= inflater.total_out
+          inflater = @inflater
+          @remaining -= inflater.total_out if inflater
           true
         rescue Zlib::Error
           false
         ensure
-          inflater&.close
+          @inflater&.close
+          @inflater = nil
         end
 
         private
 
-        def inflate_metadata?(type, inflater)
+        def inflate_metadata?(type)
           header = PngMetadataHeader.new(type)
-          consume = ->(buffer) { consume_metadata?(header, inflater, buffer) } # : ^(String) -> bool
-          yield(consume) && header.complete? && (!header.compressed? || inflater.finished?)
+          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || @inflater&.finished? == true)
         end
 
-        def consume_metadata?(header, inflater, buffer)
+        def consume_metadata?(header, buffer)
           offset = header.text_offset(buffer)
           return false if header.invalid?
           return true unless offset && header.compressed?
 
+          inflater = (@inflater ||= Zlib::Inflate.new)
           inflate_slice?(inflater, buffer.byteslice(offset..).to_s)
         end
 
@@ -393,7 +395,7 @@ module Irasutoya
       end
       private_constant :PngMetadataHeader
 
-      class PngIndexedRows
+      class PngIndexedRows # rubocop:disable Metrics/ClassLength
         def initialize(passes, depth, palette_entries)
           @passes = passes.dup
           @samples_per_byte = 8 / depth
@@ -421,9 +423,40 @@ module Irasutoya
           return start_row(chunk.getbyte(position).to_i) if @offset.zero?
 
           samples = chunk.byteslice(position, @stride - @offset).to_s
-          return (samples.bytesize if consume_unfiltered?(samples)) if @filter.zero?
+          return unless valid_samples?(samples)
 
-          samples.bytesize if samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
+          next_row if @offset == @stride
+          samples.bytesize
+        end
+
+        def valid_samples?(samples)
+          return consume_unfiltered?(samples) if @filter.zero?
+          return consume_sub_or_up?(samples) if @filter == 1 || @filter == 2
+
+          samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
+        end
+
+        def consume_sub_or_up?(samples)
+          position = 0
+          while (byte = samples.getbyte(position))
+            if byte.zero?
+              position = consume_zero_run(samples, position)
+            else
+              return false unless consume_filtered_byte?(byte)
+
+              position += 1
+            end
+          end
+          true
+        end
+
+        def consume_zero_run(samples, position)
+          changed = samples.index(/[^\x00]/n, position) || samples.bytesize
+          length = changed - position
+          # Sub repeats zero or a validated full byte, also valid with padding. Up keeps the previous bytes.
+          @previous << (@left.chr * length) if @filter == 1
+          @offset += length
+          changed
         end
 
         def build_sample_tables(depth, palette_entries)
@@ -447,17 +480,15 @@ module Irasutoya
           position = @offset - 1
           decoded = unfilter(byte, position)
           @offset += 1
-          return @full_byte_table.fetch(decoded) unless @offset == @stride
-
-          valid = @last_byte_table.fetch(decoded)
-          next_row
-          valid
+          table = @offset == @stride ? @last_byte_table : @full_byte_table
+          table.fetch(decoded)
         end
 
         def start_row(filter)
-          @filter = filter
+          # Up predicts zero throughout the first row of each pass.
+          @filter = filter == 2 && @previous.empty? ? 0 : filter
           @left = @upper_left = 0
-          @previous.clear if filter.zero?
+          @previous.clear if @filter <= 1
           @offset = 1
         end
 
@@ -470,7 +501,6 @@ module Irasutoya
           return false if @invalid_samples.match?(full_bytes)
 
           @previous << samples
-          next_row if row_complete
           true
         end
 
