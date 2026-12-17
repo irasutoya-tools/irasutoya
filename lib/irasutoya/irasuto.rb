@@ -15,6 +15,7 @@ module Irasutoya
 
     DEFAULT_RECENT_LIMIT = 10
     MAX_RECENT_LIMIT = 100
+    PUBLICATION_PAGE_SIZE = 100
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
     FEED_COUNT_TTL = 300
     # Deliberately process-wide shared state: every Irasuto subclass inherits this one
@@ -167,7 +168,7 @@ module Irasutoya
           'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         }
-        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, pagination) }
+        with_fetch_timeout { summary_feed(PUBLICATION_PAGE_SIZE, pagination) }
       end
 
       def publication_link(entry, window)
