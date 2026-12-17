@@ -95,23 +95,29 @@ module Irasutoya
 
         def webp_alpha_frame_valid?(file, length, end_offset, dimensions)
           alpha_offset = file.pos
-          return false unless dimensions && webp_alpha_length_valid?(file, length, dimensions)
+          return false unless dimensions && webp_alpha_payload_valid?(file, length, dimensions)
 
           file.seek(alpha_offset + length + (length % 2))
           frame = read_webp_reconstruction_chunk(file, end_offset)
           return false unless frame && frame[0] == 'VP8 '
 
-          webp_frame_valid?(file, frame, dimensions) do |width, height|
+          webp_frame_valid?(file, frame, dimensions) do
             file.seek(alpha_offset)
-            webp_alpha_chunks(width, height, file.read(length).to_s)
+            file.read(length).to_s
           end
         end
 
-        def webp_alpha_length_valid?(file, length, dimensions)
+        def webp_alpha_payload_valid?(file, length, dimensions)
           return false if length <= 1
 
-          header = file.read(1).getbyte(0).to_i
-          header.anybits?(0x03) || length - 1 >= dimensions[0] * dimensions[1]
+          header = file.read(1).getbyte(0)
+          return false unless header
+
+          case header & 0x03
+          when 0 then length - 1 >= dimensions[0] * dimensions[1]
+          when 1 then true
+          else false
+          end
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
@@ -124,7 +130,7 @@ module Irasutoya
           nil
         end
 
-        def webp_frame_valid?(file, chunk, dimensions, &prefix)
+        def webp_frame_valid?(file, chunk, dimensions, &alpha)
           type, length, payload_end = chunk
           payload_offset = file.pos
           image_dimensions = webp_frame_dimensions(file, type, length)
@@ -132,16 +138,29 @@ module Irasutoya
 
           valid = webp_decode_valid?(image_dimensions[0], image_dimensions[1]) do
             file.seek(payload_offset)
-            webp_frame_data(file.read(length).to_s, type, image_dimensions, &prefix)
+            webp_frame_data(file.read(length).to_s, type, image_dimensions, &alpha)
           end
           file.seek(payload_end + (length % 2))
           valid
         end
 
         def webp_frame_data(payload, type, dimensions)
-          chunk = webp_chunk(type, payload)
-          chunks = block_given? ? yield(dimensions[0], dimensions[1]) + chunk : chunk
-          "RIFF#{[4 + chunks.bytesize].pack('V')}WEBP#{chunks}"
+          # @type var chunks: Array[[String, String]]
+          chunks = []
+          if block_given?
+            chunks << ['VP8X', webp_alpha_header(dimensions)]
+            chunks << ['ALPH', yield]
+          end
+          chunks << [type, payload]
+          webp_riff(chunks)
+        end
+
+        def webp_riff(chunks)
+          size = 4 + chunks.sum { |_, data| 8 + data.bytesize + (data.bytesize % 2) }
+          buffer = String.new(capacity: size + 8, encoding: Encoding::BINARY)
+          buffer << 'RIFF' << [size].pack('V') << 'WEBP'
+          chunks.each { |name, data| append_webp_chunk(buffer, name, data) }
+          buffer
         end
 
         def webp_vp8_dimensions(payload, length)
@@ -166,14 +185,14 @@ module Irasutoya
           [(flags & 0x3fff) + 1, ((flags >> 14) & 0x3fff) + 1]
         end
 
-        def webp_alpha_chunks(width, height, alpha)
-          canvas = [width - 1, height - 1].map { |dimension| [dimension].pack('V').byteslice(0, 3) }.join
-          webp_chunk('VP8X', "\x10\0\0\0#{canvas}") + webp_chunk('ALPH', alpha)
+        def webp_alpha_header(dimensions)
+          canvas = dimensions.map { |dimension| [dimension - 1].pack('V').byteslice(0, 3) }.join
+          "\x10\0\0\0#{canvas}"
         end
 
-        def webp_chunk(type, payload)
-          length = payload.bytesize
-          "#{type}#{[length].pack('V')}#{payload}#{"\0" if length.odd?}"
+        def append_webp_chunk(buffer, type, payload)
+          buffer << type << [payload.bytesize].pack('V') << payload
+          buffer << "\0" if payload.bytesize.odd?
         end
 
         def webp_decode_valid?(width, height)

@@ -45,6 +45,16 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  it 'preserves the Net::HTTP line error when a chunk extension fits the overall framing budget' do
+    stub_const('Net::HTTPResponse::MAX_RESPONSE_HEADER_LENGTH', 128)
+    body = "1;name=#{'a' * 128}\r\nx\r\n0\r\n\r\n"
+
+    with_response('Transfer-Encoding: chunked', body) do |url|
+      expect { described_class.get(url, max_bytes: 1) }
+        .to raise_error(Net::HTTPBadResponse, 'response line too long')
+    end
+  end
+
   it 'closes a response whose chunk extensions cumulatively exceed the framing limit' do
     stub_const('Irasutoya::ChunkedReadGuard::MAX_FRAMING_BYTES', 64)
     chunk = "1;name=#{'a' * 30}\r\nx\r\n"
