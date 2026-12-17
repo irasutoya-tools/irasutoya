@@ -1907,6 +1907,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   %w[127.0.0.1 10.0.0.1 172.31.0.1 192.168.0.1 169.254.169.254 0.0.0.0
+     192.0.2.1 198.51.100.1 203.0.113.1 [2001:db8::1] [3fff::1] [3fff:fff::1]
      [::1] [fe80::1] [fd00::1] [::ffff:127.0.0.1]].each do |host|
     it "rejects #{host} before creating an HTTP session" do
       self.image_urls = ["https://#{host}/image.png"]
@@ -1915,13 +1916,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a hostname with both public and private DNS answers' do
-    self.image_urls = ['https://images.example/image.png']
-    expect(Addrinfo).to receive(:getaddrinfo)
-      .with('images.example', 443, nil, :STREAM)
-      .and_return([Addrinfo.tcp('8.8.8.8', 443), Addrinfo.tcp('192.168.1.2', 443)])
-    expect(Net::HTTP).not_to receive(:new)
-    expect_blocked_download
+  %w[192.168.1.2 192.0.2.1 2001:db8::1].each do |address|
+    it "rejects a hostname resolving to both a public IP and #{address}" do
+      self.image_urls = ['https://images.example/image.png']
+      expect(Addrinfo).to receive(:getaddrinfo)
+        .with('images.example', 443, nil, :STREAM)
+        .and_return([Addrinfo.tcp('8.8.8.8', 443), Addrinfo.tcp(address, 443)])
+      expect(Net::HTTP).not_to receive(:new)
+      expect_blocked_download
+    end
   end
 
   it 'rejects a hostname with no DNS answers before creating an HTTP session' do
@@ -1944,12 +1947,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
-  it 'rejects a redirect to a private address before connecting to it' do
-    allow(Addrinfo).to receive(:getaddrinfo).with('127.0.0.1', 1, nil, :STREAM).and_call_original
-    with_response('Location: https://127.0.0.1:1/internal', '', status: '302 Found') do |url|
-      self.image_urls = [url]
-      expect(Net::HTTP).not_to receive(:new).with('127.0.0.1', any_args)
-      expect_blocked_download
+  %w[127.0.0.1 203.0.113.1 [3fff::1]].each do |host|
+    it "rejects a redirect to #{host} before connecting to it" do
+      target = URI("https://#{host}:1/internal")
+      allow(Addrinfo).to receive(:getaddrinfo).with(target.hostname, 1, nil, :STREAM).and_call_original
+      with_response("Location: #{target}", '', status: '302 Found') do |url|
+        self.image_urls = [url]
+        expect(Net::HTTP).not_to receive(:new).with(target.hostname, any_args)
+        expect_blocked_download
+      end
     end
   end
 
