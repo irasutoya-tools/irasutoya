@@ -420,13 +420,48 @@ module Irasutoya
         private
 
         def consume_samples(chunk, position)
-          return start_row(chunk.getbyte(position).to_i) if @offset.zero?
+          return consume_row_start(chunk, position) if @offset.zero?
 
           samples = chunk.byteslice(position, @stride - @offset).to_s
           return unless valid_samples?(samples)
 
           next_row if @offset == @stride
           samples.bytesize
+        end
+
+        def consume_row_start(chunk, position)
+          filter = chunk.getbyte(position).to_i
+          return start_row(filter) unless filter.zero? && @stride <= 16 && position + @stride <= chunk.bytesize
+
+          consume_short_rows(chunk, position)
+        end
+
+        # Stop at the pass boundary even if the next pass also starts with an unfiltered row.
+        def consume_short_rows(chunk, position)
+          limit = [chunk.bytesize, position + (@rows * @stride)].min
+          cursor = position
+          while cursor + @stride <= limit && chunk.getbyte(cursor).to_i.zero?
+            return unless valid_short_row?(chunk, cursor + 1)
+
+            cursor += @stride
+            @rows -= 1
+          end
+          start_pass if @rows.zero?
+          cursor - position
+        end
+
+        def valid_short_row?(chunk, position)
+          @previous.clear
+          last = position + @stride - 2
+          while position <= last
+            byte = chunk.getbyte(position).to_i
+            table = position == last ? @last_byte_table : @full_byte_table
+            return false unless table.fetch(byte)
+
+            @previous << byte
+            position += 1
+          end
+          true
         end
 
         def valid_samples?(samples)
