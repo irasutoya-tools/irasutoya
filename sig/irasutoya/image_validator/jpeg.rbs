@@ -25,13 +25,13 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_decode_valid?: (image_io file, Integer marker) -> bool
       private def self.read_jpeg_frame: (ScanBuffer buffer) -> [Integer, Integer]?
-      private def self.jpeg_scans_valid?: (ScanBuffer buffer) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment) -> Integer?
+      private def self.jpeg_scans_valid?: (ScanBuffer buffer, Integer frame_marker) -> bool
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment, Integer frame_marker) -> Integer?
       private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
       private def self.jpeg_frame_valid?: (String segment) -> bool
-      private def self.jpeg_scan_header_valid?: (String segment) -> bool
+      private def self.jpeg_scan_header_valid?: (String segment, Integer frame_marker) -> bool
       private def self.read_jpeg_scan: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_scan_data?: (String chunk, Range[Integer] range) -> bool
     end

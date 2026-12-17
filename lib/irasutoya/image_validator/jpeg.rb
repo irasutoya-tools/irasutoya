@@ -89,7 +89,7 @@ module Irasutoya
           file.seek(2)
           buffer = ScanBuffer.new(file)
           frame = read_jpeg_frame(buffer)
-          return false unless frame && jpeg_scans_valid?(buffer)
+          return false unless frame && jpeg_scans_valid?(buffer, frame.first)
 
           marker, precision = frame
           return true unless precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(marker)
@@ -116,25 +116,27 @@ module Irasutoya
           end
         end
 
-        def jpeg_scans_valid?(buffer)
+        def jpeg_scans_valid?(buffer, frame_marker)
           # @type var marker: Integer?
           marker = read_jpeg_marker(buffer)
           has_scan = false
-          while marker && marker != 0xd9
-            segment = read_jpeg_segment(buffer, marker)
-            return false unless segment
+          while marker
+            return has_scan && buffer.eof? if marker == 0xd9
 
+            return false unless (segment = read_jpeg_segment(buffer, marker))
+
+            frame_marker = marker if jpeg_frame_marker?(marker)
             has_scan = true if marker == 0xda
-            marker = jpeg_segment_following_marker(buffer, marker, segment)
+            marker = jpeg_segment_following_marker(buffer, marker, segment, frame_marker)
           end
-          has_scan && marker == 0xd9 && buffer.eof?
+          false
         end
 
-        def jpeg_segment_following_marker(buffer, marker, segment)
+        def jpeg_segment_following_marker(buffer, marker, segment, frame_marker)
           return nil if jpeg_frame_marker?(marker) && !jpeg_frame_valid?(segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
-          read_jpeg_scan(buffer) if jpeg_scan_header_valid?(segment)
+          read_jpeg_scan(buffer) if jpeg_scan_header_valid?(segment, frame_marker)
         end
 
         def read_jpeg_marker(buffer)
@@ -166,9 +168,11 @@ module Irasutoya
             components.positive? && segment.bytesize == 6 + (3 * components)
         end
 
-        def jpeg_scan_header_valid?(segment)
+        def jpeg_scan_header_valid?(segment, frame_marker)
           components = segment.getbyte(0)
-          !!(components&.positive? && segment.bytesize == 4 + (2 * components))
+          return false unless components&.positive? && segment.bytesize == 4 + (2 * components)
+
+          frame_marker != 0xc3 || segment.getbyte(-3).to_i.between?(1, 7)
         end
 
         def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength

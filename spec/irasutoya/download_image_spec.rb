@@ -92,6 +92,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects an invalid predictor and preserves the destination' do
+      jpeg.setbyte(63, 255)
+      expect_failed_download("Content-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(jpeg_loader).not_to receive(:available?)
+      end
+    end
+
     it 'rejects a missing end marker and preserves the destination' do
       body = jpeg.byteslice(0...-2)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
