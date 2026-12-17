@@ -91,6 +91,9 @@ module Irasutoya
         def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
         def valid_chunk?: (String chunk) -> bool
         private def consume_samples: (String chunk, Integer position) -> Integer?
+        private def consume_row_start: (String chunk, Integer position) -> Integer?
+        private def consume_short_rows: (String chunk, Integer position) -> Integer?
+        private def valid_short_row?: (String chunk, Integer position) -> bool
         private def valid_samples?: (String samples) -> bool
         private def consume_up?: (String samples) -> bool
         private def skip_unchanged: (String samples, Integer position) -> Integer

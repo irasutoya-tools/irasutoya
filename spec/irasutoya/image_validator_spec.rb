@@ -561,11 +561,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'indexed PNG Up filters' do
+  describe 'indexed PNG rows' do
     def indexed_png(width, height, scanlines, depth: 8, interlace: 0)
       ihdr = [width, height, depth, 3, 0, 0, interlace].pack('NNCCCCC')
       idat = png_chunk('IDAT', Zlib.deflate(scanlines))
       png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+    end
+
+    it 'checks every index in a run of one-pixel rows across inflater chunks' do
+      rows = "\x00\x01".b * 20_000
+      expect(valid_image?(indexed_png(1, 20_000, rows))).to be(true)
+      rows.setbyte(-3, 2)
+      expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
+    end
+
+    it 'retains the last packed row including padding for Up at every chunk split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      [0xff, 1].each do |residual|
+        rows = [0, 0, 0, 0, 0x01, 0x1f, 2, 0xff, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[3, 3, 3]], 4, 2)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 0xff)
+        end
+      end
+    end
+
+    it 'resets the predictor between consecutive unfiltered Adam7 passes' do
+      rows = [0, 1, 0, 1, 2, 1, 2, 255].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
     end
 
     it 'reuses unchanged samples across inflater chunks and retains changes for the next row' do
