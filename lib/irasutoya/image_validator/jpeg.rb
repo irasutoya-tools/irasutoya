@@ -49,10 +49,15 @@ module Irasutoya
           nil
         end
 
-        def segment_length
+        def segment_length(marker)
           high = getbyte
           low = getbyte
-          (high << 8) | low if high && low
+          return unless high && low
+
+          length = (high << 8) | low
+          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
+
+          length if length >= 2
         end
 
         def read(length, capture: true)
@@ -171,8 +176,8 @@ module Irasutoya
           return '' if marker == 0x01 # TEM is a standalone marker.
           return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
-          length = buffer.segment_length
-          return unless length && length >= 2
+          length = buffer.segment_length(marker)
+          return unless length
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
