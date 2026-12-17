@@ -202,7 +202,7 @@ module Irasutoya
         return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
 
         title = entry['title']['$t']
-        return unless title.is_a?(String) && !title.strip.empty?
+        return unless title.is_a?(String) && !PageLoader.blank_title?(title)
 
         url = alternate_url(entry, require_post_path: true)
         IrasutoLink.new(title: title, show_url: url) if url

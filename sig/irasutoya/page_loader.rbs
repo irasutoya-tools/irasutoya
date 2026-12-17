@@ -12,6 +12,8 @@ module Irasutoya
 
     type pagination_parser = ^(document: untyped) -> String?
 
+    def self.blank_title?: (String) -> bool
+
     def self.fetch_document: (String, fetch: ^(String) -> untyped) -> untyped
 
     def self.load_list: (

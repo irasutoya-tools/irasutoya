@@ -126,6 +126,13 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       )
     end
 
+    it 'rejects a post with an image and only Unicode whitespace in the title' do
+      stub_page('show_with_blank_title.html')
+
+      expect { described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html') }
+        .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
+    end
+
     it 'rejects a titled post with only missing or blank image sources even when another entry has an image' do
       stub_page('show_without_image_sources.html')
 
@@ -569,6 +576,14 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
 
       it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
       it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
+
+      it 'refreshes once when the selected title contains only Unicode whitespace' do
+        stub_html(page_http, File.read('spec/files/show_with_blank_title.html'), path: missing_path)
+        expect(page_http).to receive(:request_get).with(missing_path).once.ordered
+        expect_feed_refresh
+
+        expect(described_class.random.url).to eq(show_url)
+      end
 
       it 'loads the refreshed selection within the original deadline after a redirect to a listing' do
         allow(Timeout).to receive(:timeout).and_call_original
