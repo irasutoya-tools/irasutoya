@@ -561,11 +561,39 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'indexed PNG Up filters' do
+  describe 'indexed PNG Sub and Up filters' do
     def indexed_png(width, height, scanlines, depth: 8, interlace: 0)
       ihdr = [width, height, depth, 3, 0, 0, interlace].pack('NNCCCCC')
       idat = png_chunk('IDAT', Zlib.deflate(scanlines))
       png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+    end
+
+    it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
+      width = 32_768
+      first = "\0" * (width + 1)
+      sub = "\x01\x01".b + ("\0" * (width - 1))
+      sub.setbyte(width - 3, 255)
+      sub.setbyte(width - 1, 1)
+      up = "\x02".b + ("\0" * width)
+      up.setbyte(width - 4, 255)
+      up.setbyte(width - 2, 1)
+      up.setbyte(width, 255)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:unfilter).exactly(6).times.and_call_original
+
+      expect(valid_image?(indexed_png(width, 3, first + sub + up))).to be(true)
+    end
+
+    it 'rejects an invalid Sub index reconstructed after a run of nonzero samples' do
+      scanline = "\x01\x01" + ("\0" * 32_766) + "\x01"
+      expect(valid_image?(indexed_png(32_768, 1, scanline))).to be(false)
+    end
+
+    it 'retains a repeated packed Sub byte including its padding for the next Up row' do
+      rows = [1, 0x11, 0, 0, 2, 0, 0, 0x0e].pack('C*')
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 0x0f)
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(false)
     end
 
     it 'reuses unchanged samples across inflater chunks and retains changes for the next row' do
