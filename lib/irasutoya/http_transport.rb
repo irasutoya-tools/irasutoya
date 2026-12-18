@@ -7,6 +7,7 @@ require 'irasutoya/fetch_deadline'
 
 module Irasutoya
   class PinnedConnectionError < StandardError; end
+  class ResponseTooLargeError < StandardError; end
 
   module ChunkedReadGuard
     MAX_FRAMING_BYTES = 10 * 1024 * 1024
