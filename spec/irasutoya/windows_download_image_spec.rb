@@ -82,7 +82,7 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
   end
 
-  it 'reports the native error and removes staging when publication fails' do
+  it 'preserves the destination and removes staging when native publication fails' do
     require 'irasutoya/windows_image_staging'
     staging = Irasutoya.const_get(:WindowsImageStaging, false)
     allow(staging).to receive(:move_file).and_wrap_original do |move, *arguments|
@@ -92,9 +92,23 @@ RSpec.describe 'Image downloads on native Windows' do
 
     expect do
       staging.publish(@destination) { |file| file.write(png) }
-    end.to raise_error(IOError, /Could not publish image \(Windows error [1-9]\d*\)/)
+    end.to raise_error(IOError, /Could not publish image \(Windows error (?:[1-9]\d*|unavailable)\)/)
     expect(File.directory?(@destination)).to be(true)
     expect(Dir.children(@directory)).to eq(['イラスト.png'])
+  end
+
+  { 5 => '5', 0 => 'unavailable' }.each do |code, detail|
+    it "reports Windows error #{detail} when publication fails with saved error #{code}" do
+      require 'irasutoya/windows_image_staging'
+      staging = Irasutoya.const_get(:WindowsImageStaging, false)
+      allow(staging).to receive(:move_file).and_return(0)
+      allow(FFI).to receive(:errno).and_return(code)
+
+      expect do
+        staging.publish(@destination) { |file| file.write(png) }
+      end.to raise_error(IOError, "Could not publish image (Windows error #{detail})")
+      expect(Dir.children(@directory)).to be_empty
+    end
   end
 
   it 'rejects a staging name that already exists without writing to or removing it' do
