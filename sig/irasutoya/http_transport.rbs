@@ -4,6 +4,9 @@ module Irasutoya
   class PinnedConnectionError < StandardError
   end
 
+  class ResponseTooLargeError < StandardError
+  end
+
   interface _ChunkSocket
     def close: () -> void
     def closed?: () -> bool
