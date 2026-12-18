@@ -609,6 +609,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
     end
 
+    (0..4).each do |filter|
+      it "validates a split single row with filter #{filter} without buffering decoded samples" do
+        validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+        rows = validator.new([[32_769, 1, 32_768]], 8, 2)
+        expect(rows.valid_chunk?([filter, 1].pack('CC') + ("\0" * 16_382))).to be(true)
+        expect(rows.valid_chunk?("\0" * 16_384)).to be(true)
+        expect(rows.instance_variable_get(:@previous)).to be_empty
+        expect(rows.valid_chunk?("\x02")).to be(false)
+      end
+    end
+
+    it 'leaves prediction buffers unchanged on the final rows of Adam7 passes' do
+      png_validator = described_class.const_get(:Png)
+      passes = png_validator.send(:png_adam7_layout, 4, 4, 8)
+      rows = png_validator.const_get(:PngIndexedRows).new(passes, 8, 2)
+      passes.each do |_stride, height, width|
+        first = "\0" + ("\x01" * width)
+        expect(rows.valid_chunk?(first)).to be(true) if height == 2
+        previous = rows.instance_variable_get(:@previous)
+        final = height == 1 ? first : "\x02".b + ("\xff".b * width)
+        expect(rows.valid_chunk?(final)).to be(true)
+        expect(previous).to eq(height == 1 ? '' : "\x01" * width)
+      end
+    end
+
     it 'checks every index in a run of one-pixel rows across inflater chunks' do
       rows = "\x00\x01".b * 20_000
       expect(valid_image?(indexed_png(1, 20_000, rows))).to be(true)
