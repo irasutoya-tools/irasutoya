@@ -3,6 +3,7 @@
 require 'time'
 require_relative 'blogger_feed_client'
 require_relative 'image_validator'
+require_relative 'title_validator'
 
 module Irasutoya
   autoload :ImageStaging, 'irasutoya/image_staging'
@@ -202,7 +203,7 @@ module Irasutoya
         return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
 
         title = entry['title']['$t']
-        return unless title.is_a?(String) && !PageLoader.blank_title?(title)
+        return unless title.is_a?(String) && !TitleValidator.blank?(title)
 
         url = alternate_url(entry, require_post_path: true)
         IrasutoLink.new(title: title, show_url: url) if url
