@@ -118,7 +118,7 @@ The GIF logical screen may also contain up to 41,943,040 pixels, independently o
 Exceeding any GIF limit raises `IOError` and preserves any existing destination file.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library also checks the scan data of 8-bit sequential and progressive
-DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.1.
+DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.2.
 Lossless JPEGs and other JPEG encoding modes use the structural checks.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library

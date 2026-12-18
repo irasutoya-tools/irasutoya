@@ -66,11 +66,11 @@ jobs:
             sudo apt-get "${apt_sources[@]}" install -y acl
           fi
 
-          version=3.2.1
+          version=3.2.2
           package="$RUNNER_TEMP/libjpeg-turbo.deb"
           curl --fail --silent --show-error --location --retry 3 --output "$package" \
             "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
-          echo "21c7af6e505386dda0fa05e9eab5a8d288947f2e09ade8d7a48ff393ed08182d  $package" | sha256sum --check
+          echo "40922c3c597c204626dda0dc853c30950e8df28611389a5211e475482d82ff5b  $package" | sha256sum --check
           dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
       - name: Build libwebp
