@@ -74,10 +74,16 @@ module Irasutoya
           payload || ''
         end
 
-        def accept_frame?(segment)
+        def accept_frame?(marker, segment)
           return false unless jpeg_frame_valid?(segment)
 
-          @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
+          lossless = [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+          @component_ids = segment.getbyte(5).to_i.times.map do |index|
+            offset = 6 + (3 * index)
+            return false if !lossless && segment.getbyte(offset + 2).to_i > 3
+
+            segment.getbyte(offset).to_i
+          end
           true
         end
 
@@ -143,7 +149,10 @@ module Irasutoya
 
             segment = read_jpeg_segment(buffer, marker)
             return unless segment
-            return buffer.accept_frame?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
+            next unless jpeg_frame_marker?(marker)
+            return unless buffer.accept_frame?(marker, segment)
+
+            return [marker, segment.getbyte(0).to_i]
           end
         end
 
@@ -162,7 +171,7 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(segment)
+          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
           read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
