@@ -458,7 +458,7 @@ module Irasutoya
             table = position == last ? @last_byte_table : @full_byte_table
             return false unless table.fetch(byte)
 
-            @previous << byte
+            @previous << byte if @rows > 1
             position += 1
           end
           true
@@ -489,7 +489,7 @@ module Irasutoya
           changed = samples.index(/[^\x00]/n, position) || samples.bytesize
           length = changed - position
           # Sub repeats zero or a validated full byte, also valid with padding. Up keeps the previous bytes.
-          @previous << (@left.chr * length) if @filter == 1
+          @previous << (@left.chr * length) if @filter == 1 && @rows > 1
           @offset += length
           changed
         end
@@ -535,7 +535,7 @@ module Irasutoya
           full_bytes = row_complete ? samples.byteslice(0, samples.bytesize - 1).to_s : samples
           return false if @invalid_samples.match?(full_bytes)
 
-          @previous << samples
+          @previous << samples if @rows > 1
           true
         end
 
@@ -543,8 +543,10 @@ module Irasutoya
           above = @previous.getbyte(position).to_i
           decoded = (byte + predictor(above)) & 255
           # Reuse the previous row as it is consumed, retaining the original upper-left byte.
-          @previous.setbyte(position, decoded) if position < @previous.bytesize
-          @previous << decoded if position == @previous.bytesize
+          if @rows > 1
+            @previous.setbyte(position, decoded) if position < @previous.bytesize
+            @previous << decoded if position == @previous.bytesize
+          end
           @left = decoded
           @upper_left = above
           decoded
