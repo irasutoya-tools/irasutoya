@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'title_validator'
+
 module Irasutoya
   class PageLimitExceededError < StandardError; end
 
@@ -7,10 +9,6 @@ module Irasutoya
     class InvalidDetailPageError < ArgumentError; end
 
     DEFAULT_MAX_PAGES = 100
-
-    def self.blank_title?(title)
-      title.match?(/\A[[:space:]\x00]*\z/)
-    end
 
     def self.fetch_document(url, fetch:)
       Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
@@ -38,7 +36,7 @@ module Irasutoya
       parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
-      if blank_title?(title) || !image_urls.first
+      if TitleValidator.blank?(title) || !image_urls.first
         raise InvalidDetailPageError, 'URL does not point to an Irasutoya illustration post'
       end
 

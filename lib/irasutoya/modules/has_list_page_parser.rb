@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'irasutoya/modules/dual_level'
+require 'irasutoya/title_validator'
 
 module Irasutoya
   module Modules
@@ -43,7 +44,7 @@ module Irasutoya
             title_link, destination_link = card_links(box: box)
             title = title_link&.text
             show_url = destination_link&.[]('href')
-            return if PageLoader.blank_title?(title.to_s) || show_url.to_s.strip.empty?
+            return if TitleValidator.blank?(title.to_s) || show_url.to_s.strip.empty?
 
             { title: title, show_url: show_url, thumbnail_url: thumbnail_url_from(box: box) }
           end
