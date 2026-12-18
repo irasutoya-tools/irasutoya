@@ -410,6 +410,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    it 'rejects duplicate component selectors within a scan without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 7, 1)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(false)
+    end
+
     it 'matches selectors by declared ID even when the frame has only one component' do
       frame.setbyte(12, 255)
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
