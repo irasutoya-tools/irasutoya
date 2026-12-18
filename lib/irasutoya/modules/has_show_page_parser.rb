@@ -65,7 +65,7 @@ module Irasutoya
           def image_urls_from(post:, url:)
             post.css('.entry img').filter_map do |img|
               source = img[:src]&.strip
-              next if source.nil? || source.empty?
+              next if source.nil? || source.empty? || source.start_with?('#')
 
               resolve_image_url(source, url)
             end
