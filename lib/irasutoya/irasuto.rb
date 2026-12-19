@@ -16,6 +16,7 @@ module Irasutoya
 
     DEFAULT_RECENT_LIMIT = 10
     MAX_RECENT_LIMIT = 100
+    PUBLICATION_PAGE_SIZE = 100
     # DateTime.rfc3339 can normalize out-of-range hours and offsets.
     PUBLICATION_TIME = /
       [T ] (?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60) (?:\.\d+)?
@@ -173,7 +174,7 @@ module Irasutoya
           'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         }
-        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, pagination) }
+        with_fetch_timeout { summary_feed(PUBLICATION_PAGE_SIZE, pagination) }
       end
 
       def publication_link(entry, window)
