@@ -467,6 +467,7 @@ module Irasutoya
         def valid_samples?(samples)
           return consume_unfiltered?(samples) if @filter.zero?
           return consume_sub_or_up?(samples) if @filter == 1 || @filter == 2
+          return consume_average?(samples) if @filter == 3
 
           samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
         end
@@ -502,6 +503,37 @@ module Irasutoya
           changed
         end
 
+        def consume_average?(samples, start = @offset)
+          zero_end = 0
+          while (byte = samples.getbyte(@offset - start))
+            if byte.zero? && @left.zero? && @previous.getbyte(@offset - 1).to_i.zero?
+              zero_end = zero_run_end(samples, @offset - start, zero_end)
+              consume_average_zeros(start + zero_end - @offset)
+            else
+              return false unless consume_filtered_byte?(byte)
+            end
+          end
+          true
+        end
+
+        # Cache both run ends so interruptions in one row never rescan the other.
+        def zero_run_end(bytes, position, cached)
+          return cached if position < cached
+
+          bytes.index(/[^\x00]/n, position) || bytes.bytesize
+        end
+
+        def consume_average_zeros(length)
+          above = @offset - 1
+          if above < @previous.bytesize
+            @zero_above_end = zero_run_end(@previous, above, @zero_above_end)
+            length = [length, @zero_above_end - above].min
+          elsif @rows > 1
+            @previous << ("\0" * length)
+          end
+          @offset += length
+        end
+
         def build_sample_tables(depth, palette_entries)
           mask = (1 << depth) - 1
           Array.new(@samples_per_byte) do |index|
@@ -530,7 +562,7 @@ module Irasutoya
         def start_row(filter)
           # Up predicts zero throughout the first row of each pass.
           @filter = filter == 2 && @previous.empty? ? 0 : filter
-          @left = @upper_left = 0
+          @left = @upper_left = @zero_above_end = 0
           @previous.clear if @filter <= 1
           @offset = 1
         end
