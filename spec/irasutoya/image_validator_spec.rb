@@ -410,6 +410,37 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    [0x20, 0x02, 0x40, 0x04].each do |selectors|
+      it "rejects baseline Huffman selectors #{selectors.to_s(16)} in a later component without TurboJPEG" do
+        bytes = File.binread('spec/files/images/pixel.jpeg')
+        bytes.setbyte(bytes.index("\xff\xda".b) + 8, selectors)
+        allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'allows AC table 3 but rejects table 4 in the last progressive scan without TurboJPEG' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      offset = bytes.rindex("\xff\xda".b) + 6
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      bytes.setbyte(offset, 0x03)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x04)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'allows DC table 3 but requires a zero AC selector for lossless JPEG' do
+      bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+      offset = bytes.index("\xff\xda".b) + 6
+
+      bytes.setbyte(offset, 0x30)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x31)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
     it 'matches selectors by declared ID even when the frame has only one component' do
       frame.setbyte(12, 255)
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
