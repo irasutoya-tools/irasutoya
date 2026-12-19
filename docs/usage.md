@@ -15,12 +15,39 @@ Entries marked **Unreleased** require the [development version](../README.md#ins
 | `Irasuto.each_published_between(from:, until:, max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields illustrations published within a date range in newest-first order. |
 | `Irasuto.from_url(url)` | `Irasuto` | **Unreleased.** Loads an illustration directly from a post URL. |
 | `Category.all` | Array of `Category` | Reads the site's category list. |
+| `Category.from_href(page_url, href, title: nil)` | `Category` or `nil` | **Unreleased.** Resolves a category link without fetching the page. |
 | `category.fetch_irasuto_links` | Array of `IrasutoLink` | Loads the first listing page for a category. Each category exposes `title` and `list_url`. |
 | `category.each_irasuto_link(max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields category results across successive listing pages. |
 
 An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to load its detail page and get an `Irasuto`.
 
 **Unreleased.** `link.thumbnail_url` preserves the size specified in the listing and is `nil` when the card has no usable thumbnail.
+
+### Browse a category from a link
+
+**Unreleased.** If you already have a category link, pass the URL of the page
+where you found it and the link's `href` to `Category.from_href`. Only
+`fetch_irasuto_links` makes a request in this example.
+
+```ruby
+category = Irasutoya::Category.from_href(
+  'https://www.irasutoya.com/',
+  '/search/label/%E7%8C%AB?max-results=20'
+)
+if category
+  puts category.title #=> 猫
+  category.fetch_irasuto_links.each { |link| puts link.title }
+end
+```
+
+The method resolves relative links against `page_url` and keeps the query
+string in `category.list_url`. It decodes the label as UTF-8, preserving
+literal `+` characters. Pass `title:` to use the link text instead.
+
+An empty or malformed link returns `nil`. The resolved URL must use HTTP or
+HTTPS on `www.irasutoya.com` with the default port, no embedded credentials,
+and a path of the form `/search/label/<label>`. Other URLs return `nil`, as
+does a label that decodes to invalid UTF-8 when no title is supplied.
 
 ### Discover recently published illustrations
 
