@@ -87,6 +87,7 @@ module Irasutoya
         @filter: Integer
         @left: Integer
         @upper_left: Integer
+        @zero_above_end: Integer
 
         def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
         def valid_chunk?: (String chunk) -> bool
@@ -97,6 +98,9 @@ module Irasutoya
         private def valid_samples?: (String samples) -> bool
         private def consume_sub_or_up?: (String samples) -> bool
         private def consume_zero_run: (String samples, Integer position) -> Integer
+        private def consume_average?: (String samples, ?Integer start) -> bool
+        private def zero_run_end: (String bytes, Integer position, Integer cached) -> Integer
+        private def consume_average_zeros: (Integer length) -> void
         private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
         private def start_pass: -> void
         private def consume_filtered_byte?: (Integer byte) -> bool

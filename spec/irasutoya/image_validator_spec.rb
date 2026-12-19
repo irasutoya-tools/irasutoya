@@ -716,6 +716,48 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
     end
 
+    it 'batches Average zeros across inflater chunks on first and subsequent rows' do
+      width = 32_768
+      average = "\x03" + ("\0" * width)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).not_to receive(:predictor)
+
+      expect(valid_image?(indexed_png(width, 2, average * 2))).to be(true)
+    end
+
+    it 'resumes Average batching after nonzero residuals and upper neighbors' do
+      first = [3, 0, 0, 1, 0, 0, 0, 0]
+      second = [3, 0, 0, 0, 0, 1, 0, 0]
+      up = [2, 0, 0, 1, 0, 255, 0, 0]
+      rows = (first + second + up).pack('C*')
+      expect(valid_image?(indexed_png(7, 3, rows))).to be(true)
+      rows.setbyte(-3, 1)
+      expect(valid_image?(indexed_png(7, 3, rows))).to be(false)
+    end
+
+    {
+      'left' => [3, 0, 0x10, 0, 0],
+      'upper' => [0, 0, 0, 0x10, 0, 3, 0, 0, 0, 0]
+    }.each do |neighbor, bytes|
+      it "rejects an invalid packed index predicted from a nonzero #{neighbor} byte with zero residual" do
+        expect(valid_image?(indexed_png(8, bytes.size / 5, bytes.pack('C*'), depth: 4))).to be(false)
+      end
+    end
+
+    it 'retains Average padding after a zero run for the next Up row' do
+      rows = [3, 0, 0, 0x1f, 2, 0, 0, 0].pack('C*')
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(5, 2, rows, depth: 4))).to be(false)
+    end
+
+    it 'resets Average neighbors at Adam7 pass boundaries' do
+      rows = [3, 0x10, 3, 0x10, 3, 0, 2, 0x1f].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, depth: 4, interlace: 1))).to be(true)
+      rows.setbyte(-1, 0x20)
+      expect(valid_image?(indexed_png(1, 4, rows, depth: 4, interlace: 1))).to be(false)
+    end
+
     it 'starts each Adam7 pass with zero predictors and retains its first Up row' do
       rows = [2, 1, 2, 1, 2, 1, 2, 255].pack('C*')
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
