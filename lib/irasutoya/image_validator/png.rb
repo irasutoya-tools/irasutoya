@@ -466,15 +466,15 @@ module Irasutoya
 
         def valid_samples?(samples)
           return consume_unfiltered?(samples) if @filter.zero?
-          return consume_sub_or_up?(samples) if @filter == 1 || @filter == 2
+          return consume_filtered?(samples) unless @filter == 3
 
           samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
         end
 
-        def consume_sub_or_up?(samples)
+        def consume_filtered?(samples)
           position = 0
           while (byte = samples.getbyte(position))
-            if byte.zero?
+            if byte.zero? && (@filter != 4 || @left == @upper_left)
               position = consume_zero_run(samples, position)
             else
               return false unless consume_filtered_byte?(byte)
@@ -491,6 +491,8 @@ module Irasutoya
           # Sub repeats zero or a validated full byte, also valid with padding. Up keeps the previous bytes.
           @previous << (@left.chr * length) if @filter == 1 && @rows > 1
           @offset += length
+          # With equal left neighbors, Paeth predicts above and preserves equality throughout the run.
+          @left = @upper_left = @previous.getbyte(@offset - 2).to_i if @filter == 4
           changed
         end
 
@@ -520,8 +522,12 @@ module Irasutoya
         end
 
         def start_row(filter)
-          # Up predicts zero throughout the first row of each pass.
-          @filter = filter == 2 && @previous.empty? ? 0 : filter
+          # With no previous row, Up reduces to None and Paeth reduces to Sub.
+          @filter = filter
+          if @previous.empty?
+            @filter = 0 if filter == 2
+            @filter = 1 if filter == 4
+          end
           @left = @upper_left = 0
           @previous.clear if @filter <= 1
           @offset = 1
