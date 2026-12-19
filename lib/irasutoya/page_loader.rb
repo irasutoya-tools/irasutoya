@@ -1,14 +1,11 @@
 # frozen_string_literal: true
 
 require_relative 'title_validator'
+require_relative 'traversal_limit'
 
 module Irasutoya
-  class PageLimitExceededError < StandardError; end
-
   module PageLoader
     class InvalidDetailPageError < ArgumentError; end
-
-    DEFAULT_MAX_PAGES = 100
 
     def self.fetch_document(url, fetch:)
       Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
@@ -70,7 +67,7 @@ module Irasutoya
     private_class_method :fetch_list_page
 
     def self.bounded_fetch(fetch, max_pages)
-      raise ArgumentError, 'max_pages must be a positive integer' unless max_pages.is_a?(Integer) && max_pages.positive?
+      TraversalLimit.validate!(max_pages)
 
       remaining = max_pages
       lambda do |url|
