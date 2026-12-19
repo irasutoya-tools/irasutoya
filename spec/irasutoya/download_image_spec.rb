@@ -92,6 +92,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    [0x01, 0x10, 0x51, 0x15].each do |sampling|
+      it "rejects #{sampling >> 4}x#{sampling & 0x0f} sampling and preserves the destination" do
+        frame = jpeg.index("\xff\xc3".b)
+        jpeg.setbyte(frame + 11, sampling)
+
+        expect_failed_download("Content-Length: #{jpeg.bytesize}", jpeg, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(jpeg_loader).not_to receive(:available?)
+        end
+      end
+    end
+
     it 'rejects an empty DRI segment before the scan and preserves the destination' do
       body = jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 2].pack('nn'))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
@@ -622,6 +634,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  it 'rejects invalid sampling in the last baseline JPEG component before native decoding' do
+    jpeg = File.binread('spec/files/images/pixel.jpeg')
+    frame = jpeg.index("\xff\xc0".b)
+    jpeg.setbyte(frame + 11 + (2 * 3), 0x10)
+
+    expect_failed_download("Content-Length: #{jpeg.bytesize}", jpeg, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(jpeg_loader).not_to receive(:available?)
+    end
+  end
+
   context 'when the JPEG decoder is available' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
 
@@ -634,14 +657,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'rejects a JPEG with truncated entropy data' do
       body = jpeg.byteslice(0...-5) + "\xff\xd9".b
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
-    end
-
-    it 'rejects a JPEG with an invalid frame sampling factor and preserves the destination' do
-      frame = jpeg.index("\xff\xc0".b)
-      jpeg.setbyte(frame + 11, 0)
-
-      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
                              message: 'Image response body is not a supported image')
     end
   end
