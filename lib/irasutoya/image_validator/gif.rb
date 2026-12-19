@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'animation_budget'
+require_relative 'decode_limits'
 
 module Irasutoya
   module ImageValidator
