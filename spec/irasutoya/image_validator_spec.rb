@@ -402,6 +402,40 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
+    it 'limits both baseline Huffman table selectors to 0 or 1 for every component' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      second_selector = bytes.index("\xff\xda".b) + 8
+
+      [0x20, 0x02, 0x40, 0x04].each do |selectors|
+        bytes.setbyte(second_selector, selectors)
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'allows AC table 3 but rejects table 4 in a later progressive scan' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      selector = bytes.rindex("\xff\xda".b) + 6
+
+      bytes.setbyte(selector, 0x03)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(selector, 0x04)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'allows lossless DC tables through 3 and requires a zero AC selector' do
+      bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+      selector = bytes.index("\xff\xda".b) + 6
+
+      bytes.setbyte(selector, 0x30)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(selector, 0x40)
+      expect(valid_image?(bytes)).to be(false)
+      bytes.setbyte(selector, 0x01)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
     it 'rejects an undefined scan component after the first selector without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
       bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)
