@@ -33,10 +33,8 @@ jobs:
         run: ruby .github/scripts/check_locked_version.rb
       - name: Validate release changelog
         run: ruby .github/scripts/release_notes.rb
-      - name: Run lint
-        run: bundle exec rubocop lib
-      - name: Check Ruby lint across the repository
-        run: bundle exec rubocop --lint . .github/scripts
+      - name: Run Ruby lint
+        run: bundle exec rake lint
       - name: Check Ruby formatting
         run: bundle exec rubocop --only Layout . .github/scripts
   test:

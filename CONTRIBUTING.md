@@ -43,13 +43,13 @@ Run the release checks, tests, lint, formatting, type checks, and gem build used
 ruby .github/scripts/check_locked_version.rb
 ruby .github/scripts/release_notes.rb
 bundle exec rspec
-bundle exec rubocop lib
-bundle exec rubocop --lint . .github/scripts
+bundle exec rake lint
 bundle exec rubocop --only Layout . .github/scripts
 bundle exec steep check --jobs=2
 gem build --strict irasutoya.gemspec
 ```
 
+`bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint cops across the repository, including `.github/scripts`.
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 Run `actionlint` from the repository root to check GitHub Actions workflows.
