@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'animation_budget'
+require_relative 'decode_limits'
 require_relative 'native_decoder'
 require_relative 'webp_chunk_reader'
 

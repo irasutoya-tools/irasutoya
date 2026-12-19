@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'decode_limits'
 require_relative 'native_decoder'
 
 module Irasutoya
