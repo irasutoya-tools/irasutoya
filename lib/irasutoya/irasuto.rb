@@ -151,11 +151,12 @@ module Irasutoya
       end
 
       def publication_window(first_date, end_date)
-        unless [first_date, end_date].all? { |date| calendar_date?(date) } && first_date < end_date
-          raise ArgumentError, 'from and until must be Dates with from before until'
+        if calendar_date?(first_date) && calendar_date?(end_date)
+          window = japan_midnight(first_date)...japan_midnight(end_date)
+          return window if window.begin < window.end
         end
 
-        japan_midnight(first_date)...japan_midnight(end_date)
+        raise ArgumentError, 'from and until must be Dates with from before until'
       end
 
       def calendar_date?(date)
