@@ -54,6 +54,23 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
                                                                                                             ])
     end
 
+    it 'skips a fragment-only source and preserves the fragment on a relative image path' do
+      stub_page('show_with_fragment_sources.html')
+      image_url = 'https://www.irasutoya.com/2014/03/cat.png#detail'
+
+      expect(described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html')).to have_attributes(
+        image_urls: [image_url],
+        image_url: image_url
+      )
+    end
+
+    it 'rejects a titled post when every image source is a fragment' do
+      stub_page('show_without_image_paths.html')
+
+      expect { described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html') }
+        .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
+    end
+
     context 'with a Shift_JIS detail page' do
       let(:url) { 'https://www.irasutoya.com/2014/03/blog-post.html' }
       let(:title) { '猫のイラスト' }
