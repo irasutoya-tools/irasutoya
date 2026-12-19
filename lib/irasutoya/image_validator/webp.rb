@@ -96,7 +96,7 @@ module Irasutoya
 
         def webp_alpha_frame_valid?(file, length, end_offset, dimensions)
           alpha_offset = file.pos
-          return false unless webp_alpha_header_valid?(file, length)
+          return false unless dimensions && webp_alpha_payload_valid?(file, length, dimensions)
 
           file.seek(alpha_offset + length + (length % 2))
           frame = read_webp_reconstruction_chunk(file, end_offset)
@@ -108,11 +108,17 @@ module Irasutoya
           end
         end
 
-        def webp_alpha_header_valid?(file, length)
+        def webp_alpha_payload_valid?(file, length, dimensions)
           return false if length <= 1
 
           header = file.read(1).getbyte(0)
-          !header.nil? && (header & 0x03) <= 1
+          return false unless header
+
+          case header & 0x03
+          when 0 then length - 1 >= dimensions[0] * dimensions[1]
+          when 1 then true
+          else false
+          end
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
