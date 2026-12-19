@@ -4,6 +4,7 @@ require 'time'
 require_relative 'blogger_feed_client'
 require_relative 'image_validator'
 require_relative 'title_validator'
+require_relative 'traversal_limit'
 
 module Irasutoya
   autoload :ImageStaging, 'irasutoya/image_staging'
@@ -89,7 +90,7 @@ module Irasutoya
         end
       end
 
-      def each_published_between(from:, until:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+      def each_published_between(from:, until:, max_pages: TraversalLimit::DEFAULT_MAX_PAGES, &block)
         # Ruby accepts the keyword but reserves its name in expressions.
         end_date = binding.local_variable_get(:until)
         unless block
@@ -97,10 +98,7 @@ module Irasutoya
           return enum_for(:each_published_between, from: from, until: end_date, max_pages: max_pages)
         end
 
-        unless max_pages.is_a?(Integer) && max_pages.positive?
-          raise ArgumentError, 'max_pages must be a positive integer'
-        end
-
+        TraversalLimit.validate!(max_pages)
         each_publication_link(publication_window(from, end_date), max_pages, &block)
       end
 
@@ -117,7 +115,7 @@ module Irasutoya
         end
       end
 
-      def each_search_result(query:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+      def each_search_result(query:, max_pages: TraversalLimit::DEFAULT_MAX_PAGES, &block)
         return enum_for(:each_search_result, query: query, max_pages: max_pages) unless block
 
         PageLoader.each_list_link(search_url(query), max_pages: max_pages, **listing_callbacks(lazy: true), &block)
