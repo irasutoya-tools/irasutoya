@@ -1079,6 +1079,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'stages in the destination directory when procfs descriptor paths are unavailable' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      allow(File).to receive(:directory?).and_call_original
+      allow(File).to receive(:directory?).with(a_string_starting_with('/proc/self/fd/')).and_return(false)
+      expect(Dir).to receive(:mktmpdir).with(anything, File.realpath(dir)).and_call_original
+      allow(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+      expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
   it 'stages and publishes in the open parent when its path is replaced before staging' do
     skip 'Requires Linux with procfs' unless RUBY_PLATFORM.include?('linux') && File.directory?('/proc/self/fd')
 
