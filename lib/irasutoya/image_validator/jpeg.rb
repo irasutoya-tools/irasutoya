@@ -77,7 +77,12 @@ module Irasutoya
         def accept_frame?(segment)
           return false unless jpeg_frame_valid?(segment)
 
-          @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
+          @component_ids = segment.getbyte(5).to_i.times.map do |index|
+            offset = 6 + (3 * index)
+            return false unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
+
+            segment.getbyte(offset).to_i
+          end
           true
         end
 
@@ -103,6 +108,10 @@ module Irasutoya
 
           (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def valid_sampling_factors?(sampling)
+          (sampling >> 4).between?(1, 4) && (sampling & 0x0f).between?(1, 4)
         end
 
         def exhausted?

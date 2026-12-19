@@ -22,6 +22,7 @@ module Irasutoya
         def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
         private def jpeg_frame_valid?: (String segment) -> bool
+        private def valid_sampling_factors?: (Integer sampling) -> bool
         private def exhausted?: () -> bool
       end
 
