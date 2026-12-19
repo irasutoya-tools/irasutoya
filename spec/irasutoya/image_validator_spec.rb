@@ -658,6 +658,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
     end
 
+    it 'handles isolated Sub and Up zeros without scanning for runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      sub = [1, 0, 0x01, 0, 0x10, 0].pack('C*')
+      up = [2, 1, 0, 255, 0, 0x0e].pack('C*')
+      [255, 1].each do |residual|
+        rows = sub + up + [2, 255, 0, 1, 0, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[6, 3, 9]], 4, 2)
+          expect(indexed).not_to receive(:consume_zero_run)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 255)
+        end
+      end
+    end
+
+    it 'rejects an invalid Sub index immediately after an isolated zero' do
+      expect(valid_image?(indexed_png(3, 1, [1, 1, 0, 1].pack('C*')))).to be(false)
+    end
+
     it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
       width = 32_768
       first = "\0" * (width + 1)

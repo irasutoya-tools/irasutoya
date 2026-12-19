@@ -475,7 +475,7 @@ module Irasutoya
           position = 0
           while (byte = samples.getbyte(position))
             if byte.zero?
-              position = consume_zero_run(samples, position)
+              position = consume_zero_residual(samples, position)
             else
               return false unless consume_filtered_byte?(byte)
 
@@ -483,6 +483,14 @@ module Irasutoya
             end
           end
           true
+        end
+
+        def consume_zero_residual(samples, position)
+          return consume_zero_run(samples, position) if samples.getbyte(position + 1)&.zero?
+
+          @previous << @left if @filter == 1 && @rows > 1
+          @offset += 1
+          position + 1
         end
 
         def consume_zero_run(samples, position)
