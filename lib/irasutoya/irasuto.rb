@@ -229,7 +229,7 @@ module Irasutoya
       rescue PageLoader::InvalidDetailPageError
         nil
       rescue OpenURI::HTTPError => e
-        raise unless %w[404 410].include?(e.io.status.first)
+        raise unless Modules::HasDocumentFetcher.missing_post_status?(e.io.status.first)
 
         nil
       end
