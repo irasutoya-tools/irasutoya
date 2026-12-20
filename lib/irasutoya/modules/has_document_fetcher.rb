@@ -13,6 +13,10 @@ module Irasutoya
       FETCH_TIMEOUT = 10
       MAX_HTML_BYTES = 4 * 1024 * 1024
 
+      def self.missing_post_status?(code)
+        %w[404 410].include?(code)
+      end
+
       def self.trusted_page_origin?(uri)
         uri.is_a?(URI::HTTP) && uri.host&.casecmp?(SITE_ORIGIN.host) == true &&
           uri.port == uri.default_port && uri.userinfo.nil?
@@ -113,7 +117,7 @@ module Irasutoya
         end
 
         def diagnostic_body(http, response)
-          return empty_diagnostic_body(response) if %w[404 410].include?(response.code)
+          return empty_diagnostic_body(response) if HasDocumentFetcher.missing_post_status?(response.code)
           return if response.code == '206' || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
 
           Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do

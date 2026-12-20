@@ -560,13 +560,13 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
       end
 
-      shared_examples 'a missing post' do |response_class, status, message, body_error|
+      shared_examples 'a missing post' do |response_class, status, message|
         before do
           response = expect_detail_error(missing_path, response_class, status, message)
-          allow(response).to receive(:read_body).and_raise(body_error)
+          expect(response).not_to receive(:read_body)
         end
 
-        it 'loads the post from the refreshed feed' do
+        it 'skips the error body and refreshes the feed once' do
           expect_feed_refresh
           expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
 
@@ -574,8 +574,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         end
       end
 
-      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
-      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
+      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found'
+      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone'
 
       it 'refreshes once when the selected title contains only Unicode whitespace' do
         stub_html(page_http, File.read('spec/files/show_with_blank_title.html'), path: missing_path)
@@ -613,9 +613,12 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       end
 
       it 'propagates other detail failures without refreshing the feed' do
-        expect_detail_error(missing_path, Net::HTTPServiceUnavailable, '503', 'Service Unavailable')
+        response = expect_detail_error(missing_path, Net::HTTPServiceUnavailable, '503', 'Service Unavailable')
+        allow(response).to receive(:read_body).and_yield('Try again later')
 
-        expect { described_class.random }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable')
+        expect { described_class.random }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+          expect(error.io.read).to eq('Try again later')
+        end
       end
 
       def expect_feed_refresh
