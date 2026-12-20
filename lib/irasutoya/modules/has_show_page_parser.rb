@@ -38,10 +38,11 @@ module Irasutoya
         private
 
         def load_detail(url)
+          parser = method(:parse_show_page)
           PageLoader.load_detail(
             url,
             fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: method(:parse_show_page)
+            parse: ->(document:, url:) { HasShowPageParser.parse_detail(parser, document, url) }
           )
         end
       end

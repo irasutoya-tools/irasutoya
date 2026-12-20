@@ -3,17 +3,15 @@ module Irasutoya
     module HasShowPageParser
       extend DualLevel::ClassMethods
 
-      type detail = { title: String, description: String, image_urls: Array[String], ?categories: Array[Category], ?published_on: Date? }
-
       interface _DetailParser
         def parameters: () -> Method::param_types
-        def call: (document: untyped, ?url: String) -> detail
+        def call: (document: untyped, ?url: String) -> PageLoader::detail
       end
 
-      def self.parse_detail: (_DetailParser, untyped, String) -> detail
+      def self.parse_detail: (_DetailParser, untyped, String) -> PageLoader::detail
 
       module Methods : HasDocumentFetcher::Methods
-        def parse_show_page: (document: untyped, ?url: String?) -> detail
+        def parse_show_page: (document: untyped, ?url: String?) -> PageLoader::detail
         private def load_detail: (String) -> Irasuto
       end
 

@@ -30,7 +30,7 @@ module Irasutoya
 
     def self.load_detail(url, fetch:, parse:)
       document = fetch_document(url, fetch: fetch)
-      parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
+      parsed = parse.call(document: document, url: effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
       if TitleValidator.blank?(title) || !image_urls.first
