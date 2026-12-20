@@ -48,6 +48,16 @@ module Irasutoya
     def parse_proxy: (URI::HTTP, untyped) -> URI::Generic?
   end
 
+  class ResponseByteBudget
+    @http: Net::HTTP
+    @max_bytes: Integer
+
+    attr_reader bytes: Integer
+
+    def initialize: (Net::HTTP, Integer) -> void
+    def consume: (String) -> void
+  end
+
   type response_decoder = singleton(GzipResponse) | singleton(DeflateResponse)
 
   module EncodedResponseBody
@@ -97,7 +107,6 @@ module Irasutoya
     def deliver_chunk: (Net::HTTP) { () -> void } -> void
     def read_response_body: (Net::HTTP, Net::HTTPResponse, response_decoder?, Integer) { (String) -> void } -> void
     def read_payload: (Net::HTTP, Net::HTTPResponse, response_decoder?, Integer) { (String) -> void } -> void
-    def abort_download: (Net::HTTP, Integer) -> bot
   end
 
   class HttpSessionPool
