@@ -2,6 +2,7 @@ module Irasutoya
   module ImageValidator
     class WebpChunkReader
       BUFFER_SIZE: Integer
+      CHUNK_TYPES: Hash[Integer, String]
 
       @file: image_io
       @end_offset: Integer
@@ -14,7 +15,12 @@ module Irasutoya
       def read: (Integer length) -> String
       def seek: (Integer offset) -> Integer
       def rewind: () -> Integer
-      def zero_byte_at?: (Integer offset) -> bool
+      def read_chunk: (Integer end_offset, ?reconstruction: bool) -> ([String, Integer, Integer] | :metadata)?
+
+      private def chunk_type: (Integer index, bool reconstruction) -> String?
+      private def skip_metadata: (Integer payload_end, Integer length) -> :metadata
+      private def valid_payload?: (Integer payload_end, Integer length, Integer end_offset) -> bool
+      private def buffer_index: (Integer offset, Integer length) -> Integer
 
       private def read_at: (Integer offset, Integer length) -> String
       private def refill: (Integer offset, Integer index) -> Integer
