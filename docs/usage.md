@@ -69,12 +69,16 @@ If traversal needs another page after that limit, it raises
 
 ## Read illustration details
 
+**Unreleased.** `link.fetch_irasuto` and `Irasuto.from_url` raise `ArgumentError` if
+the fetched page lacks a nonblank post title or a usable image URL. A successful
+call always returns an illustration with at least one image URL.
+
 | Attribute | Value |
 | --- | --- |
 | `url` | The post URL supplied to the detail loader. **Unreleased.** The development version preserves this URL even when the request follows a redirect or upgrades it to HTTPS. |
 | `title`, `description` | The title and description from the fetched post. |
 | `image_urls` | An array of image URLs in the order extracted from the page. |
-| `image_url` | The first image URL, or `nil` when there are no images. |
+| `image_url` | The first image URL. In v2.0.4, `link.fetch_irasuto` can return an illustration with a `nil` image URL when the post has no images. |
 | `has_multiple_images` | `true` when the post has more than one image. |
 | `postthumb_image_url` | The first image URL for a post with multiple images, or `nil` otherwise. |
 | `categories` | **Unreleased.** An array of `Category` objects in post order, or an empty array when the post has no category links. |
