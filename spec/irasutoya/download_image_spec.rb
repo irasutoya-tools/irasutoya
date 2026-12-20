@@ -1560,6 +1560,39 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'when Linux denies access during destination checks' do
+    before do
+      skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
+
+      self.image_urls = ['https://images.example/image.png']
+      expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+    end
+
+    it 'propagates permission errors when opening the parent directory' do
+      with_destination do |path, dir|
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(File.realpath(dir), anything).and_raise(Errno::EACCES)
+
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
+    it 'propagates permission errors without retrying the existing file for writing' do
+      require 'irasutoya/posix_filesystem'
+      filesystem = Irasutoya.const_get(:PosixFilesystem)
+      with_destination do |path, dir|
+        expect(filesystem).to receive(:openat).with(Integer, File.basename(path), anything, :int, 0)
+                                              .once.and_raise(Errno::EACCES)
+
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+  end
+
   it 'preserves an existing image when the destination cannot be opened for writing' do
     with_destination do |path, dir|
       File.chmod(0o444, path)
