@@ -80,6 +80,7 @@ module Irasutoya
         @full_byte_table: Array[bool]
         @invalid_samples: Regexp
         @last_byte_table: Array[bool]
+        @max_direct_filter: Integer
         @stride: Integer
         @rows: Integer
         @previous: String

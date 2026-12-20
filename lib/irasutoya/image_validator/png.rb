@@ -431,16 +431,16 @@ module Irasutoya
 
         def consume_row_start(chunk, position)
           filter = chunk.getbyte(position).to_i
-          return start_row(filter) unless filter.zero? && @stride <= 16 && position + @stride <= chunk.bytesize
+          return start_row(filter) if filter > @max_direct_filter || @stride > 16 || position + @stride > chunk.bytesize
 
           consume_short_rows(chunk, position)
         end
 
-        # Stop at the pass boundary even if the next pass also starts with an unfiltered row.
+        # Stop at the pass boundary even if the next row also needs no reconstruction.
         def consume_short_rows(chunk, position)
           limit = [chunk.bytesize, position + (@rows * @stride)].min
           cursor = position
-          while cursor + @stride <= limit && chunk.getbyte(cursor).to_i.zero?
+          while cursor + @stride <= limit && chunk.getbyte(cursor).to_i <= @max_direct_filter
             return unless valid_short_row?(chunk, cursor + 1)
 
             cursor += @stride
@@ -545,6 +545,8 @@ module Irasutoya
 
         def start_pass
           @stride, @rows, columns = @passes.shift || [0, 0, 0]
+          # Sub predicts zero for the first sample byte, the only byte when the stride is two.
+          @max_direct_filter = @stride == 2 ? 1 : 0
           trailing_samples = columns % @samples_per_byte
           @last_byte_table = trailing_samples.zero? ? @full_byte_table : @sample_tables.fetch(trailing_samples - 1)
           @previous = ''.b

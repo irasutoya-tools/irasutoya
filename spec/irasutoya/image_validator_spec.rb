@@ -677,6 +677,41 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
     end
 
+    it 'validates single-byte Sub rows across inflater chunks without allocating a string per row' do
+      rows = "\x01\x01".b * 20_000
+      image = indexed_png(1, 20_000, rows)
+      before = GC.stat(:total_allocated_objects)
+      valid = valid_image?(image)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+      rows.setbyte(-1, 2)
+      expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
+    end
+
+    it 'preserves single-byte Sub padding for Up at every chunk split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      [0xe1, 1].each do |residual|
+        rows = [0, 0, 1, 0x1f, 2, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[2, 3, 1]], 4, 2)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 0xe1)
+        end
+      end
+    end
+
+    it 'resets prediction after single-byte Sub rows at Adam7 pass boundaries' do
+      rows = [1, 1, 1, 1, 2, 1, 2, 255].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+    end
+
+    it 'reconstructs the second byte of a wider Sub row' do
+      expect(valid_image?(indexed_png(2, 1, [1, 1, 255].pack('C*')))).to be(true)
+      expect(valid_image?(indexed_png(2, 1, [1, 1, 1].pack('C*')))).to be(false)
+    end
+
     it 'retains the last packed row including padding for Up at every chunk split' do
       validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
       [0xff, 1].each do |residual|
