@@ -13,13 +13,14 @@ module Irasutoya
       private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
-        attr_accessor :offset
+        attr_accessor :offset, :has_scan
 
         def initialize(file)
           @file = file
           @chunk = ''.b
           @offset = 0
           @component_ids = []
+          @has_scan = false
         end
 
         def scan_chunk
@@ -76,8 +77,10 @@ module Irasutoya
         end
 
         def accept_frame?(segment)
+          return false unless @component_ids.empty? || @has_scan
           return false unless jpeg_frame_valid?(segment)
 
+          @has_scan = false
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
           true
         end
@@ -151,22 +154,22 @@ module Irasutoya
         def jpeg_scans_valid?(buffer)
           # @type var marker: Integer?
           marker = read_jpeg_marker(buffer)
-          has_scan = false
           while marker && marker != 0xd9
             segment = read_jpeg_segment(buffer, marker)
             return false unless segment
 
-            has_scan = true if marker == 0xda
             marker = jpeg_segment_following_marker(buffer, marker, segment)
           end
-          has_scan && marker == 0xd9 && buffer.eof?
+          buffer.has_scan && marker == 0xd9 && buffer.eof?
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
           return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
-          read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
+          return unless buffer.valid_scan_header?(segment)
+
+          read_jpeg_scan(buffer).tap { |following| buffer.has_scan = true if following }
         end
 
         def read_jpeg_marker(buffer)

@@ -381,8 +381,16 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'JPEG restart intervals' do
+  describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    it 'rejects a second frame header before the first scan' do
+      expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
+    end
+
+    it 'requires a scan in the final frame even after an earlier scan' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20, 13)))).to be(false)
+    end
 
     [2, 3, 5].each do |length|
       it "rejects a DRI segment of length #{length} before the frame" do

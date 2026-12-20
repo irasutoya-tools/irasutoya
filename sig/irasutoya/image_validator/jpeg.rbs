@@ -11,6 +11,7 @@ module Irasutoya
         @chunk: String
         @component_ids: Array[Integer]
         attr_accessor offset: Integer
+        attr_accessor has_scan: bool
 
         def initialize: (image_io file) -> void
         def scan_chunk: () -> String?
