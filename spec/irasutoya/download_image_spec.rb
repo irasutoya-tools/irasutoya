@@ -92,6 +92,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects a truncated Huffman symbol list and preserves the destination' do
+      jpeg.setbyte(38, 3)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects an empty DRI segment before the scan and preserves the destination' do
       body = jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 2].pack('nn'))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
