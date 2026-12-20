@@ -32,6 +32,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(backward_seeks).to eq(baseline[1])
     end
 
+    it 'skips a million odd-length chunks without allocating per chunk' do
+      bytes = webp_image(extended_chunks + (odd_chunk * 1_000_000))
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 20_000
+    end
+
     it 'seeks over large metadata payloads and still checks their padding' do
       large_chunk = webp_chunk('JUNK', 'x' * ((1024 * 1024) + 1))
       reads, backward_seeks = measure_webp_reads(extended_chunks + large_chunk + odd_chunk)
@@ -47,6 +59,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
       expect(valid_image?(webp_image(prefix + odd_chunk))).to be(true)
       expect(valid_image?(webp_image(prefix + odd_chunk.byteslice(0, 6)))).to be(false)
+    end
+
+    it 'rejects an oversized length split across two reads' do
+      prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 14))
+
+      expect(valid_image?(webp_image(prefix + 'JUNK' + [65_536].pack('V')))).to be(false)
+    end
+
+    it 'rejects prohibited chunk types split across two reads' do
+      prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 10))
+
+      ['VP8X', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].each do |type|
+        expect(valid_image?(webp_image(prefix + webp_chunk(type, 'x')))).to be(false)
+      end
+    end
+
+    it 'skips ICCP metadata except between alpha and its frame' do
+      profile = webp_chunk('ICCP', 'x')
+      alpha = webp_chunk('ALPH', "\0x")
+      frame = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+      header = webp_chunk('VP8X', "\x10" + ("\0" * 9))
+
+      expect(valid_image?(webp_image(extended_chunks + profile))).to be(true)
+      expect(valid_image?(webp_image(header + alpha + profile + frame))).to be(false)
     end
 
     it 'checks padding when a chunk payload extends into the next read' do
