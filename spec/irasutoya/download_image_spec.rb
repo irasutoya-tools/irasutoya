@@ -92,6 +92,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    {
+      'a point transform equal to the sample precision' => [65, 8],
+      'nonzero high successive approximation' => [65, 0x10],
+      'a nonzero spectral selection end' => [64, 1]
+    }.each do |parameter, (offset, value)|
+      it "rejects #{parameter} and preserves the destination" do
+        jpeg.setbyte(offset, value)
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(jpeg_loader).not_to receive(:available?)
+        end
+      end
+    end
+
     it 'rejects an empty DRI segment before the scan and preserves the destination' do
       body = jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 2].pack('nn'))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,

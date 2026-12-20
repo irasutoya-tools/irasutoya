@@ -75,9 +75,10 @@ module Irasutoya
           payload || ''
         end
 
-        def accept_frame?(segment)
+        def accept_frame?(marker, segment)
           return false unless jpeg_frame_valid?(segment)
 
+          @lossless_precision = marker == 0xc3 ? segment.getbyte(0) : nil
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
           true
         end
@@ -85,6 +86,7 @@ module Irasutoya
         def valid_scan_header?(segment)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
+          return false unless valid_scan_parameters?(segment)
 
           components.times.all? { |index| @component_ids.include?(segment.getbyte(1 + (2 * index))) }
         end
@@ -94,6 +96,14 @@ module Irasutoya
         end
 
         private
+
+        def valid_scan_parameters?(segment)
+          precision = @lossless_precision
+          return true unless precision
+
+          approximation = segment.getbyte(-1).to_i
+          segment.getbyte(-2).to_i.zero? && (approximation >> 4).zero? && (approximation & 0x0f) < precision
+        end
 
         def jpeg_frame_valid?(segment)
           return false if segment.bytesize < 6
@@ -144,7 +154,9 @@ module Irasutoya
 
             segment = read_jpeg_segment(buffer, marker)
             return unless segment
-            return buffer.accept_frame?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
+            next unless jpeg_frame_marker?(marker)
+
+            return buffer.accept_frame?(marker, segment) ? [marker, segment.getbyte(0).to_i] : nil
           end
         end
 
@@ -163,7 +175,7 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(segment)
+          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
           read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
