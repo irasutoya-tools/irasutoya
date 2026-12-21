@@ -22,7 +22,7 @@ module Irasutoya
 
           io.seek(12)
           file = WebpChunkReader.new(io, bytes)
-          return webp_extended_valid?(file, bytes) if header.end_with?('VP8X')
+          return webp_extended_valid?(file, bytes) if header.byteslice(12, 4) == 'VP8X'
 
           standalone = validate_webp_standalone(file, bytes)
           return standalone unless standalone.nil?
