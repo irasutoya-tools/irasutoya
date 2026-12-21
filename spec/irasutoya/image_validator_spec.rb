@@ -19,10 +19,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?('not an image file')).to be(false)
   end
 
+  [16, 24].each do |size|
+    it "checks the PNG IHDR length and type with a #{size}-byte prefix" do
+      wrong_length = png.dup
+      wrong_length.setbyte(11, 12)
+
+      expect(valid_with_prefix?(:Png, png, size)).to be(true)
+      expect(valid_with_prefix?(:Png, wrong_length, size)).to be(false)
+      expect(valid_with_prefix?(:Png, png.sub('IHDR', 'IDAT'), size)).to be(false)
+    end
+  end
+
   describe 'WebP metadata chunks' do
     let(:lossless_chunk) { File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..) }
     let(:extended_chunks) { webp_chunk('VP8X', "\0" * 10) + lossless_chunk }
     let(:odd_chunk) { webp_chunk('JUNK', 'x') }
+
+    [16, 24].each do |size|
+      it "checks the WebP VP8X length with a #{size}-byte prefix" do
+        malformed = webp_chunk('VP8X', "\0" * 8) + lossless_chunk
+
+        expect(valid_with_prefix?(:Webp, webp_image(extended_chunks), size)).to be(true)
+        expect(valid_with_prefix?(:Webp, webp_image(malformed), size)).to be(false)
+      end
+    end
 
     it 'batches reads and avoids backward seeks while skipping a million odd-length chunks' do
       baseline = measure_webp_reads(extended_chunks)
@@ -943,6 +963,11 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     idat = png_chunk('IDAT', Zlib.deflate("\0" * 4))
     body = png.byteslice(0, 8) + ihdr + transparency + palette + idat + png.byteslice(-12, 12)
     expect(valid_image?(body)).to be(false)
+  end
+
+  def valid_with_prefix?(format, bytes, size)
+    file = StringIO.new(bytes)
+    described_class.const_get(format).valid?(file, file.read(size), bytes.bytesize)
   end
 
   def valid_image?(bytes)

@@ -34,7 +34,7 @@ module Irasutoya
         end
 
         def valid?(file, header, bytes)
-          return false unless header.end_with?("\x00\x00\x00\x0dIHDR".b)
+          return false unless header.byteslice(8, 8) == "\x00\x00\x00\x0dIHDR".b
 
           end_offset = bytes - 12
           file.seek(end_offset)
