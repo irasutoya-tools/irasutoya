@@ -419,12 +419,26 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'JPEG restart intervals' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+    let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
     [2, 3, 5].each do |length|
       it "rejects a DRI segment of length #{length} before the frame" do
         segment = [0xffdd, length].pack('nn') + ("\0" * (length - 2))
         expect(valid_image?(jpeg.insert(2, segment))).to be(false)
       end
+    end
+
+    it 'rejects a restart marker without a DRI segment' do
+      expect(valid_image?(jpeg.insert(68, "\xff\xd0".b))).to be(false)
+    end
+
+    it 'accepts a lossless scan with a restart interval of one row' do
+      expect(valid_image?(restart_jpeg)).to be(true)
+    end
+
+    it 'disables a previously defined interval when a zero DRI precedes the scan' do
+      restart_jpeg.insert(restart_jpeg.index("\xff\xda".b), [0xffdd, 4, 0].pack('nnn'))
+      expect(valid_image?(restart_jpeg)).to be(false)
     end
 
     it 'accepts a DRI segment with a two-byte interval' do
@@ -526,12 +540,19 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
+      scan.restart_interval = 1
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
     end
 
+    it 'rejects a split restart marker without a DRI segment' do
+      scan = scan_buffer(StringIO.new(padding + "\xff\xd0\x43\xff\xd9".b))
+      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+    end
+
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
+      scan.restart_interval = 1
       expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
       expect(scan).to be_eof
     end
@@ -550,6 +571,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects a scan with only restart markers' do
       scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
+      scan.restart_interval = 1
       expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
     end
 
