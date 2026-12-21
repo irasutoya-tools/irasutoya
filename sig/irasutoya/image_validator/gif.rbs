@@ -21,7 +21,7 @@ module Irasutoya
         def getbyte: () -> Integer?
         def read: (Integer size) -> String?
         def sub_blocks_valid?: (?GifLzwValidator? validator) -> bool
-        private def skip?: (Integer size) -> bool
+        def skip?: (Integer size) -> bool
         def eof?: () -> bool
       end
 

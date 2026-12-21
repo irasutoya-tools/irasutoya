@@ -56,7 +56,7 @@ module Irasutoya
         end
 
         def gif_fixed_header_valid?(file, size)
-          file.getbyte == size && file.read(size).to_s.bytesize == size
+          file.getbyte == size && file.skip?(size)
         end
 
         def gif_image_valid?(file, screen_width, screen_height, global_entries, budget)
@@ -132,8 +132,6 @@ module Irasutoya
         def eof?
           @offset == @buffer.bytesize && @file.eof?
         end
-
-        private
 
         def skip?(size)
           while @offset + size > @buffer.bytesize

@@ -327,7 +327,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'GIF sub-block buffering' do
+  describe 'GIF block buffering' do
     let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
     let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }
     let(:comment) { header + "\x21\xfe".b }
@@ -388,35 +388,52 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(header + frame + 'x')).to be(false)
     end
 
+    it 'skips application headers without allocating a string per extension' do
+      bytes = header + ("\x21\xff\x0bEXAMPLE1001\x01a\x00".b * 10_000) + frame
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+    end
+
+    # Leave room for the comment terminator, extension introducer, label, size and two header bytes.
+    let(:extension_prefix) { padded_comment(6) + "\x00" }
+
+    {
+      'application' => [0xff, 'NETSCAPE2.0', "\x03\x01\x00\x00".b],
+      'plain text' => [0x01, [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4'), "\x01A".b],
+      'graphic control' => [0xf9, "\x00" * 4, '']
+    }.each do |name, (label, fields, data)|
+      prefix = [0x21, label, fields.bytesize].pack('C*')
+      extension = prefix + fields + data
+
+      it "accepts a #{name} extension header spanning two reads" do
+        expect(valid_image?(extension_prefix + extension + "\x00" + frame)).to be(true)
+      end
+
+      it "rejects a nonzero incorrect header size for the #{name} extension" do
+        short = [0x21, label, fields.bytesize - 1].pack('C*') + fields.chop + data + "\x00"
+        expect(valid_image?(extension_prefix + short + frame)).to be(false)
+      end
+
+      it "rejects a truncated #{name} extension header across a read boundary" do
+        expect(valid_image?(extension_prefix + prefix + fields.chop)).to be(false)
+      end
+
+      it "rejects a missing #{name} extension terminator" do
+        expect(valid_image?(extension_prefix + extension + frame)).to be(false)
+      end
+    end
+
     def padded_comment(remaining)
       # The first buffer starts after the 13-byte GIF header and screen descriptor.
       padding = read_size - (comment.bytesize - 13) - remaining
       blocks, tail = padding.divmod(256)
       comment + (("\xff".b + ('a' * 255)) * blocks) + [tail - 1].pack('C') + ('a' * (tail - 1))
-    end
-  end
-
-  describe 'GIF extension headers' do
-    let(:gif) { File.binread('spec/files/images/pixel.gif') }
-
-    {
-      'application' => [0xff, 'NETSCAPE2.0', "\x03\x01\x00\x00".b],
-      'plain text' => [0x01, [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4'), "\x01A".b]
-    }.each do |name, (label, header, data)|
-      it "accepts a complete #{name} extension with data sub-blocks" do
-        extension = [0x21, label, header.bytesize].pack('C*') + header + data + "\x00"
-        expect(valid_image?(gif.insert(57, extension))).to be(true)
-      end
-
-      it "rejects a nonzero incorrect header size for the #{name} extension" do
-        extension = [0x21, label, header.bytesize - 1].pack('C*') + header.byteslice(0...-1) + data + "\x00"
-        expect(valid_image?(gif.insert(57, extension))).to be(false)
-      end
-
-      it "rejects a truncated #{name} extension header" do
-        extension = [0x21, label, header.bytesize].pack('C*') + header.byteslice(0...-1)
-        expect(valid_image?(gif.byteslice(0...-1) + extension)).to be(false)
-      end
     end
   end
 
