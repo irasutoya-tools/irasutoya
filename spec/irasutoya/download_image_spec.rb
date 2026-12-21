@@ -717,6 +717,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  still_header = 'VP8X' + [10].pack('V') + ("\0" * 10)
   alpha_header = 'VP8X' + [10].pack('V') + "\x10" + ("\0" * 9)
   alpha_chunk = 'ALPH' + [2].pack('V') + "\x00\x40"
   corrupt_alpha_chunk = 'ALPH' + [2].pack('V') + "\x01\x00"
@@ -968,7 +969,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,
     'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
-    'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
+    'an extended header without image data' => still_header,
+    'a duplicate extended header before a still image' => still_header + still_header + vp8l_chunk,
+    'an animation header before a still image' => animation_header.sub("\x02", "\x00") + vp8l_chunk,
+    'an animation frame before a still image' => still_header + lossless_frame + vp8l_chunk,
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
     'nonzero padding in a standalone lossless chunk' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(-1, 1) },
     'nonzero padding in an ancillary chunk' => animation_header + 'TEST' + [1].pack('V') + "x\x01" +
