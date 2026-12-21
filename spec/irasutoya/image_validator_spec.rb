@@ -659,10 +659,40 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   describe 'indexed PNG rows' do
-    def indexed_png(width, height, scanlines, depth: 8, interlace: 0)
+    def indexed_png(width, height, scanlines, depth: 8, interlace: 0, entries: 2)
       ihdr = [width, height, depth, 3, 0, 0, interlace].pack('NNCCCCC')
       idat = png_chunk('IDAT', Zlib.deflate(scanlines))
-      png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + png_chunk('PLTE', "\0" * 6) + idat + png.byteslice(-12, 12)
+      palette = entries ? png_chunk('PLTE', "\0" * (entries * 3)) : ''
+      png.byteslice(0, 8) + png_chunk('IHDR', ihdr) + palette + idat + png.byteslice(-12, 12)
+    end
+
+    { 1 => 2, 2 => 4, 4 => 16, 8 => 256 }.each do |depth, capacity|
+      context "with #{depth}-bit indexed color" do
+        let(:bit_depth) { depth }
+
+        def valid_pixel?(index, entries)
+          row = [0, index << (8 - bit_depth)].pack('CC')
+          valid_image?(indexed_png(1, 1, row, depth: bit_depth, entries: entries))
+        end
+
+        it 'requires a palette' do
+          expect(valid_pixel?(0, nil)).to be(false)
+        end
+
+        it 'checks indices against the last available entry in a partial palette' do
+          entries = capacity - 1
+          expect(valid_pixel?(entries - 1, entries)).to be(true)
+          expect(valid_pixel?(entries, entries)).to be(false)
+        end
+
+        it 'accepts the highest index in a full palette' do
+          expect(valid_pixel?(capacity - 1, capacity)).to be(true)
+        end
+
+        it 'rejects an oversized palette even for index zero' do
+          expect(valid_pixel?(0, capacity + 1)).to be(false)
+        end
+      end
     end
 
     (0..4).each do |filter|
