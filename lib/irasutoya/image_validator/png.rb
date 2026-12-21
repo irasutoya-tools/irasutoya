@@ -167,7 +167,7 @@ module Irasutoya
         end
 
         def read_png_remaining_data_chunks?(file, end_offset, metadata, &)
-          idat_end = file.pos
+          idat_end = file.skip_empty_idats
           while (offset = file.pos) < end_offset
             chunk = read_png_data_chunk(file, end_offset, metadata)
             return false unless chunk && !%w[PLTE tRNS].include?(chunk.first)
@@ -176,7 +176,7 @@ module Irasutoya
             next unless type == 'IDAT'
             return false unless idat_end == offset && png_chunk_crc_valid?(file, length, type, &)
 
-            idat_end = file.pos
+            idat_end = file.skip_empty_idats
           end
           true
         end
@@ -285,6 +285,9 @@ module Irasutoya
       private_constant :PngHeader
 
       class PngChunkReader
+        # Match complete zero-length IDAT chunks, including the CRC of "IDAT".
+        EMPTY_IDATS = /\G(?:\x00{4}IDAT\x35\xaf\x06\x1e)++/n
+
         attr_reader :pos
 
         def initialize(file, end_offset)
@@ -303,6 +306,15 @@ module Irasutoya
           @offset += size
           @pos += size
           data
+        end
+
+        def skip_empty_idats
+          next_offset = EMPTY_IDATS.match(@buffer, @offset)&.end(0)
+          return @pos unless next_offset
+
+          @pos += next_offset - @offset
+          @offset = next_offset
+          @pos
         end
 
         private
