@@ -51,6 +51,7 @@ module Irasutoya
       end
 
       class PngChunkReader
+        EMPTY_IDATS: Regexp
         @file: image_io
         @end_offset: Integer
         @buffer: String
@@ -59,6 +60,7 @@ module Irasutoya
         attr_reader pos: Integer
         def initialize: (image_io file, Integer end_offset) -> void
         def read: (Integer size) -> String?
+        def skip_empty_idats: -> Integer
         private def refill: -> void
       end
 

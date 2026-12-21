@@ -270,14 +270,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(reads.max).to be <= read_size
     end
 
-    it 'checks an empty IDAT CRC split across refills' do
-      padding = png_chunk('tEXt', 'a' * (read_size - 22))
+    it 'validates consecutive empty IDAT chunks without allocating per chunk' do
+      bytes = header + (png_chunk('IDAT', '') * 600_000) + png_chunk('IDAT', compressed) + iend
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 20_000
+    end
+
+    it 'checks consecutive empty IDAT chunks at every header and CRC split' do
       empty_idat = png_chunk('IDAT', '')
       idat = png_chunk('IDAT', compressed)
-      expect(valid_image?(header + padding + empty_idat + idat + iend)).to be(true)
+      corrupt = empty_idat.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
 
-      empty_idat.setbyte(-1, empty_idat.getbyte(-1) ^ 1)
-      expect(valid_image?(header + padding + empty_idat + idat + iend)).to be(false)
+      (1..empty_idat.bytesize).each do |split|
+        padding = png_chunk('tEXt', 'a' * (read_size - 12 - idat.bytesize - empty_idat.bytesize - split))
+        prefix = header + padding + idat + empty_idat
+        expect(valid_image?(prefix + empty_idat + iend)).to be(true)
+        expect(valid_image?(prefix + corrupt + iend)).to be(false)
+        expect(valid_image?(prefix + empty_idat.byteslice(0...-1) + iend)).to be(false)
+      end
     end
 
     it 'rejects an IDAT whose CRC is truncated across refills' do
