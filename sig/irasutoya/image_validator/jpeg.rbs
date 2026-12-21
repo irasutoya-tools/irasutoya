@@ -5,9 +5,19 @@ module Irasutoya
       RESTART_MARKERS: Regexp
       DECODER: NativeDecoder
 
+      class HuffmanTables
+        @defined: Hash[Integer, bool]
+
+        def initialize: () -> void
+        def accept?: (String segment) -> bool
+        def available?: (Integer frame, String scan, Integer selector) -> bool
+      end
+
       class ScanBuffer
         @file: image_io
 
+        @frame: Integer
+        @tables: HuffmanTables
         @chunk: String
         @component_ids: Array[Integer]
         attr_accessor offset: Integer
@@ -18,9 +28,11 @@ module Irasutoya
         def marker_code: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
-        def accept_frame?: (String segment) -> bool
+        def read_huffman_tables: (Integer length) -> String?
+        def accept_frame?: (Integer marker, String segment) -> bool
         def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
+        private def valid_scan_component?: (String segment, Integer offset) -> bool
         private def jpeg_frame_valid?: (String segment) -> bool
         private def exhausted?: () -> bool
       end

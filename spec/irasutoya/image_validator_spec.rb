@@ -435,8 +435,55 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
-    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:tables) { [0xffc4, 38].pack('nn') + [0, 1, 0x10, 1].pack('CCx16CCx16') }
+    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b + tables }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'rejects a lossless scan selecting an undefined DC table' do
+      bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 6, 0x20)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    { 'DC' => 0x20, 'AC' => 0x02 }.each do |kind, selector|
+      it "rejects an undefined #{kind} table on a later sequential component without TurboJPEG" do
+        bytes = File.binread('spec/files/images/pixel.jpeg')
+        bytes.setbyte(bytes.index("\xff\xda".b) + 8, selector)
+        allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'requires the AC table before the first progressive AC scan' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      first_scan = bytes.index("\xff\xda".b)
+      ac_table = bytes.index("\xff\xc4".b, first_scan)
+      ac_scan = bytes.index("\xff\xda".b, ac_table)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      bytes.slice!(ac_table...ac_scan)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+    end
+
+    it 'uses a DC table defined before the frame and needs none for progressive DC refinement' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      table = bytes.slice!(bytes.index("\xff\xc4".b)...bytes.index("\xff\xda".b))
+      table.setbyte(4, 1)
+      bytes.insert(2, table)
+      bytes.setbyte(bytes.index("\xff\xda".b) + 6, 0x10)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects a second Huffman table missing its last symbol' do
+      tables.setbyte(3, tables.bytesize - 3)
+      tables.chop!
+      expect(valid_jpeg_structure?(StringIO.new(frame + scan_header + "\x11\xff\xd9".b))).to be(false)
+    end
+
+    it 'accepts arithmetic scans without Huffman tables' do
+      bytes = frame.delete_suffix(tables)
+      bytes.setbyte(3, 0xc9)
+      expect(valid_jpeg_structure?(StringIO.new(bytes + scan_header + "\x11\xff\xd9".b))).to be(true)
+    end
 
     it 'rejects an undefined scan component after the first selector without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
