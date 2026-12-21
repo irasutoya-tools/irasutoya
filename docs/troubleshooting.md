@@ -24,6 +24,19 @@ pages it must fetch to reach the requested page. When browsing results, use
 `each_search_result` with `take` or `find` to stop as soon as you have what you
 need. Each listing page fetched by the enumerator gets its own deadline.
 
+## Why did `take(1)` raise `Irasutoya::PageLimitExceededError`?
+
+**Unreleased.** In the [development version](../README.md#install-the-development-version),
+`take(1)` stops at the first usable result. It can still fetch several pages
+if earlier pages have no usable links. `each_search_result`, `each_irasuto_link`,
+and `each_published_between` count every page toward `max_pages` (100 by default).
+They raise this error if they need another page after reaching the limit.
+
+If you only want results from the first search page, use
+`Irasutoya::Irasuto.search(query: '猫').first`. It returns `nil` if that page
+has no usable links. To keep looking across more pages, increase the limit,
+for example `Irasutoya::Irasuto.each_search_result(query: '猫', max_pages: 150).take(1)`.
+
 ## Why did `from_url` raise `ArgumentError`?
 
 **Unreleased.** `from_url` requires the [development version](../README.md#install-the-development-version).
