@@ -21,7 +21,7 @@ GEM
     ffi (1.17.4)
     ffi (1.17.4-x64-mingw-ucrt)
     ffi (1.17.4-x86_64-linux-gnu)
-    fileutils (1.8.1)
+    fileutils (1.8.2)
     formatador (1.2.3)
       reline
     guard (2.21.0)
