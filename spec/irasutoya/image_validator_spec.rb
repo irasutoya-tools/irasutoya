@@ -417,6 +417,42 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG quantization tables without TurboJPEG' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+    let(:table8) { "\x00" + ("\x01" * 64) }
+    let(:table16) { "\x11" + ("\x00\x01" * 64) }
+
+    before { allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false) }
+
+    it 'rejects a 16-bit table with only 64 coefficient bytes' do
+      jpeg.setbyte(jpeg.index("\xff\xdb".b) + 4, 0x10)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'accepts complete 8-bit and 16-bit tables in one segment' do
+      jpeg.setbyte(jpeg.index("\xff\xc0".b) + 1, 0xc1)
+      expect(valid_image?(with_tables(table8 + table16))).to be(true)
+    end
+
+    it 'rejects a truncated second table before the scan' do
+      expect(valid_image?(with_tables(table8 + table16.chop))).to be(false)
+    end
+
+    it 'rejects an empty segment' do
+      expect(valid_image?(with_tables(''))).to be(false)
+    end
+
+    it 'rejects reserved precision and table identifiers' do
+      [0x20, 0x04].each do |header|
+        expect(valid_image?(with_tables(header.chr + table8.byteslice(1..)))).to be(false)
+      end
+    end
+
+    def with_tables(payload)
+      jpeg.dup.insert(jpeg.index("\xff\xda".b), [0xffdb, payload.bytesize + 2].pack('nn') + payload)
+    end
+  end
+
   describe 'JPEG restart intervals' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 

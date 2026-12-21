@@ -75,6 +75,20 @@ module Irasutoya
           payload || ''
         end
 
+        def read_quantization_tables(remaining)
+          return if remaining.zero?
+
+          while remaining.positive?
+            size = quantization_table_size(getbyte)
+            return unless size
+
+            remaining -= 1 + size
+            return if remaining.negative?
+            return unless read(size, capture: false)
+          end
+          ''
+        end
+
         def accept_frame?(segment)
           return false unless jpeg_frame_valid?(segment)
 
@@ -94,6 +108,13 @@ module Irasutoya
         end
 
         private
+
+        def quantization_table_size(header)
+          case header
+          when 0x00..0x03 then 64
+          when 0x10..0x13 then 128
+          end
+        end
 
         def jpeg_frame_valid?(segment)
           return false if segment.bytesize < 6
@@ -179,6 +200,7 @@ module Irasutoya
 
           length = buffer.segment_length(marker)
           return unless length
+          return buffer.read_quantization_tables(length - 2) if marker == 0xdb
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end

@@ -18,9 +18,11 @@ module Irasutoya
         def marker_code: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def read_quantization_tables: (Integer remaining) -> String?
         def accept_frame?: (String segment) -> bool
         def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
+        private def quantization_table_size: (Integer? header) -> Integer?
         private def jpeg_frame_valid?: (String segment) -> bool
         private def exhausted?: () -> bool
       end
