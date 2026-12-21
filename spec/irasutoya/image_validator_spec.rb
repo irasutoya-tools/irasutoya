@@ -740,6 +740,36 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
     end
 
+    it 'reconstructs alternating single-byte Up rows across inflater chunks without allocating a string per row' do
+      rows = [2, 0].pack('C*') + ([2, 1, 2, 255].pack('C*') * 10_000)
+      image = indexed_png(1, 20_001, rows)
+      before = GC.stat(:total_allocated_objects)
+      valid = valid_image?(image)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(1, 20_001, rows))).to be(false)
+    end
+
+    it 'retains reconstructed single-byte Up padding at every chunk split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      [0xe1, 1].each do |residual|
+        rows = [2, 0x10, 2, 0x0f, 2, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[2, 3, 1]], 4, 2)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 0xe1)
+        end
+      end
+    end
+
+    it 'resets single-byte Up prediction between Adam7 passes' do
+      rows = [2, 1, 2, 1, 2, 1, 2, 0, 2, 1, 2, 255, 2, 1, 2, 255].pack('C*')
+      expect(valid_image?(indexed_png(1, 8, rows, interlace: 1))).to be(true)
+    end
+
     it 'preserves single-byte Sub padding for Up at every chunk split' do
       validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
       [0xe1, 1].each do |residual|
