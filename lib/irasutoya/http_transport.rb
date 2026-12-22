@@ -9,6 +9,13 @@ module Irasutoya
   class PinnedConnectionError < StandardError; end
   class ResponseTooLargeError < StandardError; end
 
+  module ResponseStatus
+    def self.unsolicited_partial?(code)
+      code == '206'
+    end
+  end
+  private_constant :ResponseStatus
+
   module ChunkedReadGuard
     MAX_FRAMING_BYTES = 10 * 1024 * 1024
 
