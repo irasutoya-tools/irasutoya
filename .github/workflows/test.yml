@@ -33,10 +33,8 @@ jobs:
         run: ruby .github/scripts/check_locked_version.rb
       - name: Validate release changelog
         run: ruby .github/scripts/release_notes.rb
-      - name: Run lint
-        run: bundle exec rubocop lib
-      - name: Check Ruby lint across the repository
-        run: bundle exec rubocop --lint . .github/scripts
+      - name: Run Ruby lint
+        run: bundle exec rake lint
       - name: Check Ruby formatting
         run: bundle exec rubocop --only Layout . .github/scripts
   test:
@@ -66,14 +64,21 @@ jobs:
             sudo apt-get "${apt_sources[@]}" install -y acl
           fi
 
-          version=3.2.1
+          version=3.2.2
           package="$RUNNER_TEMP/libjpeg-turbo.deb"
           curl --fail --silent --show-error --location --retry 3 --output "$package" \
             "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
-          echo "21c7af6e505386dda0fa05e9eab5a8d288947f2e09ade8d7a48ff393ed08182d  $package" | sha256sum --check
+          echo "40922c3c597c204626dda0dc853c30950e8df28611389a5211e475482d82ff5b  $package" | sha256sum --check
           dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Cache libwebp shared libraries
+        id: webp
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/libwebp-build/*.so.*
+          key: libwebp-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/test.yml') }}
       - name: Build libwebp
+        if: steps.webp.outputs.cache-hit != 'true'
         run: |
           version=1.6.0
           archive="$RUNNER_TEMP/libwebp.tar.gz"
@@ -84,7 +89,11 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           cmake -S "$RUNNER_TEMP/libwebp-$version" -B "$build" -DBUILD_SHARED_LIBS=ON
           cmake --build "$build" --target webp --parallel 2
+      - name: Set up libwebp
+        run: |
+          build="$RUNNER_TEMP/libwebp-build"
           test -f "$build/libwebp.so.7"
+          test -f "$build/libsharpyuv.so.0"
           echo "LD_LIBRARY_PATH=$build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
       - name: Verify image decoders load
         run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -r irasutoya/webp_decoder -e ''

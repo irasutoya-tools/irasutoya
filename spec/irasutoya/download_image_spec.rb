@@ -62,6 +62,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  [0, 12, 255].each do |precision|
+    it "rejects a baseline JPEG with precision #{precision} before decoder selection and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.jpeg')
+      body.setbyte(body.index("\xff\xc0".b) + 4, precision)
+
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(jpeg_loader).not_to receive(:available?)
+      end
+    end
+  end
+
   it 'rejects oversized progressive JPEG dimensions before native decoding and preserves the destination' do
     body = File.binread('spec/files/images/large.jpeg')
     frame = body.index("\xff\xc2".b)
@@ -92,6 +104,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects a truncated Huffman symbol list and preserves the destination' do
+      jpeg.setbyte(38, 3)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects an empty DRI segment before the scan and preserves the destination' do
       body = jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 2].pack('nn'))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
@@ -116,6 +134,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
 
     it 'rejects an undefined scan component and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xda".b) + 5, 255)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
+    it 'rejects duplicate component selectors within a scan and preserves the destination' do
+      jpeg.setbyte(jpeg.index("\xff\xda".b) + 7, 1)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
                              message: 'Image response body is not a supported image') do
         allow(jpeg_loader).to receive(:available?).and_return(false)
@@ -205,6 +231,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   context 'with one-pixel GIF frames' do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:frame) { gif.byteslice(57...-1) }
+    let(:control) { gif.byteslice(19, 8) }
+
+    it 'saves an animation with one graphic control extension per frame' do
+      expect_successful_download(gif.insert(-2, control + frame))
+    end
+
+    { 'duplicate' => 19, 'dangling' => -2 }.each do |problem, offset|
+      it "rejects a #{problem} GIF graphic control extension and preserves the destination" do
+        body = gif.insert(offset, control)
+        expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
 
     [1023, 1024].each do |frame_count|
       it "saves a GIF with #{frame_count} one-pixel frames unchanged" do
@@ -659,6 +698,21 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'saves a GIF whose background color is the last entry in the global color table' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(11, 1)
+
+    expect_successful_download(body)
+  end
+
+  it 'rejects a GIF background index outside the global color table and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.gif')
+    body.setbyte(11, 2)
+
+    expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image')
+  end
+
   it 'rejects a GIF pixel outside the global color table and preserves the destination' do
     body = File.binread('spec/files/images/pixel.gif')
     body.setbyte(69, 0x54) # Clear, color index 2, end.
@@ -688,9 +742,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     expect_successful_download(body)
   end
 
-  it 'saves a GIF with only a local color table' do
+  it 'ignores the background index in a GIF with only a local color table' do
     body = File.binread('spec/files/images/pixel.gif')
     body.setbyte(10, 0)
+    body.setbyte(11, 2)
     body.setbyte(66, 0x80)
     body[67, 0] = body.byteslice(13, 6)
     body.slice!(13, 6)
@@ -717,6 +772,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   vp8_chunk = File.binread('spec/files/images/pixel.webp').byteslice(12..)
+  still_header = 'VP8X' + [10].pack('V') + ("\0" * 10)
   alpha_header = 'VP8X' + [10].pack('V') + "\x10" + ("\0" * 9)
   alpha_chunk = 'ALPH' + [2].pack('V') + "\x00\x40"
   corrupt_alpha_chunk = 'ALPH' + [2].pack('V') + "\x01\x00"
@@ -998,7 +1054,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,
     'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
-    'an extended header without image data' => 'VP8X' + [10].pack('V') + ("\0" * 10),
+    'an extended header without image data' => still_header,
+    'a duplicate extended header before a still image' => still_header + still_header + vp8l_chunk,
+    'an animation header before a still image' => animation_header.sub("\x02", "\x00") + vp8l_chunk,
+    'an animation frame before a still image' => still_header + lossless_frame + vp8l_chunk,
     'a chunk missing its padding byte' => vp8_chunk + 'EXIF' + [1].pack('V') + 'x',
     'nonzero padding in a standalone lossless chunk' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(-1, 1) },
     'nonzero padding in an ancillary chunk' => animation_header + 'TEST' + [1].pack('V') + "x\x01" +
@@ -1106,6 +1165,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       expect(File.stat(path).mode & 0o777).to eq(0o600)
       expect(File.binread(resolved_image)).to eq(png)
       expect(File.stat(resolved_image).mode & 0o777).to eq(0o640)
+    end
+  end
+
+  it 'stages in the destination directory when procfs descriptor paths are unavailable' do
+    self.image_urls = ['https://images.example/image.png']
+    with_destination do |path, dir|
+      allow(File).to receive(:directory?).and_call_original
+      allow(File).to receive(:directory?).with(a_string_starting_with('/proc/self/fd/')).and_return(false)
+      expect(Dir).to receive(:mktmpdir).with(anything, File.realpath(dir)).and_call_original
+      allow(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+
+      expect(illustration.download_image(path)).to eq(png.bytesize)
+      expect(File.binread(path)).to eq(png)
+      expect(Dir.children(dir)).to eq(['image.png'])
     end
   end
 
@@ -1573,6 +1646,39 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
       expect(File.binread(path)).to eq('existing image')
       expect(Dir.children(dir)).to eq(['image.png'])
+    end
+  end
+
+  context 'when Linux denies access during destination checks' do
+    before do
+      skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
+
+      self.image_urls = ['https://images.example/image.png']
+      expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+    end
+
+    it 'propagates permission errors when opening the parent directory' do
+      with_destination do |path, dir|
+        allow(File).to receive(:open).and_call_original
+        allow(File).to receive(:open).with(File.realpath(dir), anything).and_raise(Errno::EACCES)
+
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
+    end
+
+    it 'propagates permission errors without retrying the existing file for writing' do
+      require 'irasutoya/posix_filesystem'
+      filesystem = Irasutoya.const_get(:PosixFilesystem)
+      with_destination do |path, dir|
+        expect(filesystem).to receive(:openat).with(Integer, File.basename(path), anything, :int, 0)
+                                              .once.and_raise(Errno::EACCES)
+
+        expect { illustration.download_image(path) }.to raise_error(Errno::EACCES)
+        expect(File.binread(path)).to eq('existing image')
+        expect(Dir.children(dir)).to eq(['image.png'])
+      end
     end
   end
 

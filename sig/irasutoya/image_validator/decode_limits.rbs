@@ -1,0 +1,5 @@
+module Irasutoya
+  module ImageValidator
+    MAX_NATIVE_DECODE_PIXELS: Integer
+  end
+end
