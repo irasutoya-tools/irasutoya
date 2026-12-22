@@ -530,11 +530,19 @@ module Irasutoya
         end
 
         def consume_zero_residual(samples, position)
-          return consume_zero_run(samples, position) if samples.getbyte(position + 1)&.zero?
+          return consume_repeated_zeros(samples, position) if samples.getbyte(position + 1)&.zero?
 
           @previous << @left if @filter == 1 && @rows > 1
           @offset += 1
           position + 1
+        end
+
+        def consume_repeated_zeros(samples, position)
+          return consume_zero_run(samples, position) if samples.getbyte(position + 2)&.zero?
+
+          @previous << @left << @left if @filter == 1 && @rows > 1
+          @offset += 2
+          position + 2
         end
 
         def consume_zero_run(samples, position)
