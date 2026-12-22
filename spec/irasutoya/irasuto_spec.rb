@@ -418,7 +418,9 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect(response).not_to receive(:read_body)
       expect(JSON).not_to receive(:parse)
 
-      expect { described_class.random }.to raise_error(Net::HTTPError, '206 Partial Content')
+      expect { described_class.random }.to raise_error(Net::HTTPError, '206 Partial Content') do |error|
+        expect(error.response).to equal(response)
+      end
     end
 
     it 'raises an HTTP error before parsing a failed entry response' do
