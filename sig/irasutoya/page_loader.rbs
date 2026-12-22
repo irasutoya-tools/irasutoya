@@ -1,14 +1,13 @@
 module Irasutoya
-  class PageLimitExceededError < StandardError
-  end
-
   module PageLoader
     class InvalidDetailPageError < ArgumentError
     end
 
-    DEFAULT_MAX_PAGES: Integer
     type list_entry = { title: String, show_url: String, ?thumbnail_url: String? }
     type list_parser = ^(document: untyped) -> (Array[list_entry] | Enumerator::Lazy[list_entry, untyped])
+
+    type detail = { title: String, description: String, image_urls: Array[String], ?categories: Array[Category], ?published_on: Date? }
+    type detail_parser = ^(document: untyped, url: String) -> detail
 
     type pagination_parser = ^(document: untyped) -> String?
 
@@ -33,7 +32,7 @@ module Irasutoya
     def self.load_detail: (
       String,
       fetch: ^(String) -> untyped,
-      parse: Method
+      parse: detail_parser
     ) -> Irasuto
 
     def self.effective_url: (untyped, String) -> String

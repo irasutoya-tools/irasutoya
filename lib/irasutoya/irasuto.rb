@@ -4,6 +4,7 @@ require 'time'
 require_relative 'blogger_feed_client'
 require_relative 'image_validator'
 require_relative 'title_validator'
+require_relative 'traversal_limit'
 
 module Irasutoya
   autoload :ImageStaging, 'irasutoya/image_staging'
@@ -16,6 +17,7 @@ module Irasutoya
 
     DEFAULT_RECENT_LIMIT = 10
     MAX_RECENT_LIMIT = 100
+    PUBLICATION_PAGE_SIZE = 100
     # DateTime.rfc3339 can normalize out-of-range hours and offsets.
     PUBLICATION_TIME = /
       [T ] (?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60) (?:\.\d+)?
@@ -89,7 +91,7 @@ module Irasutoya
         end
       end
 
-      def each_published_between(from:, until:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+      def each_published_between(from:, until:, max_pages: TraversalLimit::DEFAULT_MAX_PAGES, &block)
         # Ruby accepts the keyword but reserves its name in expressions.
         end_date = binding.local_variable_get(:until)
         unless block
@@ -97,10 +99,7 @@ module Irasutoya
           return enum_for(:each_published_between, from: from, until: end_date, max_pages: max_pages)
         end
 
-        unless max_pages.is_a?(Integer) && max_pages.positive?
-          raise ArgumentError, 'max_pages must be a positive integer'
-        end
-
+        TraversalLimit.validate!(max_pages)
         each_publication_link(publication_window(from, end_date), max_pages, &block)
       end
 
@@ -117,7 +116,7 @@ module Irasutoya
         end
       end
 
-      def each_search_result(query:, max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+      def each_search_result(query:, max_pages: TraversalLimit::DEFAULT_MAX_PAGES, &block)
         return enum_for(:each_search_result, query: query, max_pages: max_pages) unless block
 
         PageLoader.each_list_link(search_url(query), max_pages: max_pages, **listing_callbacks(lazy: true), &block)
@@ -151,11 +150,12 @@ module Irasutoya
       end
 
       def publication_window(first_date, end_date)
-        unless [first_date, end_date].all? { |date| calendar_date?(date) } && first_date < end_date
-          raise ArgumentError, 'from and until must be Dates with from before until'
+        if calendar_date?(first_date) && calendar_date?(end_date)
+          window = japan_midnight(first_date)...japan_midnight(end_date)
+          return window if window.begin < window.end
         end
 
-        japan_midnight(first_date)...japan_midnight(end_date)
+        raise ArgumentError, 'from and until must be Dates with from before until'
       end
 
       def calendar_date?(date)
@@ -173,7 +173,7 @@ module Irasutoya
           'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         }
-        with_fetch_timeout { summary_feed(MAX_RECENT_LIMIT, pagination) }
+        with_fetch_timeout { summary_feed(PUBLICATION_PAGE_SIZE, pagination) }
       end
 
       def publication_link(entry, window)
@@ -231,7 +231,7 @@ module Irasutoya
       rescue PageLoader::InvalidDetailPageError
         nil
       rescue OpenURI::HTTPError => e
-        raise unless %w[404 410].include?(e.io.status.first)
+        raise unless Modules::HasDocumentFetcher.missing_post_status?(e.io.status.first)
 
         nil
       end
