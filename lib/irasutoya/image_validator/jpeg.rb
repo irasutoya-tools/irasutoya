@@ -13,15 +13,12 @@ module Irasutoya
       private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
-        LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
-
         attr_accessor :offset
 
         def initialize(file)
           @file = file
           @chunk = ''.b
           @offset = 0
-          @component_ids = []
         end
 
         def scan_chunk
@@ -77,30 +74,73 @@ module Irasutoya
           payload || ''
         end
 
-        def accept_frame?(marker, segment)
-          return false unless jpeg_frame_valid?(marker, segment)
-
-          @component_ids = (6...segment.bytesize).step(3).map do |offset|
-            return false if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
-
-            segment.getbyte(offset).to_i
-          end
-          true
-        end
-
-        def valid_scan_header?(segment)
-          components = segment.getbyte(0).to_i
-          return false unless components.positive? && segment.bytesize == 4 + (2 * components)
-
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
-        end
-
         def eof?
           exhausted? && @file.eof?
         end
 
         private
+
+        def exhausted?
+          @offset == @chunk.bytesize
+        end
+      end
+      private_constant :ScanBuffer
+
+      class FrameState
+        LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
+
+        def initialize
+          @component_ids = []
+          @first_marker = nil
+          @first_precision = nil
+          @scan_seen = false
+        end
+
+        def scan_seen?
+          @scan_seen
+        end
+
+        def decodable?
+          @first_precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(@first_marker)
+        end
+
+        def scalable?
+          [0xc0, 0xc1, 0xc2].include?(@first_marker)
+        end
+
+        def accept_frame?(marker, segment)
+          return false unless @component_ids.empty? || @scan_seen
+          return false unless jpeg_frame_valid?(marker, segment)
+
+          ids = frame_component_ids(marker, segment)
+          return false unless ids
+
+          @component_ids = ids
+          @scan_seen = false
+          @first_marker ||= marker
+          @first_precision ||= segment.getbyte(0).to_i
+          true
+        end
+
+        def accept_scan?(segment)
+          components = segment.getbyte(0).to_i
+          return false unless components.positive? && segment.bytesize == 4 + (2 * components)
+
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          return false unless selectors.intersection(@component_ids).size == components
+
+          @scan_seen = true
+        end
+
+        private
+
+        def frame_component_ids(marker, segment)
+          (6...segment.bytesize).step(3).map do |offset|
+            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+
+            segment.getbyte(offset).to_i
+          end
+        end
 
         def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
@@ -116,12 +156,8 @@ module Irasutoya
 
           [8, 12].include?(precision)
         end
-
-        def exhausted?
-          @offset == @chunk.bytesize
-        end
       end
-      private_constant :ScanBuffer
+      private_constant :FrameState
 
       class << self
         def matches?(header)
@@ -130,55 +166,33 @@ module Irasutoya
 
         def valid?(file)
           file.seek(2)
-          buffer = ScanBuffer.new(file)
-          frame = read_jpeg_frame(buffer)
-          return false unless frame && jpeg_scans_valid?(buffer)
+          state = FrameState.new
+          return false unless jpeg_structure_valid?(ScanBuffer.new(file), state)
+          return true unless state.decodable? && DECODER.available?
 
-          marker, precision = frame
-          return true unless precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(marker)
-
-          jpeg_decode_valid?(file, marker)
+          file.rewind
+          JPEGDecoder.valid?(file.read.to_s, scalable: state.scalable?)
         end
 
         private
 
-        def jpeg_decode_valid?(file, marker)
-          return true unless DECODER.available?
-
-          file.rewind
-          JPEGDecoder.valid?(file.read.to_s, scalable: [0xc0, 0xc1, 0xc2].include?(marker))
-        end
-
-        def read_jpeg_frame(buffer)
-          while (marker = read_jpeg_marker(buffer))
-            return if marker == 0xda
-
-            return unless (segment = read_jpeg_segment(buffer, marker))
-            next unless jpeg_frame_marker?(marker)
-            return unless buffer.accept_frame?(marker, segment)
-
-            return [marker, segment.getbyte(0).to_i]
-          end
-        end
-
-        def jpeg_scans_valid?(buffer)
+        def jpeg_structure_valid?(buffer, state)
           # @type var marker: Integer?
           marker = read_jpeg_marker(buffer)
-          has_scan = false
           while marker && marker != 0xd9
-            return false unless (segment = read_jpeg_segment(buffer, marker))
+            segment = read_jpeg_segment(buffer, marker)
+            return false unless segment
 
-            has_scan = true if marker == 0xda
-            marker = jpeg_segment_following_marker(buffer, marker, segment)
+            marker = jpeg_segment_following_marker(buffer, state, marker, segment)
           end
-          has_scan && marker == 0xd9 && buffer.eof?
+          state.scan_seen? && marker == 0xd9 && buffer.eof?
         end
 
-        def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
+        def jpeg_segment_following_marker(buffer, state, marker, segment)
+          return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
-          read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
+          read_jpeg_scan(buffer) if state.accept_scan?(segment)
         end
 
         def read_jpeg_marker(buffer)
@@ -206,7 +220,6 @@ module Irasutoya
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
-          nil
         end
 
         def huffman_symbol_count(header)
@@ -239,7 +252,6 @@ module Irasutoya
             else return has_data ? marker : nil
             end
           end
-          nil
         end
 
         def jpeg_scan_data?(chunk, range)
