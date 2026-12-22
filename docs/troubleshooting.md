@@ -45,6 +45,18 @@ embedded credentials. If you already have a search result, pass its `show_url`
 or call `fetch_irasuto` on it directly. A page that loads without a post title
 or an image URL also raises `ArgumentError`.
 
+## Why did `from_url` report `Invalid Location URI`?
+
+**Unreleased.** In the [development version](../README.md#install-the-development-version),
+a valid post URL can raise `OpenURI::HTTPError` with a message such as
+`302 Found (Invalid Location URI)`. The server sent a redirect with a missing,
+blank, or malformed `Location` header. The gem stops before following it.
+
+If you rescue the exception as `error`, inspect `error.io.status` for the
+redirect status and `error.io.meta['location']` for the header value, if present.
+Try searching for the illustration again and calling `fetch_irasuto` on the
+matching result to use the site's current post URL.
+
 ## Why did `download_image` raise `ArgumentError`?
 
 **Unreleased.** `download_image` requires the [development version](../README.md#install-the-development-version).

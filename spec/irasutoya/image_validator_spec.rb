@@ -609,8 +609,16 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'JPEG restart intervals' do
+  describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    it 'rejects a second frame header before the first scan' do
+      expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
+    end
+
+    it 'requires a scan in the final frame even after an earlier scan' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20, 13)))).to be(false)
+    end
 
     [2, 3, 5].each do |length|
       it "rejects a DRI segment of length #{length} before the frame" do
@@ -1144,6 +1152,50 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
       rows.setbyte(-1, 1)
       expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'skips unchanged Paeth samples across inflater chunks and checks the next residual' do
+      width = 32_768
+      first = "\x00" + ("\x00\x01" * (width / 2))
+      paeth = "\x04" + ("\0" * width)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:paeth).once.and_call_original
+
+      expect(valid_image?(indexed_png(width, 3, first + paeth + paeth.chop + "\x01"))).to be(false)
+    end
+
+    it 'reconstructs zero Paeth residuals until the left and upper-left bytes agree again' do
+      first = [0, 1, 1, 1, 0, 1, 1]
+      paeth = [4, 0, 255, 0, 0, 0, 0]
+      up = [2, 255, 1, 1, 1, 255, 255]
+      rows = (first + paeth + up).pack('C*')
+      expect(valid_image?(indexed_png(6, 3, rows))).to be(true)
+      rows.setbyte(13, 1)
+      expect(valid_image?(indexed_png(6, 3, rows))).to be(false)
+    end
+
+    it 'repeats the left sample after a nonzero residual on the first Paeth row' do
+      rows = [4, 0, 1, 0, 0, 2, 0, 0, 255, 255].pack('C*')
+      expect(valid_image?(indexed_png(4, 2, rows))).to be(true)
+      rows.setbyte(4, 1)
+      expect(valid_image?(indexed_png(4, 2, rows))).to be(false)
+    end
+
+    it 'preserves packed padding across a Paeth zero pair without scanning for a longer run' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(validator).not_to receive(:consume_zero_run)
+
+      rows = [0, 0x01, 0x1f, 4, 0, 0, 2, 0, 0].pack('C*')
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'resets Paeth predictors and stores zero runs at the start of each Adam7 pass' do
+      rows = [4, 1, 4, 1, 4, 0, 4, 1].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+      rows.setbyte(-1, 255)
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
     end
 
     it 'batches Average zeros across inflater chunks on first and subsequent rows' do

@@ -5,7 +5,8 @@ require 'uri'
 module Irasutoya
   module ImageUrlValidator
     def self.usable?(url)
-      url.is_a?(URI::HTTP) && !url.host.to_s.empty? && !one_pixel_blogger_image?(url)
+      url.is_a?(URI::HTTP) && !url.host.to_s.empty? && (1..65_535).cover?(url.port) &&
+        !one_pixel_blogger_image?(url)
     end
 
     def self.one_pixel_blogger_image?(url)
