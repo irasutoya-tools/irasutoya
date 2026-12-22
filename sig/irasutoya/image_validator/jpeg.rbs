@@ -24,10 +24,14 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def scan_chunk: () -> String?
         def getbyte: () -> Integer?
+        def read_marker: () -> Integer?
         def marker_code: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def read_quantization_tables: (Integer remaining) -> String?
         def eof?: () -> bool
+        private def segment_marker?: (Integer marker) -> bool
+        private def quantization_table_size: (Integer? header) -> Integer?
         private def exhausted?: () -> bool
       end
 
@@ -56,7 +60,6 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
-      private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, FrameState state, Integer marker) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
       private def self.read_jpeg_scan: (ScanBuffer buffer) -> Integer?
