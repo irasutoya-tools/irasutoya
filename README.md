@@ -164,9 +164,19 @@ invalid URLs, URLs outside the trusted origin, and pages that lack a post title 
 
 **Unreleased.** `download_image` requires the [development version](#install-the-development-version).
 
+By default, `download_image` saves the first image and returns the number of bytes written.
+It preserves the original image format, so a `.png` filename won't convert a JPEG to PNG.
+
 ```ruby
-irasuto.download_image('illustration.png') #=> downloads image_url to disk
+bytes = irasuto.download_image('illustration')
+puts "Saved #{bytes} bytes"
+
+irasuto.download_image('last-illustration', index: -1) if irasuto.has_multiple_images
 ```
+
+Use `index:` to select an entry in `irasuto.image_urls`. Indexes start at `0`, and
+negative indexes count from the end. An out-of-range index raises `ArgumentError`
+before the downloader accesses the filesystem or network.
 
 On Windows, install optional native decoders in Ruby's binary directory
 (`RbConfig::CONFIG['bindir']`). Supported filenames are `turbojpeg.dll` or

@@ -1,0 +1,10 @@
+module Irasutoya
+  class PageLimitExceededError < StandardError
+  end
+
+  module TraversalLimit
+    DEFAULT_MAX_PAGES: Integer
+
+    def self.validate!: (Integer) -> void
+  end
+end

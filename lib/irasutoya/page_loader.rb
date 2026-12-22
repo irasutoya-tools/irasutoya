@@ -1,16 +1,11 @@
 # frozen_string_literal: true
 
-module Irasutoya
-  class PageLimitExceededError < StandardError; end
+require_relative 'title_validator'
+require_relative 'traversal_limit'
 
+module Irasutoya
   module PageLoader
     class InvalidDetailPageError < ArgumentError; end
-
-    DEFAULT_MAX_PAGES = 100
-
-    def self.blank_title?(title)
-      title.match?(/\A[[:space:]\x00]*\z/)
-    end
 
     def self.fetch_document(url, fetch:)
       Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
@@ -35,10 +30,10 @@ module Irasutoya
 
     def self.load_detail(url, fetch:, parse:)
       document = fetch_document(url, fetch: fetch)
-      parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
+      parsed = parse.call(document: document, url: effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
-      if blank_title?(title) || !image_urls.first
+      if TitleValidator.blank?(title) || !image_urls.first
         raise InvalidDetailPageError, 'URL does not point to an Irasutoya illustration post'
       end
 
@@ -72,7 +67,7 @@ module Irasutoya
     private_class_method :fetch_list_page
 
     def self.bounded_fetch(fetch, max_pages)
-      raise ArgumentError, 'max_pages must be a positive integer' unless max_pages.is_a?(Integer) && max_pages.positive?
+      TraversalLimit.validate!(max_pages)
 
       remaining = max_pages
       lambda do |url|
@@ -120,7 +115,7 @@ module Irasutoya
 
     def self.resolve_trusted_href(page_url, href)
       href = href.strip
-      return if href.empty?
+      return if href.empty? || href.start_with?('#')
 
       uri = URI.join(page_url, href)
       uri.to_s if Modules::HasDocumentFetcher.trusted_page_origin?(uri)
