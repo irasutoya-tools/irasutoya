@@ -1,0 +1,6 @@
+module Irasutoya
+  module ImageUrlValidator
+    def self.usable?: (URI::Generic url) -> bool
+    private def self.one_pixel_blogger_image?: (URI::HTTP url) -> bool
+  end
+end

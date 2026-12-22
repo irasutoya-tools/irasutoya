@@ -12,29 +12,50 @@ module Irasutoya
 
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file, String header, Integer bytes) -> bool
-      private def self.png_scanline_layout: (String ihdr) -> Array[[Integer, Integer, Integer]]
+      private def self.png_scanline_layout: (PngHeader ihdr) -> Array[[Integer, Integer, Integer]]
       private def self.png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer, Integer]]
       private def self.png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
-      private def self.png_data_chunks_valid?: (PngChunkReader file, Integer end_offset, Array[[Integer, Integer, Integer]] passes, String ihdr) -> bool
+      private def self.png_data_chunks_valid?: (PngChunkReader file, Integer end_offset, PngHeader ihdr) -> bool
       private def self.png_inflate_valid?: (PngChunkReader file, Integer end_offset, Integer first_idat_length, Integer size, PngMetadata metadata) { (String, Integer) -> bool } -> bool
       private def self.png_scanline_chunk_valid?: (String chunk, Integer total_out, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
-      private def self.png_indexed_rows: (String ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
+      private def self.png_indexed_rows: (PngHeader ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
       private def self.png_filters_valid?: (String decoded, Integer offset, Array[[Integer, Integer, Integer]] passes) -> bool
       private def self.png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
       private def self.png_filter_batch_valid?: (String decoded, Integer first_filter, Integer last_byte, Integer stride, Regexp pattern) -> bool
-      private def self.read_png_first_idat: (PngChunkReader file, Integer end_offset, String ihdr, PngMetadata metadata) -> [Integer, Integer?]?
-      private def self.png_color_chunk_valid?: (String type, Integer size, String ihdr, Hash[String, Integer] chunk_sizes) -> bool
+      private def self.read_png_first_idat: (PngChunkReader file, Integer end_offset, PngHeader ihdr, PngMetadata metadata) -> [Integer, Integer?]?
+      private def self.png_color_chunk_valid?: (String type, Integer size, PngHeader ihdr, Hash[String, Integer] chunk_sizes) -> bool
       private def self.read_png_data_chunks?: (PngChunkReader file, Integer end_offset, Integer first_idat_length, PngMetadata metadata) { (String) -> void } -> bool
-      private def self.read_png_remaining_data_chunks?: (PngChunkReader file, Integer end_offset, PngMetadata metadata) { (String) -> void } -> bool
-      private def self.png_palette_size_valid?: (Integer size, String ihdr) -> bool
-      private def self.png_transparency_size_valid?: (Integer size, String ihdr, Integer? palette_entries) -> bool
+      private def self.read_png_idats?: (PngChunkReader file, Integer length) { (String) -> void } -> bool
+      private def self.batch_png_data: (String pending, String data) { (String) -> void } -> void
+      private def self.png_trailing_chunks_valid?: (PngChunkReader file, Integer end_offset, PngMetadata metadata) -> bool
+      private def self.png_palette_size_valid?: (Integer size, PngHeader ihdr) -> bool
+      private def self.png_transparency_size_valid?: (Integer size, PngHeader ihdr, Integer? palette_entries) -> bool
       private def self.read_png_data_chunk: (PngChunkReader file, Integer end_offset, PngMetadata metadata) -> [String, Integer]?
       private def self.png_ancillary_chunk_valid?: (PngChunkReader file, Integer length, String type, PngMetadata metadata) -> bool
       private def self.read_png_chunk_header: (PngChunkReader file, Integer end_offset) -> [String, Integer]?
       private def self.png_chunk_crc_valid?: (PngChunkReader file, Integer length, String type) ?{ (String) -> void } -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
 
+      class PngHeader
+        @interlace: Integer
+
+        attr_reader width: Integer
+        attr_reader height: Integer
+        attr_reader depth: Integer
+        attr_reader color: Integer
+        attr_reader palette_capacity: Integer
+
+        def self.parse: (String payload) -> PngHeader?
+        def initialize: (Integer width, Integer height, Integer depth, Integer color, Integer interlace) -> void
+        def indexed?: -> bool
+        def interlaced?: -> bool
+        def bits_per_pixel: -> Integer
+      end
+
       class PngChunkReader
+        EMPTY_IDATS: Regexp
+        IDAT_TYPE: Integer
+        SINGLE_BYTES: Array[String]
         @file: image_io
         @end_offset: Integer
         @buffer: String
@@ -43,6 +64,10 @@ module Irasutoya
         attr_reader pos: Integer
         def initialize: (image_io file, Integer end_offset) -> void
         def read: (Integer size) -> String?
+        def read_uint32: -> Integer?
+        def skip_empty_idats: -> void
+        def next_idat_length: -> Integer?
+        private def advance: (Integer size) -> void
         private def refill: -> void
       end
 
@@ -99,6 +124,7 @@ module Irasutoya
         private def valid_samples?: (String samples) -> bool
         private def consume_sub_or_up?: (String samples) -> bool
         private def consume_zero_residual: (String samples, Integer position) -> Integer
+        private def consume_repeated_zeros: (String samples, Integer position) -> Integer
         private def consume_zero_run: (String samples, Integer position) -> Integer
         private def consume_average?: (String samples, ?Integer start) -> bool
         private def zero_run_end: (String bytes, Integer position, Integer cached) -> Integer
