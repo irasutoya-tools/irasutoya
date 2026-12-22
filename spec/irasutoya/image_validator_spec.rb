@@ -710,6 +710,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_jpeg_structure?(StringIO.new(bytes + scan_header + "\x11\xff\xd9".b))).to be(true)
     end
 
+    it 'checks the quantization table selector of every frame component without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      last_selector = bytes.index("\xff\xc0".b) + 18
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      bytes.setbyte(last_selector, 3)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(last_selector, 4)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
     it 'rejects an undefined scan component after the first selector without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
       bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)

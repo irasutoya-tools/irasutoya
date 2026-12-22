@@ -136,6 +136,8 @@ module Irasutoya
       private_constant :ScanBuffer
 
       class FrameState
+        LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
+
         attr_reader :tables
 
         def initialize
@@ -163,11 +165,14 @@ module Irasutoya
           return false unless @component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
+          ids = frame_component_ids(marker, segment)
+          return false unless ids
+
+          @component_ids = ids
           @scan_seen = false
           @frame = marker
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
-          @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
           true
         end
 
@@ -184,6 +189,14 @@ module Irasutoya
 
         private
 
+        def frame_component_ids(marker, segment)
+          (6...segment.bytesize).step(3).map do |offset|
+            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+
+            segment.getbyte(offset).to_i
+          end
+        end
+
         def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
@@ -194,7 +207,7 @@ module Irasutoya
 
         def jpeg_precision_valid?(marker, precision)
           return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+          return precision.between?(2, 16) if LOSSLESS_MARKERS.include?(marker)
 
           [8, 12].include?(precision)
         end
