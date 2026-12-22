@@ -4,7 +4,9 @@ RSpec.describe Irasutoya::Irasuto, 'Blogger feed envelope' do
   let(:error_message) { 'Malformed Blogger response: expected a feed object' }
   let(:request_options) { { max_bytes: 1024 * 1024, follow_redirects: false } }
 
-  ['{}', '{"feed":null}', '{"feed":[]}', '{"feed":"invalid"}', '{"feed":42}', '{"feed":false}'].each do |json|
+  malformed_objects = ['{}', '{"feed":null}', '{"feed":[]}', '{"feed":"invalid"}', '{"feed":42}', '{"feed":false}']
+
+  (malformed_objects + ['null', '[{"feed":{}}]', '42']).each do |json|
     context "with #{json}" do
       it 'rejects the malformed recent feed' do
         allow(Irasutoya::ResponseFetcher).to receive(:get).with(/alt=json\z/, **request_options).and_return([json, nil])
@@ -19,7 +21,11 @@ RSpec.describe Irasutoya::Irasuto, 'Blogger feed envelope' do
         expect { described_class.each_published_between(from: Date.new(2020, 1, 1), until: Date.new(2020, 2, 1)).to_a }
           .to raise_error(TypeError, error_message)
       end
+    end
+  end
 
+  malformed_objects.each do |json|
+    context "with #{json}" do
       it 'rejects the malformed random feed before choosing an index' do
         allow(Irasutoya::ResponseFetcher).to receive(:get).with(/alt=json-in-script\z/, **request_options)
                                                           .and_return(["callback(#{json});", nil])
