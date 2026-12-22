@@ -20,14 +20,19 @@ module Irasutoya
           return false if width.to_i * height.to_i > MAX_NATIVE_DECODE_PIXELS
 
           buffer = BlockBuffer.new(file)
-          flags = screen.getbyte(4)
-          global_entries = gif_color_table_entries(buffer, flags.to_i)
+          global_entries = gif_global_color_table_entries(buffer, screen)
           return false unless global_entries
 
           gif_blocks_valid?(buffer, width.to_i, height.to_i, global_entries)
         end
 
         private
+
+        def gif_global_color_table_entries(file, screen)
+          entries = gif_color_table_entries(file, screen.getbyte(4).to_i)
+          background_index = screen.getbyte(5).to_i
+          entries if entries && (entries.zero? || background_index < entries)
+        end
 
         def gif_blocks_valid?(file, width, height, global_entries)
           budget = AnimationBudget.new
