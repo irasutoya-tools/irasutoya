@@ -62,6 +62,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  [0, 12, 255].each do |precision|
+    it "rejects a baseline JPEG with precision #{precision} before decoder selection and preserves the destination" do
+      body = File.binread('spec/files/images/pixel.jpeg')
+      body.setbyte(body.index("\xff\xc0".b) + 4, precision)
+
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(jpeg_loader).not_to receive(:available?)
+      end
+    end
+  end
+
   it 'rejects oversized progressive JPEG dimensions before native decoding and preserves the destination' do
     body = File.binread('spec/files/images/large.jpeg')
     frame = body.index("\xff\xc2".b)

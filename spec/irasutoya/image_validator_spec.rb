@@ -30,7 +30,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'WebP metadata chunks' do
+  describe 'WebP chunks' do
     let(:lossless_chunk) { File.binread('spec/files/images/pixel-lossless.webp').byteslice(12..) }
     let(:extended_chunks) { webp_chunk('VP8X', "\0" * 10) + lossless_chunk }
     let(:odd_chunk) { webp_chunk('JUNK', 'x') }
@@ -42,6 +42,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         expect(valid_with_prefix?(:Webp, webp_image(extended_chunks), size)).to be(true)
         expect(valid_with_prefix?(:Webp, webp_image(malformed), size)).to be(false)
       end
+    end
+
+    it 'returns separate payload and traversal boundaries across a buffer refill' do
+      alpha = webp_chunk('ALPH', 'x' * ((16 * 1024) - 7))
+      bytes = alpha + webp_chunk('VP8 ', 'ab')
+      reader = described_class.const_get(:WebpChunkReader).new(StringIO.new(bytes), bytes.bytesize)
+
+      odd = reader.read_chunk(bytes.bytesize)
+      expect(odd).to have_attributes(payload_end: alpha.bytesize - 1, next_offset: alpha.bytesize)
+      expect(reader.pos).to eq(8)
+
+      reader.seek(odd.next_offset)
+      even = reader.read_chunk(bytes.bytesize)
+      expect(even).to have_attributes(type: 'VP8 ', payload_end: bytes.bytesize, next_offset: bytes.bytesize)
+    end
+
+    it 'requires the nested image padding to be inside its animation frame' do
+      header = webp_chunk('VP8X', "\x02" + ("\0" * 9)) + webp_chunk('ANIM', "\0" * 6)
+      frame = ("\0" * 16) + lossless_chunk
+
+      expect(valid_image?(webp_image(header + webp_chunk('ANMF', frame)))).to be(true)
+      expect(valid_image?(webp_image(header + webp_chunk('ANMF', frame.chop)))).to be(false)
+      expect(valid_image?(webp_image(header + webp_chunk('ANMF', frame.chop + "\1")))).to be(false)
     end
 
     it 'batches reads and avoids backward seeks while skipping a million odd-length chunks' do
@@ -486,6 +509,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG sample precision' do
+    it 'accepts 12-bit extended sequential frames' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      frame = bytes.index("\xff\xc0".b)
+      bytes.setbyte(frame + 1, 0xc1)
+      bytes.setbyte(frame + 4, 12)
+      expect(valid_image?(bytes)).to be(true)
+    end
+
+    it 'rejects 10-bit progressive frames' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      bytes.setbyte(bytes.index("\xff\xc2".b) + 4, 10)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    { 1 => false, 2 => true, 16 => true, 17 => false }.each do |precision, valid|
+      it "#{valid ? 'accepts' : 'rejects'} #{precision}-bit lossless frames" do
+        bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+        bytes.setbyte(bytes.index("\xff\xc3".b) + 4, precision)
+        expect(valid_image?(bytes)).to be(valid)
+      end
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
@@ -515,6 +562,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
       expect(valid_image?(bytes)).to be(true)
       bytes.setbyte(bytes.rindex("\xff\xda".b) + 5, 255)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'rejects invalid precision in a later baseline frame' do
+      later_frame = frame.byteslice(2..)
+      later_frame.setbyte(4, 12)
+      bytes = frame + scan_header + "\x11".b + later_frame + scan_header + "\x11\xff\xd9".b
+      expect(jpeg.const_get(:DECODER)).not_to receive(:available?)
       expect(valid_image?(bytes)).to be(false)
     end
 
