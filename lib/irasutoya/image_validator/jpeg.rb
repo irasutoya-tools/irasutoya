@@ -86,7 +86,8 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          components.times.all? { |index| @component_ids.include?(segment.getbyte(1 + (2 * index))) }
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          selectors.intersection(@component_ids).size == components
         end
 
         def eof?
