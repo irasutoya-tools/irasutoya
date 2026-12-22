@@ -9,8 +9,10 @@ module Irasutoya
         @defined: Hash[Integer, bool]
 
         def initialize: () -> void
-        def accept?: (String segment) -> bool
-        def available?: (Integer frame, String scan, Integer selector) -> bool
+        def read: (ScanBuffer buffer, Integer remaining) -> String?
+        def available?: (Integer frame, String scan, Integer components) -> bool
+        private def defined_for?: (Integer frame, String scan, Integer selector) -> bool
+        private def huffman_symbol_count: (String header) -> Integer?
       end
 
       class ScanBuffer
@@ -32,8 +34,8 @@ module Irasutoya
         def accept_frame?: (Integer marker, String segment) -> bool
         def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
-        private def valid_scan_component?: (String segment, Integer offset) -> bool
-        private def jpeg_frame_valid?: (String segment) -> bool
+        private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
+        private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
         private def exhausted?: () -> bool
       end
 

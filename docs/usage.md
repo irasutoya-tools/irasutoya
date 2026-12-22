@@ -15,12 +15,39 @@ Entries marked **Unreleased** require the [development version](../README.md#ins
 | `Irasuto.each_published_between(from:, until:, max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields illustrations published within a date range in newest-first order. |
 | `Irasuto.from_url(url)` | `Irasuto` | **Unreleased.** Loads an illustration directly from a post URL. |
 | `Category.all` | Array of `Category` | Reads the site's category list. |
+| `Category.from_href(page_url, href, title: nil)` | `Category` or `nil` | **Unreleased.** Resolves a category link without fetching the page. |
 | `category.fetch_irasuto_links` | Array of `IrasutoLink` | Loads the first listing page for a category. Each category exposes `title` and `list_url`. |
 | `category.each_irasuto_link(max_pages: 100)` | Enumerator without a block | **Unreleased.** Yields category results across successive listing pages. |
 
 An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to load its detail page and get an `Irasuto`.
 
 **Unreleased.** `link.thumbnail_url` preserves the size specified in the listing and is `nil` when the card has no usable thumbnail.
+
+### Browse a category from a link
+
+**Unreleased.** If you already have a category link, pass the URL of the page
+where you found it and the link's `href` to `Category.from_href`. Only
+`fetch_irasuto_links` makes a request in this example.
+
+```ruby
+category = Irasutoya::Category.from_href(
+  'https://www.irasutoya.com/',
+  '/search/label/%E7%8C%AB?max-results=20'
+)
+if category
+  puts category.title #=> 猫
+  category.fetch_irasuto_links.each { |link| puts link.title }
+end
+```
+
+The method resolves relative links against `page_url` and keeps the query
+string in `category.list_url`. It decodes the label as UTF-8, preserving
+literal `+` characters. Pass `title:` to use the link text instead.
+
+An empty or malformed link returns `nil`. The resolved URL must use HTTP or
+HTTPS on `www.irasutoya.com` with the default port, no embedded credentials,
+and a path of the form `/search/label/<label>`. Other URLs return `nil`, as
+does a label that decodes to invalid UTF-8 when no title is supplied.
 
 ### Discover recently published illustrations
 
@@ -69,12 +96,16 @@ If traversal needs another page after that limit, it raises
 
 ## Read illustration details
 
+**Unreleased.** `link.fetch_irasuto` and `Irasuto.from_url` raise `ArgumentError` if
+the fetched page lacks a nonblank post title or a usable image URL. A successful
+call always returns an illustration with at least one image URL.
+
 | Attribute | Value |
 | --- | --- |
 | `url` | The post URL supplied to the detail loader. **Unreleased.** The development version preserves this URL even when the request follows a redirect or upgrades it to HTTPS. |
 | `title`, `description` | The title and description from the fetched post. |
 | `image_urls` | An array of image URLs in the order extracted from the page. |
-| `image_url` | The first image URL, or `nil` when there are no images. |
+| `image_url` | The first image URL. In v2.0.4, `link.fetch_irasuto` can return an illustration with a `nil` image URL when the post has no images. |
 | `has_multiple_images` | `true` when the post has more than one image. |
 | `postthumb_image_url` | The first image URL for a post with multiple images, or `nil` otherwise. |
 | `categories` | **Unreleased.** An array of `Category` objects in post order, or an empty array when the post has no category links. |
@@ -118,7 +149,7 @@ The GIF logical screen may also contain up to 41,943,040 pixels, independently o
 Exceeding any GIF limit raises `IOError` and preserves any existing destination file.
 JPEG downloads check frame dimensions, scan structure, and the end marker.
 When available, the TurboJPEG shared library also checks the scan data of 8-bit sequential and progressive
-DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.1.
+DCT JPEGs and rejects decode warnings. Use a supported libjpeg-turbo release such as 3.2.2.
 Lossless JPEGs and other JPEG encoding modes use the structural checks.
 For WebP, the downloader checks RIFF chunk boundaries and image headers, and verifies that animation frames
 fit within the canvas. When available, the libwebp shared library

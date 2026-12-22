@@ -104,7 +104,7 @@ module Irasutoya
     private_class_method :request_at
 
     def self.validate_response(reply)
-      raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
+      raise Net::HTTPError.new('206 Partial Content', reply) if ResponseStatus.unsolicited_partial?(reply.code)
 
       reply.value
     end
