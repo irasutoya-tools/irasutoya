@@ -22,6 +22,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.accept_scan?(scan)).to be(false)
   end
 
+  it 'keeps the previous scan state when a later frame has an invalid quantization table selector' do
+    expect(state.accept_frame?(0xc0, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(true)
+
+    frame.setbyte(8, 4)
+    expect(state.accept_frame?(0xc1, frame)).to be(false)
+    expect(state.scan_seen?).to be(true)
+  end
+
   it 'requires a positive pixel count within the decode budget' do
     [0, 5121, 5120].each do |height|
       segment = [8, height, 8192, 1, 7, 17, 0].pack('CnnC*')
@@ -31,7 +40,10 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
 
   it 'uses the latest selectors but the first marker and precision for decoding' do
     expect(state.accept_frame?(0xc9, frame)).to be(true)
+    expect(state.accept_frame?(0xc1, frame)).to be(false)
+    expect(state.accept_scan?(scan)).to be(true)
     expect(state.accept_frame?(0xc1, [12, 1, 1, 1, 8, 17, 0].pack('CnnC*'))).to be(true)
+    expect(state.scan_seen?).to be(false)
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_scan?([1, 8, 0, 0, 63, 0].pack('C*'))).to be(true)
     expect(state.decodable?).to be(true)
