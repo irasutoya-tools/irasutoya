@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative 'traversal_limit'
+
 module Irasutoya
   class Category
     include Modules::HasDocumentFetcher
@@ -56,7 +58,7 @@ module Irasutoya
       PageLoader.load_list(list_url, **listing_callbacks)
     end
 
-    def each_irasuto_link(max_pages: PageLoader::DEFAULT_MAX_PAGES, &block)
+    def each_irasuto_link(max_pages: TraversalLimit::DEFAULT_MAX_PAGES, &block)
       return enum_for(:each_irasuto_link, max_pages: max_pages) unless block
 
       PageLoader.each_list_link(list_url, max_pages: max_pages, **listing_callbacks(lazy: true), &block)

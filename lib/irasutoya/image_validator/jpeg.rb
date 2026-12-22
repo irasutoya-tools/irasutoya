@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'decode_limits'
 require_relative 'native_decoder'
 
 module Irasutoya
@@ -75,7 +76,7 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless jpeg_frame_valid?(segment)
+          return false unless jpeg_frame_valid?(marker, segment)
 
           @frame_marker = marker
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
@@ -86,7 +87,8 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          components.times.all? { |index| valid_scan_component?(segment, 1 + (2 * index)) }
+          ids = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          ids.intersection(@component_ids).size == components && valid_scan_tables?(segment, components)
         end
 
         def eof?
@@ -95,12 +97,12 @@ module Irasutoya
 
         private
 
-        def valid_scan_component?(segment, offset)
-          return false unless @component_ids.include?(segment.getbyte(offset))
+        def valid_scan_tables?(segment, components)
+          components.times.all? { |index| valid_table_selectors?(segment.getbyte(2 + (2 * index)).to_i) }
+        end
 
-          selectors = segment.getbyte(offset + 1).to_i
-          dc = selectors >> 4
-          ac = selectors & 0x0f
+        def valid_table_selectors?(selectors)
+          dc, ac = selectors.divmod(16)
           case @frame_marker
           when 0xc0 then dc <= 1 && ac <= 1
           when 0xc3, 0xc7, 0xcb, 0xcf then dc <= 3 && ac.zero?
@@ -108,15 +110,19 @@ module Irasutoya
           end
         end
 
-        def jpeg_frame_valid?(segment)
+        def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
-          components = segment.getbyte(5).to_i
-          height = segment.unpack1('@1n').to_i
-          width = segment.unpack1('@3n').to_i
-
-          (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
+          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def jpeg_precision_valid?(marker, precision)
+          return precision == 8 if marker == 0xc0
+          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+
+          [8, 12].include?(precision)
         end
 
         def exhausted?
@@ -195,7 +201,30 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
+          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_huffman_tables(buffer, remaining)
+          while remaining >= 17
+            symbols = huffman_symbol_count(buffer.read(17))
+            return unless symbols && symbols <= remaining - 17 && buffer.read(symbols, capture: false)
+
+            remaining -= 17 + symbols
+            return '' if remaining.zero?
+          end
+          nil
+        end
+
+        def huffman_symbol_count(header)
+          return unless header
+
+          selector, *counts = header.bytes
+          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+
+          symbols = counts.sum
+          symbols if symbols.between?(1, 256)
         end
 
         def jpeg_frame_marker?(marker)
