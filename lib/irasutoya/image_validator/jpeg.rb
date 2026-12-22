@@ -37,6 +37,10 @@ module Irasutoya
           byte
         end
 
+        def read_marker
+          marker_code if getbyte == 0xff
+        end
+
         def marker_code
           marker = getbyte
           return marker unless marker == 0xff
@@ -50,6 +54,8 @@ module Irasutoya
         end
 
         def segment_length(marker)
+          return unless segment_marker?(marker)
+
           high = getbyte
           low = getbyte
           return unless high && low
@@ -74,11 +80,35 @@ module Irasutoya
           payload || ''
         end
 
+        def read_quantization_tables(remaining)
+          return if remaining.zero?
+
+          while remaining.positive?
+            size = quantization_table_size(getbyte)
+            return unless size
+
+            remaining -= 1 + size
+            return if remaining.negative?
+            return unless read(size, capture: false)
+          end
+          ''
+        end
+
         def eof?
           exhausted? && @file.eof?
         end
 
         private
+
+        def segment_marker?(marker)
+          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+        end
+
+        def quantization_table_size(header)
+          return 64 if (0x00..0x03).cover?(header)
+
+          128 if (0x10..0x13).cover?(header)
+        end
 
         def exhausted?
           @offset == @chunk.bytesize
@@ -189,7 +219,7 @@ module Irasutoya
 
         def jpeg_structure_valid?(buffer, state)
           # @type var marker: Integer?
-          marker = read_jpeg_marker(buffer)
+          marker = buffer.read_marker
           while marker && marker != 0xd9
             segment = read_jpeg_segment(buffer, marker)
             return false unless segment
@@ -201,22 +231,18 @@ module Irasutoya
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
-          return read_jpeg_marker(buffer) unless marker == 0xda
+          return buffer.read_marker unless marker == 0xda
 
           read_jpeg_scan(buffer) if state.accept_scan?(segment)
         end
 
-        def read_jpeg_marker(buffer)
-          buffer.marker_code if buffer.getbyte == 0xff
-        end
-
         def read_jpeg_segment(buffer, marker)
           return '' if marker == 0x01 # TEM is a standalone marker.
-          return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
           length = buffer.segment_length(marker)
           return unless length
 
+          return buffer.read_quantization_tables(length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
