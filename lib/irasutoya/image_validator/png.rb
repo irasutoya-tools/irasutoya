@@ -162,21 +162,38 @@ module Irasutoya
         end
 
         def read_png_data_chunks?(file, end_offset, first_idat_length, metadata, &)
-          png_chunk_crc_valid?(file, first_idat_length, 'IDAT', &) &&
-            read_png_remaining_data_chunks?(file, end_offset, metadata, &)
+          pending = ''.b
+          valid = read_png_idats?(file, first_idat_length) { |data| batch_png_data(pending, data, &) }
+          return false unless valid
+
+          yield pending unless pending.empty?
+          png_trailing_chunks_valid?(file, end_offset, metadata)
         end
 
-        def read_png_remaining_data_chunks?(file, end_offset, metadata, &)
-          idat_end = file.skip_empty_idats
-          while (offset = file.pos) < end_offset
+        def read_png_idats?(file, length, &)
+          loop do
+            return false unless png_chunk_crc_valid?(file, length, 'IDAT', &)
+
+            file.skip_empty_idats if length.zero?
+            next_length = file.next_idat_length
+            return true unless next_length
+
+            length = next_length
+          end
+        end
+
+        def batch_png_data(pending, data)
+          if pending.bytesize + data.bytesize > PNG_READ_SIZE
+            yield pending
+            pending.clear
+          end
+          data.bytesize == PNG_READ_SIZE ? yield(data) : pending << data
+        end
+
+        def png_trailing_chunks_valid?(file, end_offset, metadata)
+          while file.pos < end_offset
             chunk = read_png_data_chunk(file, end_offset, metadata)
-            return false unless chunk && !%w[PLTE tRNS].include?(chunk.first)
-
-            type, length = chunk
-            next unless type == 'IDAT'
-            return false unless idat_end == offset && png_chunk_crc_valid?(file, length, type, &)
-
-            idat_end = file.skip_empty_idats
+            return false unless chunk && !%w[PLTE tRNS IDAT].include?(chunk.first)
           end
           true
         end
@@ -238,7 +255,7 @@ module Irasutoya
             yield buffer if block_given?
             length -= size
           end
-          crc == file.read(4).to_s.unpack1('N')
+          crc == file.read_uint32
         end
 
         def read_png_chunk_payload(file, length, type)
@@ -288,6 +305,9 @@ module Irasutoya
         # Match complete zero-length IDAT chunks, including the CRC of "IDAT".
         EMPTY_IDATS = /\G(?:\x00{4}IDAT\x35\xaf\x06\x1e)++/n
 
+        IDAT_TYPE = 'IDAT'.unpack1('N') # : Integer
+        SINGLE_BYTES = Array.new(256) { |byte| byte.chr.freeze }.freeze
+
         attr_reader :pos
 
         def initialize(file, end_offset)
@@ -302,22 +322,44 @@ module Irasutoya
           refill if @buffer.bytesize - @offset < size
           return if @buffer.bytesize - @offset < size
 
-          data = @buffer.byteslice(@offset, size)
-          @offset += size
-          @pos += size
+          data = size == 1 ? SINGLE_BYTES.fetch(@buffer.getbyte(@offset).to_i) : @buffer.byteslice(@offset, size)
+          advance(size)
           data
+        end
+
+        def read_uint32
+          refill if @buffer.bytesize - @offset < 4
+          return if @buffer.bytesize - @offset < 4
+
+          value = @buffer.unpack1('N', offset: @offset) # : Integer
+          advance(4)
+          value
         end
 
         def skip_empty_idats
           next_offset = EMPTY_IDATS.match(@buffer, @offset)&.end(0)
-          return @pos unless next_offset
+          advance(next_offset - @offset) if next_offset
+        end
 
-          @pos += next_offset - @offset
-          @offset = next_offset
-          @pos
+        def next_idat_length
+          return if @end_offset - @pos < 12
+
+          refill if @buffer.bytesize - @offset < 8
+          return if @buffer.bytesize - @offset < 8 || @buffer.unpack1('N', offset: @offset + 4) != IDAT_TYPE
+
+          length = @buffer.unpack1('N', offset: @offset) # : Integer
+          return if @pos + length + 12 > @end_offset
+
+          advance(8)
+          length
         end
 
         private
+
+        def advance(size)
+          @offset += size
+          @pos += size
+        end
 
         def refill
           remaining = @buffer.byteslice(@offset..).to_s
