@@ -31,7 +31,10 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
 
   it 'uses the latest selectors but the first marker and precision for decoding' do
     expect(state.accept_frame?(0xc9, frame)).to be(true)
+    expect(state.accept_frame?(0xc1, frame)).to be(false)
+    expect(state.accept_scan?(scan)).to be(true)
     expect(state.accept_frame?(0xc1, [12, 1, 1, 1, 8, 17, 0].pack('CnnC*'))).to be(true)
+    expect(state.scan_seen?).to be(false)
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_scan?([1, 8, 0, 0, 63, 0].pack('C*'))).to be(true)
     expect(state.decodable?).to be(true)
@@ -41,9 +44,11 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   it 'applies lossless scan limits only to the current frame' do
     lossless_scan = [1, 7, 0, 1, 0, 8].pack('C*')
     expect(state.accept_frame?(0xc0, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(true)
     expect(state.accept_frame?(0xc3, frame)).to be(true)
     expect(state.accept_scan?(lossless_scan)).to be(false)
     expect(state.scan_seen?).to be(false)
+    expect(state.accept_scan?([1, 7, 0, 1, 0, 7].pack('C*'))).to be(true)
     expect(state.accept_frame?(0xc3, [12, 1, 1, 1, 7, 17, 0].pack('CnnC*'))).to be(true)
     expect(state.accept_scan?(lossless_scan)).to be(true)
     expect(state.accept_frame?(0xc0, frame)).to be(true)
