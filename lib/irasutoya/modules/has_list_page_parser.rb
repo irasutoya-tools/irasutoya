@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'irasutoya/image_url_validator'
 require 'irasutoya/modules/dual_level'
 require 'irasutoya/title_validator'
 
@@ -53,7 +54,7 @@ module Irasutoya
             script = box.at_css('.boxim a script')
             thumbnail_call = %r{\bdocument\.write\(\s*bp_thumbnail_resize\(\s*(["'])(https?://[^"'\s\\]+)\1\s*,}
             url = script&.text&.[](thumbnail_call, 2)
-            url if url && !URI.parse(url).host.to_s.empty?
+            url if url && ImageUrlValidator.usable?(URI.parse(url))
           rescue URI::InvalidURIError
             nil
           end
