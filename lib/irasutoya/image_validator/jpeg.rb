@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'decode_limits'
 require_relative 'native_decoder'
 
 module Irasutoya
@@ -74,8 +75,8 @@ module Irasutoya
           payload || ''
         end
 
-        def accept_frame?(segment)
-          return false unless jpeg_frame_valid?(segment)
+        def accept_frame?(marker, segment)
+          return false unless jpeg_frame_valid?(marker, segment)
 
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
           true
@@ -85,7 +86,8 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          components.times.all? { |index| @component_ids.include?(segment.getbyte(1 + (2 * index))) }
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          selectors.intersection(@component_ids).size == components
         end
 
         def eof?
@@ -94,15 +96,19 @@ module Irasutoya
 
         private
 
-        def jpeg_frame_valid?(segment)
+        def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
-          components = segment.getbyte(5).to_i
-          height = segment.unpack1('@1n').to_i
-          width = segment.unpack1('@3n').to_i
-
-          (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
+          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def jpeg_precision_valid?(marker, precision)
+          return precision == 8 if marker == 0xc0
+          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+
+          [8, 12].include?(precision)
         end
 
         def exhausted?
@@ -143,7 +149,10 @@ module Irasutoya
 
             segment = read_jpeg_segment(buffer, marker)
             return unless segment
-            return buffer.accept_frame?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
+            next unless jpeg_frame_marker?(marker)
+            return unless buffer.accept_frame?(marker, segment)
+
+            return [marker, segment.getbyte(0).to_i]
           end
         end
 
@@ -162,7 +171,7 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(segment)
+          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
           read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
@@ -179,7 +188,30 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
+          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_huffman_tables(buffer, remaining)
+          while remaining >= 17
+            symbols = huffman_symbol_count(buffer.read(17))
+            return unless symbols && symbols <= remaining - 17
+            return unless buffer.read(symbols, capture: false)
+
+            remaining -= 17 + symbols
+            return '' if remaining.zero?
+          end
+        end
+
+        def huffman_symbol_count(header)
+          return unless header
+
+          selector, *counts = header.bytes
+          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+
+          symbols = counts.sum
+          symbols if symbols.between?(1, 256)
         end
 
         def jpeg_frame_marker?(marker)
@@ -202,7 +234,6 @@ module Irasutoya
             else return has_data ? marker : nil
             end
           end
-          nil
         end
 
         def jpeg_scan_data?(chunk, range)

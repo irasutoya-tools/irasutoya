@@ -54,6 +54,23 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
                                                                                                             ])
     end
 
+    it 'skips a fragment-only source and preserves the fragment on a relative image path' do
+      stub_page('show_with_fragment_sources.html')
+      image_url = 'https://www.irasutoya.com/2014/03/cat.png#detail'
+
+      expect(described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html')).to have_attributes(
+        image_urls: [image_url],
+        image_url: image_url
+      )
+    end
+
+    it 'rejects a titled post when every image source is a fragment' do
+      stub_page('show_without_image_paths.html')
+
+      expect { described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html') }
+        .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
+    end
+
     context 'with a Shift_JIS detail page' do
       let(:url) { 'https://www.irasutoya.com/2014/03/blog-post.html' }
       let(:title) { '猫のイラスト' }
@@ -167,7 +184,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       'missing' => nil,
       'empty' => '',
       'whitespace-only' => " \t ",
-      'malformed' => '/invalid path'
+      'malformed' => '/invalid path',
+      'a URI with an invalid component' => 'mailto:bad'
     }.each do |condition, location|
       it "reports an HTTP error when the redirect Location is #{condition}" do
         http = stub_page_http
@@ -176,7 +194,10 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         allow(http).to receive(:request_get).with('/post.html').and_yield(response).and_return(response)
 
         expect { described_class.from_url('https://www.irasutoya.com/post.html') }
-          .to raise_error(OpenURI::HTTPError, '302 Found (Invalid Location URI)')
+          .to raise_error(OpenURI::HTTPError, '302 Found (Invalid Location URI)') do |error|
+            expect(error.io.status).to eq(%w[302 Found])
+            expect(error.io.meta['location']).to eq(location)
+          end
         expect(http).to have_received(:request_get).once
       end
     end
@@ -418,7 +439,9 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect(response).not_to receive(:read_body)
       expect(JSON).not_to receive(:parse)
 
-      expect { described_class.random }.to raise_error(Net::HTTPError, '206 Partial Content')
+      expect { described_class.random }.to raise_error(Net::HTTPError, '206 Partial Content') do |error|
+        expect(error.response).to equal(response)
+      end
     end
 
     it 'raises an HTTP error before parsing a failed entry response' do
@@ -560,13 +583,13 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         expect(page_http).to receive(:request_get).with(feed_path(1)).once.ordered.and_yield(feed_response)
       end
 
-      shared_examples 'a missing post' do |response_class, status, message, body_error|
+      shared_examples 'a missing post' do |response_class, status, message|
         before do
           response = expect_detail_error(missing_path, response_class, status, message)
-          allow(response).to receive(:read_body).and_raise(body_error)
+          expect(response).not_to receive(:read_body)
         end
 
-        it 'loads the post from the refreshed feed' do
+        it 'skips the error body and refreshes the feed once' do
           expect_feed_refresh
           expect(page_http).to receive(:request_get).with(URI.parse(show_url).request_uri).once.ordered
 
@@ -574,8 +597,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         end
       end
 
-      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found', Irasutoya::ResponseTooLargeError
-      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone', IOError
+      it_behaves_like 'a missing post', Net::HTTPNotFound, '404', 'Not Found'
+      it_behaves_like 'a missing post', Net::HTTPGone, '410', 'Gone'
 
       it 'refreshes once when the selected title contains only Unicode whitespace' do
         stub_html(page_http, File.read('spec/files/show_with_blank_title.html'), path: missing_path)
@@ -613,9 +636,12 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       end
 
       it 'propagates other detail failures without refreshing the feed' do
-        expect_detail_error(missing_path, Net::HTTPServiceUnavailable, '503', 'Service Unavailable')
+        response = expect_detail_error(missing_path, Net::HTTPServiceUnavailable, '503', 'Service Unavailable')
+        allow(response).to receive(:read_body).and_yield('Try again later')
 
-        expect { described_class.random }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable')
+        expect { described_class.random }.to raise_error(OpenURI::HTTPError, '503 Service Unavailable') do |error|
+          expect(error.io.read).to eq('Try again later')
+        end
       end
 
       def expect_feed_refresh
