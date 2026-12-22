@@ -14,11 +14,14 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def scan_chunk: () -> String?
         def getbyte: () -> Integer?
-        def next_marker: () -> Integer?
+        def read_marker: () -> Integer?
         def marker_code: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def read_quantization_tables: (Integer remaining) -> String?
         def eof?: () -> bool
+        private def segment_marker?: (Integer marker) -> bool
+        private def quantization_table_size: (Integer? header) -> Integer?
         private def exhausted?: () -> bool
       end
 
