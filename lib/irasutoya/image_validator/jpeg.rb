@@ -75,8 +75,8 @@ module Irasutoya
           payload || ''
         end
 
-        def accept_frame?(segment)
-          return false unless jpeg_frame_valid?(segment)
+        def accept_frame?(marker, segment)
+          return false unless jpeg_frame_valid?(marker, segment)
 
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
           true
@@ -95,15 +95,19 @@ module Irasutoya
 
         private
 
-        def jpeg_frame_valid?(segment)
+        def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
-          components = segment.getbyte(5).to_i
-          height = segment.unpack1('@1n').to_i
-          width = segment.unpack1('@3n').to_i
-
-          (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
+          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def jpeg_precision_valid?(marker, precision)
+          return precision == 8 if marker == 0xc0
+          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+
+          [8, 12].include?(precision)
         end
 
         def exhausted?
@@ -144,7 +148,10 @@ module Irasutoya
 
             segment = read_jpeg_segment(buffer, marker)
             return unless segment
-            return buffer.accept_frame?(segment) ? [marker, segment.getbyte(0).to_i] : nil if jpeg_frame_marker?(marker)
+            next unless jpeg_frame_marker?(marker)
+            return unless buffer.accept_frame?(marker, segment)
+
+            return [marker, segment.getbyte(0).to_i]
           end
         end
 
@@ -163,7 +170,7 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, marker, segment)
-          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(segment)
+          return nil if jpeg_frame_marker?(marker) && !buffer.accept_frame?(marker, segment)
           return read_jpeg_marker(buffer) unless marker == 0xda
 
           read_jpeg_scan(buffer) if buffer.valid_scan_header?(segment)
