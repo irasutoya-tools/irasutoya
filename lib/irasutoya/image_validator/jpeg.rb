@@ -107,8 +107,10 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
+          return false unless @component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
+          @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
