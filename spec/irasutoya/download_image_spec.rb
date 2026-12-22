@@ -231,6 +231,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   context 'with one-pixel GIF frames' do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:frame) { gif.byteslice(57...-1) }
+    let(:control) { gif.byteslice(19, 8) }
+
+    it 'saves an animation with one graphic control extension per frame' do
+      expect_successful_download(gif.insert(-2, control + frame))
+    end
+
+    { 'duplicate' => 19, 'dangling' => -2 }.each do |problem, offset|
+      it "rejects a #{problem} GIF graphic control extension and preserves the destination" do
+        body = gif.insert(offset, control)
+        expect_failed_download("Content-Type: image/gif\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
 
     [1023, 1024].each do |frame_count|
       it "saves a GIF with #{frame_count} one-pixel frames unchanged" do
