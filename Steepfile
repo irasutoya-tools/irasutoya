@@ -2,6 +2,9 @@
 
 target :lib do
   configure_code_diagnostics Steep::Diagnostic::Ruby.strict do |diagnostics|
+    diagnostics[Steep::Diagnostic::Ruby::SyntaxError] = :error
+    diagnostics[Steep::Diagnostic::Ruby::UnexpectedError] = :error
+
     # Dynamic callbacks and cleanup paths still rely on Steep's untyped inference.
     diagnostics[Steep::Diagnostic::Ruby::FallbackAny] = :hint
   end
