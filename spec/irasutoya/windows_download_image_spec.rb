@@ -110,6 +110,20 @@ RSpec.describe 'Image downloads on native Windows' do
     expect(Dir.children(@directory)).to eq([File.basename(@destination)])
   end
 
+  { 5 => '5', 0 => 'unavailable' }.each do |code, detail|
+    it "reports Windows error #{detail} when staging removal fails with saved error #{code}" do
+      require 'irasutoya/windows_image_staging'
+      staging = Irasutoya.const_get(:WindowsImageStaging, false)
+      allow(staging).to receive(:set_file_information).and_return(0)
+      allow(FFI).to receive(:errno).and_return(code)
+
+      expect do
+        staging.publish(@destination) { |file| file.write(png) }
+      end.to raise_error(IOError, "Could not remove image staging directory (Windows error #{detail})")
+      expect(File.binread(@destination)).to eq(png)
+    end
+  end
+
   it 'rejects a staging name that already exists without writing to or removing it' do
     allow(SecureRandom).to receive(:hex).and_call_original
     allow(SecureRandom).to receive(:hex).with(16).and_return('occupied')
