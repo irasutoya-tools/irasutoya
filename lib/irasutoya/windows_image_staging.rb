@@ -7,7 +7,10 @@ module Irasutoya
   module WindowsImageStaging # rubocop:disable Metrics/ModuleLength
     extend FFI::Library
 
-    REPLACE_EXISTING = 1
+    FILE_RENAME_INFORMATION = 10
+    FILE_OPEN = 1
+    FILE_ACCESS = 0x00110000 # SYNCHRONIZE | DELETE
+    FILE_OPTIONS = 0x60 # FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE
     DIRECTORY_ACCESS = 0x00130001 # SYNCHRONIZE | READ_CONTROL | DELETE | FILE_LIST_DIRECTORY
     SHARE_READ_WRITE = 3
     FILE_CREATE = 2
@@ -23,7 +26,10 @@ module Irasutoya
     attach_function :set_file_information, :SetFileInformationByHandle,
                     %i[intptr_t int pointer uint32], :int, blocking: true
     attach_function :close_handle, :CloseHandle, [:intptr_t], :int, blocking: true
-    attach_function :move_file, :MoveFileExW, %i[buffer_in buffer_in uint32], :int, blocking: true
+    attach_function :nt_set_information_file, :NtSetInformationFile,
+                    %i[intptr_t pointer buffer_in uint32 int], :int32, blocking: true
+    attach_function :windows_error, :RtlNtStatusToDosError, [:int32], :uint32, blocking: false
+
     class UnicodeString < FFI::Struct
       layout :length, :uint16, :max_length, :uint16, :buffer, :pointer
     end
@@ -57,19 +63,24 @@ module Irasutoya
 
     def self.create_locked_directory(path, descriptor)
       # FILE_CREATE acquires the non-delete-sharing handle in the same operation that creates the directory.
-      name = directory_name(path)
-      attributes = directory_attributes(name, descriptor)
-      handle = FFI::MemoryPointer.new(:intptr_t, 1, true)
-      io_status = FFI::MemoryPointer.new(:uintptr_t, 2, true)
-      status = nt_create_file(handle, DIRECTORY_ACCESS, attributes.pointer, io_status, nil, 0,
-                              SHARE_READ_WRITE, FILE_CREATE, DIRECTORY_OPTIONS, nil, 0)
-      return handle.read(:intptr_t) unless status.negative?
-
-      raise IOError, format('Could not create image staging directory (NTSTATUS 0x%08X)', status & 0xffffffff)
+      open_handle(path, descriptor, DIRECTORY_ACCESS, FILE_CREATE, DIRECTORY_OPTIONS)
     end
 
-    def self.directory_name(path)
-      path_bytes = wide("\\??\\#{native_path(path).delete_prefix('\\\\?\\')}")
+    def self.open_handle(path, descriptor, access, disposition, options)
+      name = object_name(path)
+      attributes = object_attributes(name, descriptor)
+      handle = FFI::MemoryPointer.new(:intptr_t, 1, true)
+      io_status = FFI::MemoryPointer.new(:uintptr_t, 2, true)
+      status = nt_create_file(handle, access, attributes.pointer, io_status, nil, 0,
+                              SHARE_READ_WRITE, disposition, options, nil, 0)
+      return handle.read(:intptr_t) unless status.negative?
+
+      operation = descriptor ? 'create image staging directory' : 'open staged image'
+      raise IOError, format("Could not #{operation} (NTSTATUS 0x%08X)", status & 0xffffffff)
+    end
+
+    def self.object_name(path)
+      path_bytes = wide(native_path(path))
       name = UnicodeString.new
       name[:length] = path_bytes.bytesize - 2
       name[:max_length] = path_bytes.bytesize
@@ -77,12 +88,12 @@ module Irasutoya
       name
     end
 
-    def self.directory_attributes(name, descriptor)
+    def self.object_attributes(name, descriptor)
       attributes = ObjectAttributes.new
       attributes[:length] = ObjectAttributes.size
       attributes[:name] = name.pointer
       attributes[:flags] = OBJECT_FLAGS
-      attributes[:descriptor] = descriptor
+      attributes[:descriptor] = descriptor if descriptor
       attributes
     end
 
@@ -103,10 +114,11 @@ module Irasutoya
         block.call(file)
       end
       moved = Thread.handle_interrupt(Object => :never) { status = publish_file(source, destination) }
-      check(moved, 'publish image')
+      raise IOError, "Could not publish image (Windows error #{windows_error(moved)})" if moved.negative?
+
       result
     ensure
-      File.unlink(source) if created && (status.nil? || status.zero?)
+      File.unlink(source) if created && (status.nil? || status.negative?)
     end
 
     def self.wide(string)
@@ -115,7 +127,15 @@ module Irasutoya
 
     def self.publish_file(source, destination)
       check_destination(destination)
-      move_file(wide(native_path(source)), wide(native_path(destination)), REPLACE_EXISTING)
+      handle = open_handle(source, nil, FILE_ACCESS, FILE_OPEN, FILE_OPTIONS)
+      name = wide(native_path(destination))
+      # FILE_RENAME_INFORMATION starts with a padded ReplaceIfExists flag, a null root handle and a byte count.
+      info = [1, 0, name.bytesize - 2].pack('J2L<') + name
+      io_status = FFI::MemoryPointer.new(:uintptr_t, 2, true)
+      # NTSTATUS survives the GVL reacquisition that can clear MoveFileExW's last error.
+      nt_set_information_file(handle, io_status, info, info.bytesize, FILE_RENAME_INFORMATION)
+    ensure
+      close_handle(handle) if handle
     end
 
     def self.check_destination(path)
@@ -128,7 +148,7 @@ module Irasutoya
 
     def self.native_path(path)
       native = path.tr('/', '\\')
-      prefix = native.start_with?('\\\\') ? '\\\\?\\UNC\\' : '\\\\?\\'
+      prefix = native.start_with?('\\\\') ? '\\??\\UNC\\' : '\\??\\'
       prefix + native.delete_prefix('\\\\')
     end
 
@@ -138,8 +158,8 @@ module Irasutoya
       raise IOError, "Could not #{operation} (Windows error #{FFI.errno})"
     end
 
-    private_class_method :with_locked_directory, :create_locked_directory, :directory_name, :directory_attributes,
-                         :remove_locked_directory, :write_and_publish, :wide, :publish_file,
+    private_class_method :with_locked_directory, :create_locked_directory, :open_handle, :object_name,
+                         :object_attributes, :remove_locked_directory, :write_and_publish, :wide, :publish_file,
                          :check_destination, :native_path, :check
   end
 

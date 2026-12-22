@@ -15,14 +15,12 @@ RSpec.describe 'Irasutoya gem metadata' do
     expect([specification.summary, specification.description].join(' ')).not_to match(/\b(?:CLI|command[- ]line)\b/i)
   end
 
-  it 'resolves FFI types using only packaged signatures and standard libraries' do
-    signatures = specification.files.grep(%r{\Asig/.*\.rbs\z})
-    expect(signatures).to include('sig/irasutoya/windows_image_staging.rbs')
+  it 'validates signatures using only the dependencies declared by the gem' do
+    expect(specification.files).to include('sig/manifest.yaml', 'sig/irasutoya/windows_image_staging.rbs')
+    expect(specification.files).to include(*Dir['sig/**/*.rbs'])
 
-    paths = signatures.flat_map { |file| ['-I', file] }
-    libraries = %w[date ipaddr net-http open-uri zlib].flat_map { |name| ['-r', name] }
     output, status = Open3.capture2e(Gem.ruby, Gem.bin_path('rbs', 'rbs'), '--no-collection',
-                                     *paths, *libraries, 'validate')
+                                     '-r', specification.name, 'validate')
     expect(status).to be_success, output
   end
 

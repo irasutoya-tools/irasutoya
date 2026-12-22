@@ -7,9 +7,6 @@ require_relative 'image_validator/gif'
 
 module Irasutoya
   module ImageValidator
-    MAX_NATIVE_DECODE_PIXELS = 40 * 1024 * 1024
-    private_constant :MAX_NATIVE_DECODE_PIXELS
-
     def self.valid?(file, bytes)
       return false if bytes < 16
 

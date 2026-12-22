@@ -33,6 +33,16 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).twice
   end
 
+  it 'requests 100 entries per page even when recent has a lower limit' do
+    stub_const('Irasutoya::Irasuto::MAX_RECENT_LIMIT', 50)
+    http = stub_page_http
+    stub_feed(http, 'first', index: 1)
+    stub_feed(http, 'last', index: 5)
+
+    expect { described_class.recent(limit: 51) }.to raise_error(ArgumentError)
+    expect(described_class.each_published_between(**bounds).count).to eq(3)
+  end
+
   it 'skips invalid clock times and offsets while preserving feed order' do
     first = '2019-12-31T10:00:00-05:00'
     last = '2020-02-01T00:59:59.999+10:00'
@@ -43,6 +53,17 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     allow(described_class).to receive(:summary_feed).and_return({ 'entry' => publication_entries(timestamps) })
 
     expect(described_class.each_published_between(**bounds).map(&:title)).to eq([first, last])
+  end
+
+  it 'skips a nonexistent leap day and continues yielding valid entries in feed order' do
+    first = '2020-02-29T12:00:00Z'
+    last = '2019-02-28T12:00:00Z'
+    entries = publication_entries([first, '2019-02-29T12:00:00Z', last])
+    stub_html(stub_page_http, JSON.generate(feed: { entry: entries }), content_type: 'application/json')
+
+    links = described_class.each_published_between(from: Date.new(2019, 2, 1), until: Date.new(2020, 3, 1))
+
+    expect(links.map(&:title)).to eq([first, last])
   end
 
   it 'fetches nothing until enumeration and stops on the first page when enough links are found' do
@@ -152,6 +173,14 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
 
       expect { links.to_a }.to raise_error(ArgumentError)
     end
+  end
+
+  it 'rejects different fractions of the same day when traversal begins' do
+    expect(described_class).not_to receive(:summary_feed)
+    from = bounds[:from]
+    links = described_class.each_published_between(from: from, until: from + Rational(1, 2))
+
+    expect { links.to_a }.to raise_error(ArgumentError)
   end
 
   it 'rejects invalid dates and page limits before any requests' do

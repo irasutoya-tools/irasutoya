@@ -4,8 +4,6 @@ require 'ipaddr'
 require 'socket'
 
 module Irasutoya
-  class ResponseTooLargeError < StandardError; end
-
   module ImageDestination
     BLOCKED_NETWORKS = %w[
       0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12
@@ -106,7 +104,7 @@ module Irasutoya
     private_class_method :request_at
 
     def self.validate_response(reply)
-      raise Net::HTTPError.new('206 Partial Content', reply) if reply.code == '206'
+      raise Net::HTTPError.new('206 Partial Content', reply) if ResponseStatus.unsolicited_partial?(reply.code)
 
       reply.value
     end
