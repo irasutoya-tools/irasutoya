@@ -31,7 +31,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
 
   it 'uses the latest selectors but the first marker and precision for decoding' do
     expect(state.accept_frame?(0xc9, frame)).to be(true)
-    expect(state.accept_frame?(0xc0, [12, 1, 1, 1, 8, 17, 0].pack('CnnC*'))).to be(true)
+    expect(state.accept_frame?(0xc1, [12, 1, 1, 1, 8, 17, 0].pack('CnnC*'))).to be(true)
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_scan?([1, 8, 0, 0, 63, 0].pack('C*'))).to be(true)
     expect(state.decodable?).to be(true)
@@ -40,7 +40,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
 
   it 'skips native decoding for a high-precision first frame' do
     frame.setbyte(0, 12)
-    expect(state.accept_frame?(0xc0, frame)).to be(true)
+    expect(state.accept_frame?(0xc0, frame)).to be(false)
+    expect(state.accept_frame?(0xc1, frame)).to be(true)
     expect(state.decodable?).to be(false)
   end
 end

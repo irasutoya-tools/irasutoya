@@ -107,7 +107,7 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless jpeg_frame_valid?(segment)
+          return false unless jpeg_frame_valid?(marker, segment)
 
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -118,22 +118,28 @@ module Irasutoya
         def accept_scan?(segment)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
-          return false unless components.times.all? { |i| @component_ids.include?(segment.getbyte(1 + (2 * i))) }
+
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          return false unless selectors.intersection(@component_ids).size == components
 
           @scan_seen = true
         end
 
         private
 
-        def jpeg_frame_valid?(segment)
+        def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
-          components = segment.getbyte(5).to_i
-          height = segment.unpack1('@1n').to_i
-          width = segment.unpack1('@3n').to_i
-
-          (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+          precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
+          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def jpeg_precision_valid?(marker, precision)
+          return precision == 8 if marker == 0xc0
+          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+
+          [8, 12].include?(precision)
         end
       end
       private_constant :FrameState
@@ -185,7 +191,31 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
+          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_huffman_tables(buffer, remaining)
+          while remaining >= 17
+            symbols = huffman_symbol_count(buffer.read(17))
+            return unless symbols && symbols <= remaining - 17
+            return unless buffer.read(symbols, capture: false)
+
+            remaining -= 17 + symbols
+            return '' if remaining.zero?
+          end
+          nil
+        end
+
+        def huffman_symbol_count(header)
+          return unless header
+
+          selector, *counts = header.bytes
+          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+
+          symbols = counts.sum
+          symbols if symbols.between?(1, 256)
         end
 
         def jpeg_frame_marker?(marker)

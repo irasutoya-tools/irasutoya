@@ -115,7 +115,7 @@ module Irasutoya
 
     def self.resolve_trusted_href(page_url, href)
       href = href.strip
-      return if href.empty?
+      return if href.empty? || href.start_with?('#')
 
       uri = URI.join(page_url, href)
       uri.to_s if Modules::HasDocumentFetcher.trusted_page_origin?(uri)
