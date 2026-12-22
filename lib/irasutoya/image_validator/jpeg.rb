@@ -91,6 +91,8 @@ module Irasutoya
       private_constant :ScanBuffer
 
       class FrameState
+        LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
+
         def initialize
           @component_ids = []
           @first_marker = nil
@@ -114,7 +116,7 @@ module Irasutoya
           return false unless @component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(segment)
+          ids = frame_component_ids(marker, segment)
           return false unless ids
 
           @component_ids = ids
@@ -136,6 +138,15 @@ module Irasutoya
 
         private
 
+        def frame_component_ids(marker, segment)
+          (6...segment.bytesize).step(3).map do |offset|
+            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
+            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+
+            segment.getbyte(offset).to_i
+          end
+        end
+
         def jpeg_frame_valid?(marker, segment)
           return false if segment.bytesize < 6
 
@@ -144,22 +155,13 @@ module Irasutoya
             components.positive? && segment.bytesize == 6 + (3 * components)
         end
 
-        def frame_component_ids(segment)
-          segment.getbyte(5).to_i.times.map do |index|
-            offset = 6 + (3 * index)
-            return nil unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
-
-            segment.getbyte(offset).to_i
-          end
-        end
-
         def valid_sampling_factors?(sampling)
           (sampling >> 4).between?(1, 4) && (sampling & 0x0f).between?(1, 4)
         end
 
         def jpeg_precision_valid?(marker, precision)
           return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if [0xc3, 0xc7, 0xcb, 0xcf].include?(marker)
+          return precision.between?(2, 16) if LOSSLESS_MARKERS.include?(marker)
 
           [8, 12].include?(precision)
         end
