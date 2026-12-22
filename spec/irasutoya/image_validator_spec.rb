@@ -255,6 +255,59 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
     end
 
+    it 'batches one-byte IDATs across empty chunks and flushes the final partial buffer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      chunks = data.each_byte.map { |byte| png_chunk('IDAT', byte.chr) }
+      chunks.insert(read_size, png_chunk('IDAT', '') * 3)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      bytes = png.byteslice(0, 8) + grayscale + chunks.join + png_chunk('tEXt', "key\0value") + iend
+      inflater = Zlib::Inflate.new
+      allow(Zlib::Inflate).to receive(:new).and_return(inflater)
+      sizes = []
+      allow(inflater).to receive(:inflate).and_wrap_original do |inflate, input, &block|
+        sizes << input.bytesize
+        inflate.call(input, &block)
+      end
+
+      expect(valid_image?(bytes)).to be(true)
+      expect(sizes).to eq([read_size, read_size, data.bytesize % read_size])
+    end
+
+    it 'checks each buffered CRC and rejects interrupted IDAT runs' do
+      first = png_chunk('IDAT', compressed.byteslice(0, 1))
+      middle = png_chunk('IDAT', compressed.byteslice(1, 1))
+      last = png_chunk('IDAT', compressed.byteslice(2..))
+      corrupt = middle.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+
+      expect(valid_image?(header + first + middle + last + iend)).to be(true)
+      expect(valid_image?(header + first + corrupt + last + iend)).to be(false)
+      expect(valid_image?(header + first + png_chunk('tEXt', "key\0value") + middle + last + iend)).to be(false)
+    end
+
+    it 'rejects every truncation of a subsequent IDAT even after a complete zlib stream' do
+      prefix = header + png_chunk('IDAT', compressed)
+      extra = png_chunk('IDAT', 'x')
+      expect(valid_image?(prefix + extra + iend)).to be(true)
+
+      (1...extra.bytesize).each do |length|
+        expect(valid_image?(prefix + extra.byteslice(0, length) + iend)).to be(false)
+      end
+    end
+
+    it 'streams a large IDAT between small chunks and verifies the split zlib trailer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      prefix = png.byteslice(0, 8) + grayscale + png_chunk('IDAT', data.byteslice(0, 1))
+      prefix << png_chunk('IDAT', data.byteslice(1...-1))
+
+      expect(valid_image?(prefix + png_chunk('IDAT', data.byteslice(-1, 1)) + iend)).to be(true)
+      expect(valid_image?(prefix + iend)).to be(false)
+      expect(valid_image?(prefix + png_chunk('IDAT', (data.getbyte(-1) ^ 1).chr) + iend)).to be(false)
+    end
+
     it 'reads heavily fragmented IDAT chunks in bounded batches' do
       chunks = (png_chunk('IDAT', '') * 6000) + png_chunk('IDAT', compressed)
       bytes = header + chunks + iend
