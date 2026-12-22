@@ -9,6 +9,13 @@ module Irasutoya
   class PinnedConnectionError < StandardError; end
   class ResponseTooLargeError < StandardError; end
 
+  module ResponseStatus
+    def self.unsolicited_partial?(code)
+      code == '206'
+    end
+  end
+  private_constant :ResponseStatus
+
   module ChunkedReadGuard
     MAX_FRAMING_BYTES = 10 * 1024 * 1024
 
@@ -130,6 +137,24 @@ module Irasutoya
     end
   end
 
+  class ResponseByteBudget
+    attr_reader :bytes
+
+    def initialize(http, max_bytes)
+      @http = http
+      @max_bytes = max_bytes
+      @bytes = 0
+    end
+
+    def consume(chunk)
+      @bytes += chunk.bytesize
+      return if @bytes <= @max_bytes
+
+      @http.finish
+      raise ResponseTooLargeError, "HTTP response exceeds the #{@max_bytes}-byte limit"
+    end
+  end
+
   module EncodedResponseBody
     def self.decoder_for(response)
       return unless response.decode_content && !response['content-range']
@@ -158,14 +183,9 @@ module Irasutoya
     end
 
     def self.read_chunks(http, response, max_bytes)
-      bytes = 0
+      budget = ResponseByteBudget.new(http, max_bytes)
       response.read_body do |chunk|
-        bytes += chunk.bytesize
-        if bytes > max_bytes
-          http.finish
-          raise ResponseTooLargeError, "HTTP response exceeds the #{max_bytes}-byte limit"
-        end
-
+        budget.consume(chunk)
         yield chunk
       end
     end
@@ -284,16 +304,15 @@ module Irasutoya
     end
 
     def stream_body(http, response, max_bytes)
-      bytes = 0
+      budget = ResponseByteBudget.new(http, max_bytes)
       decoder = EncodedResponseBody.decoder_for(response)
       read_response_body(http, response, decoder, max_bytes) do |chunk|
-        bytes += chunk.bytesize
-        abort_download(http, max_bytes) if bytes > max_bytes
+        budget.consume(chunk)
 
         deliver_chunk(http) { yield chunk }
       end
-      EncodedResponseBody.update_headers(response, bytes) if decoder
-      bytes
+      EncodedResponseBody.update_headers(response, budget.bytes) if decoder
+      budget.bytes
     end
 
     private
@@ -321,11 +340,6 @@ module Irasutoya
       return EncodedResponseBody.read(http, response, decoder, max_bytes, &) if decoder
 
       response.read_body(&)
-    end
-
-    def abort_download(http, max_bytes)
-      http.finish
-      raise ResponseTooLargeError, "HTTP response exceeds the #{max_bytes}-byte limit"
     end
   end
 
@@ -577,7 +591,7 @@ module Irasutoya
   end
 
   Process.singleton_class.prepend(ForkCleanup) if Process.respond_to?(:_fork)
-  private_constant :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions,
+  private_constant :PinnedConnectionError, :ChunkedReadGuard, :ProxyDecisions, :ResponseByteBudget,
                    :EncodedResponseBody, :GzipResponse, :DeflateResponse, :SessionWaiters, :HttpSessionPool,
                    :ConnectionDeadline, :HttpSession, :HTTP_TRANSPORT, :ForkCleanup
 end
