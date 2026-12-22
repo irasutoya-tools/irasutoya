@@ -783,6 +783,36 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
   lossless_frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
 
+  [false, true].each do |animated|
+    context "with an #{animated ? 'animated' : 'extended'} WebP alpha plane" do
+      it 'rejects one sample for a 2x2 frame before checking libwebp and preserves the destination' do
+        body = alpha_webp(vp8_chunk, 2, "\0\x40", animated: animated)
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(webp_loader).not_to receive(:available?)
+        end
+      end
+
+      it 'rejects three filtered samples for a 2x2 frame without libwebp' do
+        body = alpha_webp(vp8_chunk, 2, "\x04abc", animated: animated)
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          allow(webp_loader).to receive(:available?).and_return(false)
+        end
+      end
+
+      it 'accepts all four samples for a 2x2 frame without libwebp' do
+        body = alpha_webp(vp8_chunk, 2, "\0abcd", animated: animated)
+        expect_successful_download(body) { allow(webp_loader).to receive(:available?).and_return(false) }
+      end
+
+      it 'accepts a compressed alpha plane shorter than the pixel count' do
+        alpha = ['010750c088084444ff03'].pack('H*')
+        expect_successful_download(alpha_webp(vp8_chunk, 8, alpha, animated: animated))
+      end
+    end
+  end
+
   [2, 3].each do |method|
     pair = 'ALPH' + [2, method, 64].pack('VCC') + vp8_chunk
     frame = ("\0" * 16) + pair
@@ -2158,6 +2188,19 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   def expect_invalid_png_download(body)
     expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image')
+  end
+
+  def alpha_webp(vp8, size, alpha, animated:)
+    dimensions = [size - 1, 0].pack('vC') * 2
+    frame = vp8.dup
+    frame[14, 4] = [size, size].pack('v2')
+    chunks = 'ALPH' + [alpha.bytesize].pack('V') + alpha + ("\0" * (alpha.bytesize % 2)) + frame
+    if animated
+      payload = ("\0" * 6) + dimensions + [100].pack('V') + chunks
+      chunks = 'ANIM' + [6].pack('V') + ("\0" * 6) + 'ANMF' + [payload.bytesize].pack('V') + payload
+    end
+    header = 'VP8X' + [10, animated ? 0x12 : 0x10].pack('V2') + dimensions
+    'RIFF' + [4 + header.bytesize + chunks.bytesize].pack('V') + 'WEBP' + header + chunks
   end
 
   def expect_successful_download(body)

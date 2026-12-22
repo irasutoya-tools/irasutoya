@@ -205,7 +205,6 @@ module Irasutoya
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
-          nil
         end
 
         def huffman_symbol_count(header)
@@ -238,7 +237,6 @@ module Irasutoya
             else return has_data ? marker : nil
             end
           end
-          nil
         end
 
         def jpeg_scan_data?(chunk, range)
