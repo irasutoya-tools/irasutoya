@@ -149,6 +149,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects an invalid quantization table selector and preserves the destination' do
+      jpeg.setbyte(jpeg.index("\xff\xc0".b) + 12, 4)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        expect(jpeg_loader).not_to receive(:available?)
+      end
+    end
+
     it 'rejects an undefined scan component and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xda".b) + 5, 255)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
