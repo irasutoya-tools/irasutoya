@@ -122,10 +122,10 @@ module Irasutoya
         private def consume_short_rows: (String chunk, Integer position) -> Integer?
         private def valid_short_row?: (String chunk, Integer position) -> bool
         private def valid_samples?: (String samples) -> bool
-        private def consume_sub_or_up?: (String samples) -> bool
-        private def consume_zero_residual: (String samples, Integer position) -> Integer
-        private def consume_repeated_zeros: (String samples, Integer position) -> Integer
-        private def consume_zero_run: (String samples, Integer position) -> Integer
+        private def consume_filtered?: (String samples, ?Integer start) -> bool
+        private def consume_zero_residual: (String samples, Integer position) -> void
+        private def consume_repeated_zeros: (String samples, Integer position) -> void
+        private def consume_zero_run: (String samples, Integer position) -> void
         private def consume_average?: (String samples, ?Integer start) -> bool
         private def zero_run_end: (String bytes, Integer position, Integer cached) -> Integer
         private def consume_average_zeros: (Integer length) -> void

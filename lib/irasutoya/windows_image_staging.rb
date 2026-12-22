@@ -155,7 +155,11 @@ module Irasutoya
     def self.check(status, operation)
       return unless status.zero?
 
-      raise IOError, "Could not #{operation} (Windows error #{FFI.errno})"
+      # Reacquiring the GVL after a blocking call can clear GetLastError before FFI saves it.
+      error = FFI.errno
+      raise IOError, "Could not #{operation} (Windows error unavailable)" if error.zero?
+
+      raise IOError, "Could not #{operation} (Windows error #{error})"
     end
 
     private_class_method :with_locked_directory, :create_locked_directory, :open_handle, :object_name,

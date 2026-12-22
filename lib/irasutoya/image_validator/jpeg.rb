@@ -29,7 +29,6 @@ module Irasutoya
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
-          nil
         end
 
         def available?(frame, scan, components)
@@ -161,8 +160,10 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
+          return false unless @component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
+          @scan_seen = false
           @frame = marker
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -271,7 +272,6 @@ module Irasutoya
             else return has_data ? marker : nil
             end
           end
-          nil
         end
 
         def jpeg_scan_data?(chunk, range)
