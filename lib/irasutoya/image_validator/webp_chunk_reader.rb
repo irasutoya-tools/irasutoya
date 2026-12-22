@@ -3,6 +3,7 @@
 module Irasutoya
   module ImageValidator
     class WebpChunkReader
+      Chunk = Data.define(:type, :length, :payload_end, :next_offset)
       BUFFER_SIZE = 16 * 1024
       CHUNK_TYPES = ['VP8X', 'ICCP', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].to_h do |type|
         [type.unpack1('V').to_i, type]
@@ -42,29 +43,28 @@ module Irasutoya
         length = @buffer.unpack1('V', offset: index + 4).to_i
 
         @pos += 8
-        payload_end = @pos + length
-        return unless valid_payload?(payload_end, length, end_offset)
-        return [type, length, payload_end] if type
-
-        skip_metadata(payload_end, length)
+        payload_boundary(type, length, end_offset)
       end
 
       private
+
+      def payload_boundary(type, length, end_offset)
+        payload_end = @pos + length
+        next_offset = payload_end + (length % 2)
+        return if next_offset > end_offset
+        return if next_offset > payload_end && !zero_padding?(payload_end)
+        return Chunk.new(type, length, payload_end, next_offset) if type
+
+        @pos = next_offset
+        :metadata
+      end
 
       def chunk_type(index, reconstruction)
         type = CHUNK_TYPES[@buffer.unpack1('V', offset: index).to_i]
         type unless type == 'ICCP' && !reconstruction
       end
 
-      def skip_metadata(payload_end, length)
-        @pos = payload_end + (length % 2)
-        :metadata
-      end
-
-      def valid_payload?(payload_end, length, end_offset)
-        return false if payload_end + (length % 2) > end_offset
-        return true if length.even?
-
+      def zero_padding?(payload_end)
         index = buffer_index(payload_end, 1)
         @buffer.getbyte(index).eql?(0)
       end
