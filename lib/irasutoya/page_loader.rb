@@ -30,7 +30,7 @@ module Irasutoya
 
     def self.load_detail(url, fetch:, parse:)
       document = fetch_document(url, fetch: fetch)
-      parsed = Modules::HasShowPageParser.parse_detail(parse, document, effective_url(document, url))
+      parsed = parse.call(document: document, url: effective_url(document, url))
       title = parsed.fetch(:title)
       image_urls = parsed.fetch(:image_urls)
       if TitleValidator.blank?(title) || !image_urls.first
@@ -115,7 +115,7 @@ module Irasutoya
 
     def self.resolve_trusted_href(page_url, href)
       href = href.strip
-      return if href.empty?
+      return if href.empty? || href.start_with?('#')
 
       uri = URI.join(page_url, href)
       uri.to_s if Modules::HasDocumentFetcher.trusted_page_origin?(uri)

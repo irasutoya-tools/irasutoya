@@ -6,6 +6,8 @@ module Irasutoya
       FETCH_TIMEOUT: Integer
       MAX_HTML_BYTES: Integer
 
+      def self.missing_post_status?: (String) -> bool
+
       def self.trusted_page_origin?: (URI::Generic) -> bool
 
       def self.trusted_request_url: (String) -> String?

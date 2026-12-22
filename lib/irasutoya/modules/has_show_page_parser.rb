@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'date'
+require 'irasutoya/image_url_validator'
 require 'irasutoya/modules/dual_level'
 
 module Irasutoya
@@ -38,10 +39,11 @@ module Irasutoya
         private
 
         def load_detail(url)
+          parser = method(:parse_show_page)
           PageLoader.load_detail(
             url,
             fetch: ->(page_url) { fetch_page_and_parse(page_url) },
-            parse: method(:parse_show_page)
+            parse: ->(document:, url:) { HasShowPageParser.parse_detail(parser, document, url) }
           )
         end
       end
@@ -65,7 +67,7 @@ module Irasutoya
           def image_urls_from(post:, url:)
             post.css('.entry img').filter_map do |img|
               source = img[:src]&.strip
-              next if source.nil? || source.empty?
+              next if source.nil? || source.empty? || source.start_with?('#')
 
               resolve_image_url(source, url)
             end
@@ -93,17 +95,11 @@ module Irasutoya
           def resolve_image_url(source, page_url)
             reference = URI.parse(source)
             resolved = reference.absolute? ? reference : URI.join(page_url.to_s, reference)
-            return unless resolved.is_a?(URI::HTTP) && !resolved.host.to_s.empty?
-            return if one_pixel_blogger_image?(resolved)
+            return unless ImageUrlValidator.usable?(resolved)
 
             reference.absolute? ? source : resolved.to_s
           rescue URI::Error
             nil
-          end
-
-          def one_pixel_blogger_image?(url)
-            url.path.to_s.include?('/s1/') &&
-              url.host.to_s.match?(/\A(?:blogger\.googleusercontent\.com|\d+\.bp\.blogspot\.com)\z/i)
           end
         end
       end

@@ -13,6 +13,10 @@ module Irasutoya
       FETCH_TIMEOUT = 10
       MAX_HTML_BYTES = 4 * 1024 * 1024
 
+      def self.missing_post_status?(code)
+        %w[404 410].include?(code)
+      end
+
       def self.trusted_page_origin?(uri)
         uri.is_a?(URI::HTTP) && uri.host&.casecmp?(SITE_ORIGIN.host) == true &&
           uri.port == uri.default_port && uri.userinfo.nil?
@@ -96,7 +100,7 @@ module Irasutoya
         end
 
         def http_error_response?(response)
-          response.code == '206' ||
+          ResponseStatus.unsolicited_partial?(response.code) ||
             (!response.is_a?(Net::HTTPSuccess) && !RedirectFollower::REDIRECT_CODES.include?(response.code))
         end
 
@@ -113,8 +117,9 @@ module Irasutoya
         end
 
         def diagnostic_body(http, response)
-          return empty_diagnostic_body(response) if %w[404 410].include?(response.code)
-          return if response.code == '206' || response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
+          return empty_diagnostic_body(response) if HasDocumentFetcher.missing_post_status?(response.code)
+          return if ResponseStatus.unsolicited_partial?(response.code)
+          return if response.content_length.to_i > MAX_DIAGNOSTIC_BYTES
 
           Timeout.timeout(DIAGNOSTIC_TIMEOUT, DiagnosticDeadlineExceeded) do
             HTTP_TRANSPORT.read_body(http, response, MAX_DIAGNOSTIC_BYTES)
@@ -141,7 +146,7 @@ module Irasutoya
           raise URI::InvalidURIError if location.nil? || location.strip.empty?
 
           uri.merge(location)
-        rescue URI::InvalidURIError
+        rescue URI::InvalidURIError, URI::InvalidComponentError
           raise OpenURI::HTTPError.new("#{status} (Invalid Location URI)", document)
         end
 
