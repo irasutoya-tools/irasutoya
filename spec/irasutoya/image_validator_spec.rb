@@ -327,6 +327,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF graphic control extensions' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:control) { gif.byteslice(19, 8) }
+
+    it 'keeps a control pending across a comment' do
+      expect(valid_image?(gif.insert(27, "\x21\xfe\x01a\x00".b + control))).to be(false)
+    end
+
+    it 'keeps a control pending across the application extension' do
+      expect(valid_image?(gif.insert(57, control))).to be(false)
+    end
+
+    it 'consumes a control at a plain text extension before the next controlled image' do
+      plain_text = "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4') + "\x01A\x00"
+      expect(valid_image?(gif.insert(57, plain_text + control))).to be(true)
+    end
+  end
+
   describe 'GIF block buffering' do
     let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
     let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }

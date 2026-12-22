@@ -32,8 +32,7 @@ module Irasutoya
         def gif_blocks_valid?(file, width, height, global_entries)
           budget = AnimationBudget.new
           loop do
-            case file.getbyte
-            when 0x21 then return false unless gif_extension_valid?(file)
+            case next_gif_block(file)
             when 0x2c then return false unless gif_image_valid?(file, width, height, global_entries, budget)
             when 0x3b then return budget.any_frames? && file.eof?
             else return false
@@ -41,12 +40,23 @@ module Irasutoya
           end
         end
 
-        def gif_extension_valid?(file)
-          case file.getbyte
-          when 0xf9 then gif_graphic_control_valid?(file)
+        def next_gif_block(file)
+          pending_control = false
+          while (marker = file.getbyte) == 0x21
+            label = file.getbyte
+            return unless gif_extension_valid?(file, label, pending_control)
+
+            pending_control = true if label == 0xf9
+            pending_control = false if label == 0x01
+          end
+          marker unless pending_control && marker == 0x3b
+        end
+
+        def gif_extension_valid?(file, label, pending_control)
+          case label
+          when 0xf9 then !pending_control && gif_graphic_control_valid?(file)
           when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
           when 0x01 then gif_fixed_header_valid?(file, 12) && file.sub_blocks_valid?
-          when nil then false
           else file.sub_blocks_valid?
           end
         end
