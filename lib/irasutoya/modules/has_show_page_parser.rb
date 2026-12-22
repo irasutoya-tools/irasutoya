@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'date'
+require 'irasutoya/image_url_validator'
 require 'irasutoya/modules/dual_level'
 
 module Irasutoya
@@ -94,7 +95,7 @@ module Irasutoya
           def resolve_image_url(source, page_url)
             reference = URI.parse(source)
             resolved = reference.absolute? ? reference : URI.join(page_url.to_s, reference)
-            return unless resolved.is_a?(URI::HTTP) && !resolved.host.to_s.empty?
+            return unless ImageUrlValidator.valid?(resolved)
             return if one_pixel_blogger_image?(resolved)
 
             reference.absolute? ? source : resolved.to_s

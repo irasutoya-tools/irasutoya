@@ -1,0 +1,5 @@
+module Irasutoya
+  module ImageUrlValidator
+    def self.valid?: (URI::Generic) -> bool
+  end
+end
