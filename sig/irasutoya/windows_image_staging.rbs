@@ -2,7 +2,10 @@ module Irasutoya
   module WindowsImageStaging
     extend FFI::Library
 
-    REPLACE_EXISTING: Integer
+    FILE_RENAME_INFORMATION: Integer
+    FILE_OPEN: Integer
+    FILE_ACCESS: Integer
+    FILE_OPTIONS: Integer
     DIRECTORY_ACCESS: Integer
     SHARE_READ_WRITE: Integer
     FILE_CREATE: Integer
@@ -18,9 +21,10 @@ module Irasutoya
 
     def self.publish: [Result] (String destination) { (File) -> Result } -> Result
     private def self.with_locked_directory: [Result] (String path, FFI::Pointer descriptor) { () -> Result } -> Result
-    private def self.directory_name: (String path) -> UnicodeString
+    private def self.open_handle: (String path, FFI::Pointer? descriptor, Integer access, Integer disposition, Integer options) -> Integer
+    private def self.object_name: (String path) -> UnicodeString
     private def self.create_locked_directory: (String path, FFI::Pointer descriptor) -> Integer
-    private def self.directory_attributes: (UnicodeString name, FFI::Pointer descriptor) -> ObjectAttributes
+    private def self.object_attributes: (UnicodeString name, FFI::Pointer? descriptor) -> ObjectAttributes
     private def self.remove_locked_directory: (Integer handle) -> void
     private def self.write_and_publish: [Result] (String source, String destination) { (File) -> Result } -> Result
     private def self.wide: (String string) -> String
@@ -32,7 +36,8 @@ module Irasutoya
     def self.nt_create_file: (FFI::Pointer handle, Integer access, FFI::Pointer attributes, FFI::Pointer io_status, nil, Integer file_attributes, Integer sharing, Integer disposition, Integer options, nil, Integer ea_length) -> Integer
     def self.set_file_information: (Integer handle, Integer information_class, FFI::Pointer information, Integer length) -> Integer
     def self.close_handle: (Integer handle) -> Integer
-    def self.move_file: (String source, String destination, Integer flags) -> Integer
+    def self.nt_set_information_file: (Integer handle, FFI::Pointer io_status, String information, Integer length, Integer information_class) -> Integer
+    def self.windows_error: (Integer status) -> Integer
   end
 
   module WindowsStagingAccess

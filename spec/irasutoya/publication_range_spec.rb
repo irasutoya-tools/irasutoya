@@ -175,6 +175,14 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     end
   end
 
+  it 'rejects different fractions of the same day when traversal begins' do
+    expect(described_class).not_to receive(:summary_feed)
+    from = bounds[:from]
+    links = described_class.each_published_between(from: from, until: from + Rational(1, 2))
+
+    expect { links.to_a }.to raise_error(ArgumentError)
+  end
+
   it 'rejects invalid dates and page limits before any requests' do
     expect(Irasutoya::ResponseFetcher).not_to receive(:get)
 

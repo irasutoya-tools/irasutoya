@@ -1,0 +1,7 @@
+dependencies:
+  - name: date
+  - name: ipaddr
+  - name: net-http
+  - name: open-uri
+  - name: uri
+  - name: zlib

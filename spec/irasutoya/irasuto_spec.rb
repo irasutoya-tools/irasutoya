@@ -54,6 +54,23 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
                                                                                                             ])
     end
 
+    it 'skips a fragment-only source and preserves the fragment on a relative image path' do
+      stub_page('show_with_fragment_sources.html')
+      image_url = 'https://www.irasutoya.com/2014/03/cat.png#detail'
+
+      expect(described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html')).to have_attributes(
+        image_urls: [image_url],
+        image_url: image_url
+      )
+    end
+
+    it 'rejects a titled post when every image source is a fragment' do
+      stub_page('show_without_image_paths.html')
+
+      expect { described_class.from_url('https://www.irasutoya.com/2014/03/blog-post.html') }
+        .to raise_error(ArgumentError, 'URL does not point to an Irasutoya illustration post')
+    end
+
     context 'with a Shift_JIS detail page' do
       let(:url) { 'https://www.irasutoya.com/2014/03/blog-post.html' }
       let(:title) { '猫のイラスト' }
@@ -167,7 +184,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       'missing' => nil,
       'empty' => '',
       'whitespace-only' => " \t ",
-      'malformed' => '/invalid path'
+      'malformed' => '/invalid path',
+      'a URI with an invalid component' => 'mailto:bad'
     }.each do |condition, location|
       it "reports an HTTP error when the redirect Location is #{condition}" do
         http = stub_page_http
@@ -176,7 +194,10 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
         allow(http).to receive(:request_get).with('/post.html').and_yield(response).and_return(response)
 
         expect { described_class.from_url('https://www.irasutoya.com/post.html') }
-          .to raise_error(OpenURI::HTTPError, '302 Found (Invalid Location URI)')
+          .to raise_error(OpenURI::HTTPError, '302 Found (Invalid Location URI)') do |error|
+            expect(error.io.status).to eq(%w[302 Found])
+            expect(error.io.meta['location']).to eq(location)
+          end
         expect(http).to have_received(:request_get).once
       end
     end

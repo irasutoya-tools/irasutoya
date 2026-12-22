@@ -350,6 +350,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF graphic control extensions' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:control) { gif.byteslice(19, 8) }
+
+    it 'keeps a control pending across a comment' do
+      expect(valid_image?(gif.insert(27, "\x21\xfe\x01a\x00".b + control))).to be(false)
+    end
+
+    it 'keeps a control pending across the application extension' do
+      expect(valid_image?(gif.insert(57, control))).to be(false)
+    end
+
+    it 'consumes a control at a plain text extension before the next controlled image' do
+      plain_text = "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4') + "\x01A\x00"
+      expect(valid_image?(gif.insert(57, plain_text + control))).to be(true)
+    end
+  end
+
   describe 'GIF block buffering' do
     let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
     let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }
@@ -494,6 +512,50 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG Huffman tables' do
+    let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+    let(:dht) { jpeg.index("\xff\xc4".b) }
+    let(:scan) { jpeg.index("\xff\xda".b) }
+    let(:table) { jpeg.byteslice((dht + 4)...scan) }
+
+    def huffman_segment(payload)
+      [0xffc4, 2 + payload.bytesize].pack('nn') + payload
+    end
+
+    it 'rejects a symbol count that exceeds the DHT payload' do
+      jpeg.setbyte(38, 3)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects an invalid table class' do
+      jpeg.setbyte(dht + 4, 0x20)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects a table without symbols' do
+      jpeg[dht...scan] = huffman_segment("\0" * 17)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects more than 256 symbols even when they fit in the segment' do
+      counts = ("\0" * 14) + "\xff\x02".b
+      jpeg[dht...scan] = huffman_segment("\0" + counts + ("\0" * 257))
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'accepts multiple tables in one DHT segment' do
+      second_table = table.dup
+      second_table.setbyte(0, 1)
+      jpeg[dht...scan] = huffman_segment(table + second_table)
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
+    it 'rejects a partial second table before the frame' do
+      segment = huffman_segment(table + "\x01")
+      expect(valid_image?(jpeg.insert(2, segment))).to be(false)
+    end
+  end
+
   describe 'JPEG restart intervals' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 
@@ -542,6 +604,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects an undefined scan component after the first selector without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
       bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'rejects duplicate component selectors within a scan without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 7, 1)
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
 
       expect(valid_image?(bytes)).to be(false)

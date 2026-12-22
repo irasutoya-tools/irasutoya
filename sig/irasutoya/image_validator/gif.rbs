@@ -3,8 +3,10 @@ module Irasutoya
     module Gif
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
+      private def self.gif_global_color_table_entries: (BlockBuffer file, String screen) -> Integer?
       private def self.gif_blocks_valid?: (BlockBuffer file, Integer width, Integer height, Integer global_entries) -> bool
-      private def self.gif_extension_valid?: (BlockBuffer file) -> bool
+      private def self.next_gif_block: (BlockBuffer file) -> Integer?
+      private def self.gif_extension_valid?: (BlockBuffer file, Integer? label, bool pending_control) -> bool
       private def self.gif_graphic_control_valid?: (BlockBuffer file) -> bool
       private def self.gif_fixed_header_valid?: (BlockBuffer file, Integer size) -> bool
       private def self.gif_image_valid?: (BlockBuffer file, Integer screen_width, Integer screen_height, Integer global_entries, AnimationBudget budget) -> bool
