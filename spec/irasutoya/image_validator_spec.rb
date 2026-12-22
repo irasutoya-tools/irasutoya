@@ -832,9 +832,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     def valid_jpeg_structure?(file)
-      file.seek(2)
-      buffer = scan_buffer(file)
-      !!(jpeg.send(:read_jpeg_frame, buffer) && jpeg.send(:jpeg_scans_valid?, buffer))
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      jpeg.valid?(file)
     end
   end
 

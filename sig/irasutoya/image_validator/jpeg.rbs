@@ -9,8 +9,6 @@ module Irasutoya
         @file: image_io
 
         @chunk: String
-        @lossless_precision: Integer?
-        @component_ids: Array[Integer]
         attr_accessor offset: Integer
 
         def initialize: (image_io file) -> void
@@ -19,21 +17,32 @@ module Irasutoya
         def marker_code: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
-        def accept_frame?: (Integer marker, String segment) -> bool
-        def valid_scan_header?: (String segment) -> bool
         def eof?: () -> bool
+        private def exhausted?: () -> bool
+      end
+
+      class FrameState
+        @component_ids: Array[Integer]
+        @lossless_precision: Integer?
+        @first_marker: Integer?
+        @first_precision: Integer?
+        @scan_seen: bool
+
+        def initialize: () -> void
+        def scan_seen?: () -> bool
+        def decodable?: () -> bool
+        def scalable?: () -> bool
+        def accept_frame?: (Integer marker, String segment) -> bool
+        def accept_scan?: (String segment) -> bool
         private def valid_scan_parameters?: (String segment) -> bool
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
-        private def exhausted?: () -> bool
       end
 
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
-      private def self.jpeg_decode_valid?: (image_io file, Integer marker) -> bool
-      private def self.read_jpeg_frame: (ScanBuffer buffer) -> [Integer, Integer]?
-      private def self.jpeg_scans_valid?: (ScanBuffer buffer) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, Integer marker, String segment) -> Integer?
+      private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
       private def self.read_jpeg_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
