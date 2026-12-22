@@ -188,7 +188,31 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
+          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_huffman_tables(buffer, remaining)
+          while remaining >= 17
+            symbols = huffman_symbol_count(buffer.read(17))
+            return unless symbols && symbols <= remaining - 17
+            return unless buffer.read(symbols, capture: false)
+
+            remaining -= 17 + symbols
+            return '' if remaining.zero?
+          end
+          nil
+        end
+
+        def huffman_symbol_count(header)
+          return unless header
+
+          selector, *counts = header.bytes
+          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+
+          symbols = counts.sum
+          symbols if symbols.between?(1, 256)
         end
 
         def jpeg_frame_marker?(marker)
