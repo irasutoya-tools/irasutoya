@@ -278,6 +278,59 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
     end
 
+    it 'batches one-byte IDATs across empty chunks and flushes the final partial buffer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      chunks = data.each_byte.map { |byte| png_chunk('IDAT', byte.chr) }
+      chunks.insert(read_size, png_chunk('IDAT', '') * 3)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      bytes = png.byteslice(0, 8) + grayscale + chunks.join + png_chunk('tEXt', "key\0value") + iend
+      inflater = Zlib::Inflate.new
+      allow(Zlib::Inflate).to receive(:new).and_return(inflater)
+      sizes = []
+      allow(inflater).to receive(:inflate).and_wrap_original do |inflate, input, &block|
+        sizes << input.bytesize
+        inflate.call(input, &block)
+      end
+
+      expect(valid_image?(bytes)).to be(true)
+      expect(sizes).to eq([read_size, read_size, data.bytesize % read_size])
+    end
+
+    it 'checks each buffered CRC and rejects interrupted IDAT runs' do
+      first = png_chunk('IDAT', compressed.byteslice(0, 1))
+      middle = png_chunk('IDAT', compressed.byteslice(1, 1))
+      last = png_chunk('IDAT', compressed.byteslice(2..))
+      corrupt = middle.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+
+      expect(valid_image?(header + first + middle + last + iend)).to be(true)
+      expect(valid_image?(header + first + corrupt + last + iend)).to be(false)
+      expect(valid_image?(header + first + png_chunk('tEXt', "key\0value") + middle + last + iend)).to be(false)
+    end
+
+    it 'rejects every truncation of a subsequent IDAT even after a complete zlib stream' do
+      prefix = header + png_chunk('IDAT', compressed)
+      extra = png_chunk('IDAT', 'x')
+      expect(valid_image?(prefix + extra + iend)).to be(true)
+
+      (1...extra.bytesize).each do |length|
+        expect(valid_image?(prefix + extra.byteslice(0, length) + iend)).to be(false)
+      end
+    end
+
+    it 'streams a large IDAT between small chunks and verifies the split zlib trailer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      prefix = png.byteslice(0, 8) + grayscale + png_chunk('IDAT', data.byteslice(0, 1))
+      prefix << png_chunk('IDAT', data.byteslice(1...-1))
+
+      expect(valid_image?(prefix + png_chunk('IDAT', data.byteslice(-1, 1)) + iend)).to be(true)
+      expect(valid_image?(prefix + iend)).to be(false)
+      expect(valid_image?(prefix + png_chunk('IDAT', (data.getbyte(-1) ^ 1).chr) + iend)).to be(false)
+    end
+
     it 'reads heavily fragmented IDAT chunks in bounded batches' do
       chunks = (png_chunk('IDAT', '') * 6000) + png_chunk('IDAT', compressed)
       bytes = header + chunks + iend
@@ -592,8 +645,16 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'JPEG restart intervals' do
+  describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    it 'rejects a second frame header before the first scan' do
+      expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
+    end
+
+    it 'requires a scan in the final frame even after an earlier scan' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20, 13)))).to be(false)
+    end
 
     [2, 3, 5].each do |length|
       it "rejects a DRI segment of length #{length} before the frame" do
@@ -803,9 +864,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     def valid_jpeg_structure?(file)
-      file.seek(2)
-      buffer = scan_buffer(file)
-      !!(jpeg.send(:read_jpeg_frame, buffer) && jpeg.send(:jpeg_scans_valid?, buffer))
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      jpeg.valid?(file)
     end
   end
 
@@ -1023,6 +1083,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(3, 1, [1, 1, 0, 1].pack('C*')))).to be(false)
     end
 
+    it 'retains packed Sub zero pairs for Up without scanning runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      sub = [1, 0x01, 0, 0, 0x10, 0, 0].pack('C*')
+      [0x0e, 0x0f].each do |residual|
+        rows = sub + [2, 0xff, 0xff, 0xff, 0xef, 0xef, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[7, 2, 11]], 4, 2)
+          expect(indexed).not_to receive(:consume_zero_run)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 0x0e)
+        end
+      end
+    end
+
+    it 'rejects an invalid Sub index immediately after a zero pair' do
+      expect(valid_image?(indexed_png(4, 1, [1, 1, 0, 0, 1].pack('C*')))).to be(false)
+    end
+
     it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
       width = 32_768
       first = "\0" * (width + 1)
@@ -1079,6 +1157,50 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
       rows.setbyte(-1, 1)
       expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'skips unchanged Paeth samples across inflater chunks and checks the next residual' do
+      width = 32_768
+      first = "\x00" + ("\x00\x01" * (width / 2))
+      paeth = "\x04" + ("\0" * width)
+      rows = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(rows).to receive(:paeth).once.and_call_original
+
+      expect(valid_image?(indexed_png(width, 3, first + paeth + paeth.chop + "\x01"))).to be(false)
+    end
+
+    it 'reconstructs zero Paeth residuals until the left and upper-left bytes agree again' do
+      first = [0, 1, 1, 1, 0, 1, 1]
+      paeth = [4, 0, 255, 0, 0, 0, 0]
+      up = [2, 255, 1, 1, 1, 255, 255]
+      rows = (first + paeth + up).pack('C*')
+      expect(valid_image?(indexed_png(6, 3, rows))).to be(true)
+      rows.setbyte(13, 1)
+      expect(valid_image?(indexed_png(6, 3, rows))).to be(false)
+    end
+
+    it 'repeats the left sample after a nonzero residual on the first Paeth row' do
+      rows = [4, 0, 1, 0, 0, 2, 0, 0, 255, 255].pack('C*')
+      expect(valid_image?(indexed_png(4, 2, rows))).to be(true)
+      rows.setbyte(4, 1)
+      expect(valid_image?(indexed_png(4, 2, rows))).to be(false)
+    end
+
+    it 'preserves packed padding across a Paeth zero pair without scanning for a longer run' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      expect_any_instance_of(validator).not_to receive(:consume_zero_run)
+
+      rows = [0, 0x01, 0x1f, 4, 0, 0, 2, 0, 0].pack('C*')
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(true)
+      rows.setbyte(-1, 1)
+      expect(valid_image?(indexed_png(3, 3, rows, depth: 4))).to be(false)
+    end
+
+    it 'resets Paeth predictors and stores zero runs at the start of each Adam7 pass' do
+      rows = [4, 1, 4, 1, 4, 0, 4, 1].pack('C*')
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
+      rows.setbyte(-1, 255)
+      expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
     end
 
     it 'batches Average zeros across inflater chunks on first and subsequent rows' do
