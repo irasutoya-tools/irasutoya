@@ -551,21 +551,19 @@ module Irasutoya
 
         def valid_samples?(samples)
           return consume_unfiltered?(samples) if @filter.zero?
-          return consume_sub_or_up?(samples) if @filter == 1 || @filter == 2
           return consume_average?(samples) if @filter == 3
 
-          samples.each_byte.all? { |byte| consume_filtered_byte?(byte) }
+          consume_filtered?(samples)
         end
 
-        def consume_sub_or_up?(samples)
-          position = 0
-          while (byte = samples.getbyte(position))
-            if byte.zero?
-              position = consume_zero_residual(samples, position)
-            else
-              return false unless consume_filtered_byte?(byte)
-
-              position += 1
+        def consume_filtered?(samples, start = @offset)
+          while (byte = samples.getbyte(@offset - start))
+            if byte.zero? && (@filter != 4 || @left == @upper_left)
+              consume_zero_residual(samples, @offset - start)
+              # Equal left neighbors make Paeth predict above throughout the run.
+              @left = @upper_left = @previous.getbyte(@offset - 2).to_i if @filter == 4
+            elsif !consume_filtered_byte?(byte)
+              return false
             end
           end
           true
@@ -576,7 +574,6 @@ module Irasutoya
 
           @previous << @left if @filter == 1 && @rows > 1
           @offset += 1
-          position + 1
         end
 
         def consume_repeated_zeros(samples, position)
@@ -584,7 +581,6 @@ module Irasutoya
 
           @previous << @left << @left if @filter == 1 && @rows > 1
           @offset += 2
-          position + 2
         end
 
         def consume_zero_run(samples, position)
@@ -593,7 +589,6 @@ module Irasutoya
           # Sub repeats zero or a validated full byte, also valid with padding. Up keeps the previous bytes.
           @previous << (@left.chr * length) if @filter == 1 && @rows > 1
           @offset += length
-          changed
         end
 
         def consume_average?(samples, start = @offset)
@@ -655,8 +650,12 @@ module Irasutoya
         end
 
         def start_row(filter)
-          # Up predicts zero throughout the first row of each pass.
-          @filter = filter == 2 && @previous.empty? ? 0 : filter
+          # With no previous row, Up reduces to None and Paeth reduces to Sub.
+          @filter = filter
+          if @previous.empty?
+            @filter = 0 if filter == 2
+            @filter = 1 if filter == 4
+          end
           @left = @upper_left = @zero_above_end = 0
           @previous.clear if @filter <= 1
           @offset = 1

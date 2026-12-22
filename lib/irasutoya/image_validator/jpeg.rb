@@ -108,9 +108,11 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
+          return false unless @component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
           @lossless = marker == 0xc3
+          @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
           @component_ids = segment.getbyte(5).to_i.times.map { |index| segment.getbyte(6 + (3 * index)).to_i }
@@ -211,7 +213,6 @@ module Irasutoya
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
-          nil
         end
 
         def huffman_symbol_count(header)
@@ -244,7 +245,6 @@ module Irasutoya
             else return has_data ? marker : nil
             end
           end
-          nil
         end
 
         def jpeg_scan_data?(chunk, range)
