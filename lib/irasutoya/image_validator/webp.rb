@@ -22,7 +22,7 @@ module Irasutoya
 
           io.seek(12)
           file = WebpChunkReader.new(io, bytes)
-          return webp_extended_valid?(file, bytes) if header.end_with?('VP8X')
+          return webp_extended_valid?(file, bytes) if header.byteslice(12, 4) == 'VP8X'
 
           standalone = validate_webp_standalone(file, bytes)
           return standalone unless standalone.nil?
@@ -34,28 +34,28 @@ module Irasutoya
         private
 
         def validate_webp_standalone(file, bytes)
-          chunk = read_webp_chunk(file, bytes)
-          return false unless chunk
+          chunk = file.read_chunk(bytes)
+          return false unless chunk.is_a?(WebpChunkReader::Chunk)
 
-          type, length, payload_end = chunk
-          return unless payload_end + (length % 2) == bytes
+          return unless chunk.next_offset == bytes
 
-          dimensions = webp_frame_dimensions(file, type, length)
+          dimensions = webp_frame_dimensions(file, chunk)
           return false unless dimensions
 
           file.rewind
           webp_decode_valid?(dimensions[0], dimensions[1]) { file.read(bytes).to_s }
         end
 
-        def webp_frame_dimensions(file, type, length)
-          return webp_vp8_dimensions(file.read([length, 10].min).to_s, length) if type == 'VP8 '
+        def webp_frame_dimensions(file, chunk)
+          length = chunk.length
+          return webp_vp8_dimensions(file.read([length, 10].min).to_s, length) if chunk.type == 'VP8 '
 
           webp_vp8l_dimensions(file.read([length, 5].min).to_s, length)
         end
 
         def webp_extended_valid?(file, bytes)
-          chunk = read_webp_chunk(file, bytes)
-          return false unless chunk && chunk[1] == 10
+          chunk = file.read_chunk(bytes)
+          return false unless chunk.is_a?(WebpChunkReader::Chunk) && chunk.length == 10
 
           extended = file.read(10).to_s
           canvas = webp_dimensions(extended, 4)
@@ -80,31 +80,29 @@ module Irasutoya
         end
 
         def webp_chunk_result(file, end_offset, dimensions, has_image:)
-          chunk = read_webp_chunk(file, end_offset)
+          chunk = file.read_chunk(end_offset)
           return false unless chunk
+          return if chunk.is_a?(Symbol)
 
-          type, length, payload_end = chunk
-          return false if has_image && ['ALPH', 'VP8 ', 'VP8L'].include?(type)
+          return false if has_image
 
-          return webp_alpha_frame_valid?(file, length, end_offset, dimensions) if type == 'ALPH'
+          return webp_alpha_frame_valid?(file, chunk, end_offset, dimensions) if chunk.type == 'ALPH'
+          return webp_frame_valid?(file, chunk, dimensions) if ['VP8 ', 'VP8L'].include?(chunk.type)
 
-          return webp_frame_valid?(file, chunk, dimensions) if ['VP8 ', 'VP8L'].include?(type)
-
-          file.seek(payload_end + (length % 2))
-          false if %w[VP8X ANIM ANMF].include?(type)
+          false
         end
 
-        def webp_alpha_frame_valid?(file, length, end_offset, dimensions)
+        def webp_alpha_frame_valid?(file, chunk, end_offset, dimensions)
           alpha_offset = file.pos
-          return false unless webp_alpha_header_valid?(file, length)
+          return false unless webp_alpha_header_valid?(file, chunk.length)
 
-          file.seek(alpha_offset + length + (length % 2))
+          file.seek(chunk.next_offset)
           frame = read_webp_reconstruction_chunk(file, end_offset)
-          return false unless frame && frame[0] == 'VP8 '
+          return false unless frame && frame.type == 'VP8 '
 
           webp_frame_valid?(file, frame, dimensions) do
             file.seek(alpha_offset)
-            file.read(length).to_s
+            file.read(chunk.length).to_s
           end
         end
 
@@ -116,26 +114,22 @@ module Irasutoya
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
-          while (chunk = read_webp_chunk(file, end_offset))
-            type, length, payload_end = chunk
-            return chunk if ['VP8X', 'ICCP', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].include?(type)
-
-            file.seek(payload_end + (length % 2))
+          while (chunk = file.read_chunk(end_offset, reconstruction: true))
+            return chunk if chunk.is_a?(WebpChunkReader::Chunk)
           end
           nil
         end
 
         def webp_frame_valid?(file, chunk, dimensions, &alpha)
-          type, length, payload_end = chunk
           payload_offset = file.pos
-          image_dimensions = webp_frame_dimensions(file, type, length)
+          image_dimensions = webp_frame_dimensions(file, chunk)
           return false unless image_dimensions && (!dimensions || dimensions == image_dimensions)
 
           valid = webp_decode_valid?(image_dimensions[0], image_dimensions[1]) do
             file.seek(payload_offset)
-            webp_frame_data(file.read(length).to_s, type, image_dimensions, &alpha)
+            webp_frame_data(file.read(chunk.length).to_s, chunk.type, image_dimensions, &alpha)
           end
-          file.seek(payload_end + (length % 2))
+          file.seek(chunk.next_offset)
           valid
         end
 
@@ -198,21 +192,6 @@ module Irasutoya
           WebPDecoder.valid?(yield, width, height)
         end
 
-        def read_webp_chunk(file, end_offset)
-          return if end_offset - file.pos < 8
-
-          header = file.read(8).to_s
-          type = header.byteslice(0, 4)
-          length = header.unpack1('@4V')
-          return unless type && length.is_a?(Integer)
-
-          payload_end = file.pos + length
-          return if payload_end + (length % 2) > end_offset
-          return if length.odd? && !file.zero_byte_at?(payload_end)
-
-          [type, length, payload_end]
-        end
-
         def webp_animation_valid?(file, end_offset, canvas)
           has_control = false
           budget = AnimationBudget.new
@@ -227,22 +206,20 @@ module Irasutoya
         end
 
         def webp_animation_chunk(file, end_offset, canvas, has_control, budget)
-          chunk = read_webp_chunk(file, end_offset)
+          chunk = file.read_chunk(end_offset)
           return unless chunk
+          return :metadata if chunk.is_a?(Symbol)
 
-          _, length, payload_end = chunk
           result = webp_animation_chunk_type(file, chunk, canvas, has_control, budget)
-          file.seek(payload_end + (length % 2))
+          file.seek(chunk.next_offset)
           result
         end
 
         def webp_animation_chunk_type(file, chunk, canvas, has_control, budget)
-          type, length, payload_end = chunk
-          return :control if type == 'ANIM' && length == 6
-          return webp_animation_frame(file, length, payload_end, canvas, budget) if type == 'ANMF' && has_control
-          return if ['ANIM', 'ANMF', 'VP8X', 'ALPH', 'VP8 ', 'VP8L'].include?(type)
+          return :control if chunk.type == 'ANIM' && chunk.length == 6
+          return unless chunk.type == 'ANMF' && has_control
 
-          :metadata
+          webp_animation_frame(file, chunk.length, chunk.payload_end, canvas, budget)
         end
 
         def webp_animation_frame(file, length, payload_end, canvas, budget)

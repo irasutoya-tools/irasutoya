@@ -15,7 +15,7 @@ bundle install --jobs 4
 ## Run the checks
 
 Install the TurboJPEG and libwebp shared libraries for the decoder specs. CI uses
-[libjpeg-turbo 3.2.1](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.1)
+[libjpeg-turbo 3.2.2](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.2)
 from the upstream release. On Ubuntu 24.04 x86-64, use the upstream package and
 add its library directory to `LD_LIBRARY_PATH` when running the checks. The
 POSIX ACL specs use `setfacl` and `getfacl` from the `acl` package.
@@ -23,7 +23,7 @@ POSIX ACL specs use `setfacl` and `getfacl` from the `acl` package.
 ```sh
 sudo apt-get update
 sudo apt-get install -y libwebp7 acl
-sudo apt-get install -y ./libjpeg-turbo-official_3.2.1_amd64.deb
+sudo apt-get install -y ./libjpeg-turbo-official_3.2.2_amd64.deb
 export LD_LIBRARY_PATH="/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
@@ -49,7 +49,7 @@ bundle exec steep check --jobs=2
 gem build --strict irasutoya.gemspec
 ```
 
-`bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint cops across the repository, including `.github/scripts`.
+`bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint and Security cops across the repository, including `.github/scripts`.
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 Run `actionlint` from the repository root to check GitHub Actions workflows.
