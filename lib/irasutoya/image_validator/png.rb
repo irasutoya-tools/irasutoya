@@ -34,35 +34,26 @@ module Irasutoya
         end
 
         def valid?(file, header, bytes)
-          return false unless header.end_with?("\x00\x00\x00\x0dIHDR".b)
+          return false unless header.byteslice(8, 8) == "\x00\x00\x00\x0dIHDR".b
 
           end_offset = bytes - 12
           file.seek(end_offset)
           return false unless file.read(12) == "\x00\x00\x00\x00IEND\xae\x42\x60\x82".b
 
           file.seek(16)
-          ihdr = read_png_chunk_payload(file, 13, 'IHDR')
+          payload = read_png_chunk_payload(file, 13, 'IHDR')
+          ihdr = payload && PngHeader.parse(payload)
           return false unless ihdr
 
-          passes = png_scanline_layout(ihdr)
-          return false if passes.empty?
-
-          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), end_offset, passes, ihdr)
+          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), end_offset, ihdr)
         end
 
         private
 
         def png_scanline_layout(ihdr)
-          fields = ihdr.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
-          width, height, depth, color, compression, filter, interlace = fields
-          return [] unless (width * height).between?(1, MAX_PNG_PIXELS)
-          return [] unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
-          return [] unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
+          return png_adam7_layout(ihdr.width, ihdr.height, ihdr.bits_per_pixel) if ihdr.interlaced?
 
-          bits_per_pixel = depth * PNG_CHANNELS.fetch(color)
-          return [[png_scanline_stride(width, bits_per_pixel), height, width]] if interlace.zero?
-
-          png_adam7_layout(width, height, bits_per_pixel)
+          [[png_scanline_stride(ihdr.width, ihdr.bits_per_pixel), ihdr.height, ihdr.width]]
         end
 
         def png_adam7_layout(width, height, bits_per_pixel)
@@ -77,12 +68,12 @@ module Irasutoya
           1 + (((columns * bits_per_pixel) + 7) / 8)
         end
 
-        def png_data_chunks_valid?(file, end_offset, passes, ihdr)
+        def png_data_chunks_valid?(file, end_offset, ihdr)
           metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
           first_idat_length, palette_entries = read_png_first_idat(file, end_offset, ihdr, metadata)
-          return false unless first_idat_length
-          return false if ihdr.getbyte(9) == 3 && !palette_entries
+          return false unless first_idat_length && (!ihdr.indexed? || palette_entries)
 
+          passes = png_scanline_layout(ihdr)
           indexed_rows = png_indexed_rows(ihdr, passes, palette_entries)
           size = passes.sum { |stride, rows, _columns| stride * rows }
           return false if size > MAX_PNG_SCANLINE_BYTES
@@ -112,10 +103,9 @@ module Irasutoya
         end
 
         def png_indexed_rows(ihdr, passes, palette_entries)
-          depth = ihdr.getbyte(8).to_i
-          return unless ihdr.getbyte(9) == 3 && palette_entries && palette_entries < (1 << depth)
+          return unless ihdr.indexed? && palette_entries && palette_entries < ihdr.palette_capacity
 
-          PngIndexedRows.new(passes, depth, palette_entries)
+          PngIndexedRows.new(passes, ihdr.depth, palette_entries)
         end
 
         def png_filters_valid?(decoded, offset, passes)
@@ -177,7 +167,7 @@ module Irasutoya
         end
 
         def read_png_remaining_data_chunks?(file, end_offset, metadata, &)
-          idat_end = file.pos
+          idat_end = file.skip_empty_idats
           while (offset = file.pos) < end_offset
             chunk = read_png_data_chunk(file, end_offset, metadata)
             return false unless chunk && !%w[PLTE tRNS].include?(chunk.first)
@@ -186,21 +176,19 @@ module Irasutoya
             next unless type == 'IDAT'
             return false unless idat_end == offset && png_chunk_crc_valid?(file, length, type, &)
 
-            idat_end = file.pos
+            idat_end = file.skip_empty_idats
           end
           true
         end
 
         def png_palette_size_valid?(size, ihdr)
-          color = ihdr.getbyte(9)
-          return false unless [2, 3, 6].include?(color)
+          return false unless [2, 3, 6].include?(ihdr.color)
 
-          max_entries = color == 3 ? 1 << ihdr.getbyte(8).to_i : 256
-          size.between?(3, max_entries * 3) && (size % 3).zero?
+          size.between?(3, ihdr.palette_capacity * 3) && (size % 3).zero?
         end
 
         def png_transparency_size_valid?(size, ihdr, palette_entries)
-          case ihdr.getbyte(9)
+          case ihdr.color
           when 0 then size == 2
           when 2 then size == 6
           when 3 then !palette_entries.nil? && size <= palette_entries
@@ -260,7 +248,46 @@ module Irasutoya
         end
       end
 
+      class PngHeader
+        attr_reader :width, :height, :depth, :color, :palette_capacity
+
+        def self.parse(payload)
+          fields = payload.unpack('NNCCCCC') # : [Integer, Integer, Integer, Integer, Integer, Integer, Integer]
+          width, height, depth, color, compression, filter, interlace = fields
+          return unless (width * height).between?(1, MAX_PNG_PIXELS)
+          return unless [compression, filter] == [0, 0] && [0, 1].include?(interlace)
+          return unless PNG_BIT_DEPTHS.fetch(color, []).include?(depth)
+
+          new(width, height, depth, color, interlace)
+        end
+
+        def initialize(width, height, depth, color, interlace)
+          @width = width
+          @height = height
+          @depth = depth
+          @color = color
+          @interlace = interlace
+          @palette_capacity = indexed? ? 1 << depth : 256
+        end
+
+        def indexed?
+          color == 3
+        end
+
+        def interlaced?
+          @interlace == 1
+        end
+
+        def bits_per_pixel
+          depth * PNG_CHANNELS.fetch(color)
+        end
+      end
+      private_constant :PngHeader
+
       class PngChunkReader
+        # Match complete zero-length IDAT chunks, including the CRC of "IDAT".
+        EMPTY_IDATS = /\G(?:\x00{4}IDAT\x35\xaf\x06\x1e)++/n
+
         attr_reader :pos
 
         def initialize(file, end_offset)
@@ -279,6 +306,15 @@ module Irasutoya
           @offset += size
           @pos += size
           data
+        end
+
+        def skip_empty_idats
+          next_offset = EMPTY_IDATS.match(@buffer, @offset)&.end(0)
+          return @pos unless next_offset
+
+          @pos += next_offset - @offset
+          @offset = next_offset
+          @pos
         end
 
         private
@@ -421,6 +457,13 @@ module Irasutoya
 
         def consume_samples(chunk, position)
           return consume_row_start(chunk, position) if @offset.zero?
+
+          if @stride == 2
+            return unless consume_filtered_byte?(chunk.getbyte(position).to_i)
+
+            next_row
+            return 1
+          end
 
           samples = chunk.byteslice(position, @stride - @offset).to_s
           return unless valid_samples?(samples)

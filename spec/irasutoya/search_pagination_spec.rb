@@ -34,6 +34,7 @@ RSpec.describe Irasutoya::Irasuto do
 
     results = described_class.each_search_result(query: query)
     expect { results.next }.to raise_error(OpenURI::HTTPError, '206 Partial Content') do |error|
+      expect(error.io.status).to eq(['206', 'Partial Content'])
       expect(error.io.read).to eq('')
     end
   end
