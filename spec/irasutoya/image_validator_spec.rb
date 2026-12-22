@@ -278,6 +278,59 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(header + chunks.map { |data| png_chunk('IDAT', data) }.join + iend)).to be(true)
     end
 
+    it 'batches one-byte IDATs across empty chunks and flushes the final partial buffer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      chunks = data.each_byte.map { |byte| png_chunk('IDAT', byte.chr) }
+      chunks.insert(read_size, png_chunk('IDAT', '') * 3)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      bytes = png.byteslice(0, 8) + grayscale + chunks.join + png_chunk('tEXt', "key\0value") + iend
+      inflater = Zlib::Inflate.new
+      allow(Zlib::Inflate).to receive(:new).and_return(inflater)
+      sizes = []
+      allow(inflater).to receive(:inflate).and_wrap_original do |inflate, input, &block|
+        sizes << input.bytesize
+        inflate.call(input, &block)
+      end
+
+      expect(valid_image?(bytes)).to be(true)
+      expect(sizes).to eq([read_size, read_size, data.bytesize % read_size])
+    end
+
+    it 'checks each buffered CRC and rejects interrupted IDAT runs' do
+      first = png_chunk('IDAT', compressed.byteslice(0, 1))
+      middle = png_chunk('IDAT', compressed.byteslice(1, 1))
+      last = png_chunk('IDAT', compressed.byteslice(2..))
+      corrupt = middle.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+
+      expect(valid_image?(header + first + middle + last + iend)).to be(true)
+      expect(valid_image?(header + first + corrupt + last + iend)).to be(false)
+      expect(valid_image?(header + first + png_chunk('tEXt', "key\0value") + middle + last + iend)).to be(false)
+    end
+
+    it 'rejects every truncation of a subsequent IDAT even after a complete zlib stream' do
+      prefix = header + png_chunk('IDAT', compressed)
+      extra = png_chunk('IDAT', 'x')
+      expect(valid_image?(prefix + extra + iend)).to be(true)
+
+      (1...extra.bytesize).each do |length|
+        expect(valid_image?(prefix + extra.byteslice(0, length) + iend)).to be(false)
+      end
+    end
+
+    it 'streams a large IDAT between small chunks and verifies the split zlib trailer' do
+      width = read_size * 2
+      data = Zlib::Deflate.deflate("\0" * (width + 1), 0)
+      grayscale = png_chunk('IHDR', [width, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      prefix = png.byteslice(0, 8) + grayscale + png_chunk('IDAT', data.byteslice(0, 1))
+      prefix << png_chunk('IDAT', data.byteslice(1...-1))
+
+      expect(valid_image?(prefix + png_chunk('IDAT', data.byteslice(-1, 1)) + iend)).to be(true)
+      expect(valid_image?(prefix + iend)).to be(false)
+      expect(valid_image?(prefix + png_chunk('IDAT', (data.getbyte(-1) ^ 1).chr) + iend)).to be(false)
+    end
+
     it 'reads heavily fragmented IDAT chunks in bounded batches' do
       chunks = (png_chunk('IDAT', '') * 6000) + png_chunk('IDAT', compressed)
       bytes = header + chunks + iend
@@ -719,12 +772,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects a comment whose length is missing its second byte' do
       buffer = scan_buffer(StringIO.new(padding + "\x03".b))
       buffer.read(padding.bytesize)
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, jpeg.const_get(:FrameState).new, 0xfe)).to be_nil
     end
 
     it 'rejects a skipped comment missing its last payload byte across chunks' do
       buffer = scan_buffer(StringIO.new("\xff\xff".b + ("a" * 65_532)))
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, jpeg.const_get(:FrameState).new, 0xfe)).to be_nil
     end
 
     it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
@@ -815,9 +868,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     def valid_jpeg_structure?(file)
-      file.seek(2)
-      buffer = scan_buffer(file)
-      !!(jpeg.send(:read_jpeg_frame, buffer) && jpeg.send(:jpeg_scans_valid?, buffer))
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+      jpeg.valid?(file)
     end
   end
 
@@ -1033,6 +1085,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects an invalid Sub index immediately after an isolated zero' do
       expect(valid_image?(indexed_png(3, 1, [1, 1, 0, 1].pack('C*')))).to be(false)
+    end
+
+    it 'retains packed Sub zero pairs for Up without scanning runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      sub = [1, 0x01, 0, 0, 0x10, 0, 0].pack('C*')
+      [0x0e, 0x0f].each do |residual|
+        rows = sub + [2, 0xff, 0xff, 0xff, 0xef, 0xef, residual].pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[7, 2, 11]], 4, 2)
+          expect(indexed).not_to receive(:consume_zero_run)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 0x0e)
+        end
+      end
+    end
+
+    it 'rejects an invalid Sub index immediately after a zero pair' do
+      expect(valid_image?(indexed_png(4, 1, [1, 1, 0, 0, 1].pack('C*')))).to be(false)
     end
 
     it 'repeats Sub samples across inflater chunks and retains each run for the next Up row' do
