@@ -52,6 +52,8 @@ gem build --strict irasutoya.gemspec
 `bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint and Security cops across the repository, including `.github/scripts`.
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
+`bundle exec steep check --jobs=2` also fails on Ruby syntax errors and unexpected errors during type checking.
+
 Run `actionlint` from the repository root to check GitHub Actions workflows.
 CI uses [actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12).
 
