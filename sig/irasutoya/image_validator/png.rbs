@@ -32,7 +32,6 @@ module Irasutoya
       private def self.png_transparency_size_valid?: (Integer size, PngHeader ihdr, Integer? palette_entries) -> bool
       private def self.read_png_data_chunk: (PngChunkReader file, Integer end_offset, PngMetadata metadata) -> [String, Integer]?
       private def self.png_ancillary_chunk_valid?: (PngChunkReader file, Integer length, String type, PngMetadata metadata) -> bool
-      private def self.read_png_chunk_header: (PngChunkReader file, Integer end_offset) -> [String, Integer]?
       private def self.png_chunk_crc_valid?: (PngChunkReader file, Integer length, String type) ?{ (String) -> void } -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
 
@@ -60,13 +59,18 @@ module Irasutoya
         @end_offset: Integer
         @buffer: String
         @offset: Integer
+        @header: [String, Integer]
+        @crc_data: String
 
         attr_reader pos: Integer
         def initialize: (image_io file, Integer end_offset) -> void
+        def read_header: -> [String, Integer]?
+        def read_crc_data: (Integer size) -> String?
         def read: (Integer size) -> String?
         def read_uint32: -> Integer?
         def skip_empty_idats: -> void
         def next_idat_length: -> Integer?
+        private def read_into: (String data, Integer size) -> String?
         private def advance: (Integer size) -> void
         private def refill: -> void
       end

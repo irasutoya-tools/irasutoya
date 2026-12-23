@@ -215,10 +215,14 @@ module Irasutoya
 
         # Leave IDAT payloads unread so they can be streamed into the inflater.
         def read_png_data_chunk(file, end_offset, metadata)
-          header = read_png_chunk_header(file, end_offset)
+          header = file.read_header
           return unless header
 
           type, length = header
+          return unless type.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
+          return if %w[acTL fcTL fdAT].include?(type)
+          return if file.pos + length + 4 > end_offset
+
           header if type == 'IDAT' || png_ancillary_chunk_valid?(file, length, type, metadata)
         end
 
@@ -230,25 +234,11 @@ module Irasutoya
           end
         end
 
-        def read_png_chunk_header(file, end_offset)
-          header = file.read(8)
-          return unless header
-
-          length = header.unpack1('N')
-          type = header.byteslice(4, 4)
-          return unless length.is_a?(Integer)
-          return unless type&.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
-          return if %w[acTL fcTL fdAT].include?(type)
-          return if file.pos + length + 4 > end_offset
-
-          [type, length]
-        end
-
         def png_chunk_crc_valid?(file, length, type)
           crc = Zlib.crc32(type)
           while length.positive?
             size = [length, PNG_READ_SIZE].min
-            buffer = file.read(size)
+            buffer = block_given? ? file.read(size) : file.read_crc_data(size)
             return false unless buffer
 
             crc = Zlib.crc32(buffer, crc)
@@ -316,6 +306,21 @@ module Irasutoya
           @pos = file.pos
           @buffer = ''.b
           @offset = 0
+          @header = [''.b, 0]
+          @crc_data = ''.b
+        end
+
+        # The header and CRC data are borrowed until the next read of the same kind.
+        def read_header
+          length = read_uint32
+          return unless length && read_into(@header[0], 4)
+
+          @header[1] = length
+          @header
+        end
+
+        def read_crc_data(size)
+          read_into(@crc_data, size)
         end
 
         def read(size)
@@ -355,6 +360,15 @@ module Irasutoya
         end
 
         private
+
+        def read_into(data, size)
+          refill if @buffer.bytesize - @offset < size
+          return if @buffer.bytesize - @offset < size
+
+          data.bytesplice(0, data.bytesize, @buffer, @offset, size)
+          advance(size)
+          data
+        end
 
         def advance(size)
           @offset += size
