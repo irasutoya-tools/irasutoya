@@ -33,6 +33,20 @@ RSpec.describe 'Contributor decoder setup' do
     end
   end
 
+  it 'verifies cached TurboJPEG packages before extraction without downloading them again' do
+    skip 'Ubuntu setup requires GNU sha256sum' unless RUBY_PLATFORM.include?('linux')
+
+    setup = steps.find { |step| step['name'] == 'Set up TurboJPEG' }.fetch('run')
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, 'libjpeg-turbo.deb'), 'corrupt')
+      script = stubs + "curl() { echo 'unexpected download'; }\n" + setup
+      output, status = Open3.capture2e({ 'RUNNER_TEMP' => directory }, 'bash', '-e', '-c', script)
+      expect(status).not_to be_success
+      expect(output).to include('FAILED')
+      expect(output).not_to include('unexpected')
+    end
+  end
+
   let(:stubs) do
     <<~'BASH'
       export LC_ALL=C

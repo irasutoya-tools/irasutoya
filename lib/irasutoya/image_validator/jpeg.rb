@@ -9,8 +9,9 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
+      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
 
       class HuffmanTables
         def initialize
@@ -19,13 +20,13 @@ module Irasutoya
 
         def read(buffer, remaining)
           while remaining >= 17
-            return unless (header = buffer.read(17))
+            return unless (selector = buffer.getbyte)
 
-            symbols = huffman_symbol_count(header)
+            symbols = huffman_symbol_count(buffer, selector)
             return unless symbols && symbols <= remaining - 17
             return unless buffer.read(symbols, capture: false)
 
-            @defined[header.getbyte(0).to_i] = true
+            @defined[selector] = true
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
@@ -51,12 +52,11 @@ module Irasutoya
           end
         end
 
-        def huffman_symbol_count(header)
-          selector, *counts = header.bytes
+        def huffman_symbol_count(buffer, selector)
           return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
 
-          symbols = counts.sum
-          symbols if symbols.between?(1, 256)
+          symbols = buffer.read_huffman_counts
+          symbols if symbols&.between?(1, 256)
         end
       end
       private_constant :HuffmanTables
@@ -129,6 +129,18 @@ module Irasutoya
           payload || ''
         end
 
+        def read_huffman_counts
+          remaining = 16
+          symbols = 0
+          while (chunk = scan_chunk)
+            size = [remaining, chunk.bytesize - @offset].min.to_i
+            symbols += sum_bytes(@offset, @offset + size)
+            @offset += size
+            remaining -= size
+            return symbols if remaining.zero?
+          end
+        end
+
         def read_quantization_tables(remaining)
           return if remaining.zero?
 
@@ -148,6 +160,15 @@ module Irasutoya
         end
 
         private
+
+        def sum_bytes(index, limit)
+          sum = 0
+          while index < limit
+            sum += @chunk.getbyte(index).to_i
+            index += 1
+          end
+          sum
+        end
 
         def segment_marker?(marker)
           (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
@@ -293,7 +314,7 @@ module Irasutoya
         end
 
         def jpeg_frame_marker?(marker)
-          (0xc0..0xcf).cover?(marker) && ![0xc4, 0xc8, 0xcc].include?(marker)
+          (0xc0..0xcf).cover?(marker) && !NON_FRAME_MARKERS.include?(marker)
         end
 
         def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
