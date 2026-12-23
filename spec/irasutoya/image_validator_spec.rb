@@ -611,14 +611,39 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       [0xffc4, 2 + payload.bytesize].pack('nn') + payload
     end
 
+    it 'validates repeated DHT segments without allocating an object per table' do
+      bytes = jpeg.insert(dht, huffman_segment(table) * 400_000)
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    it 'reads counts split across scan buffers' do
+      header_offset = dht + 4 - 2 # The scan buffer starts after SOI.
+      padding = "\xff".b * ((16 * 1024) - header_offset - 2)
+      expect(valid_image?(jpeg.insert(dht, padding))).to be(true)
+    end
+
+    it 'rejects EOF in the symbol counts' do
+      expect(valid_image?(jpeg.byteslice(0, dht + 4 + 16))).to be(false)
+    end
+
+    it 'rejects EOF in the symbol payload' do
+      expect(valid_image?(jpeg.byteslice(0, scan - 1))).to be(false)
+    end
+
     it 'rejects a symbol count that exceeds the DHT payload' do
       jpeg.setbyte(38, 3)
       expect(valid_image?(jpeg)).to be(false)
     end
 
-    it 'rejects an invalid table class' do
-      jpeg.setbyte(dht + 4, 0x20)
-      expect(valid_image?(jpeg)).to be(false)
+    [0x04, 0x14, 0x20].each do |selector|
+      it "rejects reserved Huffman table selector #{selector}" do
+        jpeg.setbyte(dht + 4, selector)
+        expect(valid_image?(jpeg)).to be(false)
+      end
     end
 
     it 'rejects a table without symbols' do

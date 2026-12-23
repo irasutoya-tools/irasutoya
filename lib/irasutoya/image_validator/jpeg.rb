@@ -80,6 +80,18 @@ module Irasutoya
           payload || ''
         end
 
+        def read_huffman_counts
+          remaining = 16
+          symbols = 0
+          while (chunk = scan_chunk)
+            size = [remaining, chunk.bytesize - @offset].min.to_i
+            symbols += sum_bytes(@offset, @offset + size)
+            @offset += size
+            remaining -= size
+            return symbols if remaining.zero?
+          end
+        end
+
         def read_quantization_tables(remaining)
           return if remaining.zero?
 
@@ -99,6 +111,15 @@ module Irasutoya
         end
 
         private
+
+        def sum_bytes(index, limit)
+          sum = 0
+          while index < limit
+            sum += @chunk.getbyte(index).to_i
+            index += 1
+          end
+          sum
+        end
 
         def segment_marker?(marker)
           (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
@@ -239,7 +260,7 @@ module Irasutoya
 
         def read_huffman_tables(buffer, remaining)
           while remaining >= 17
-            symbols = huffman_symbol_count(buffer.read(17))
+            symbols = huffman_symbol_count(buffer)
             return unless symbols && symbols <= remaining - 17
             return unless buffer.read(symbols, capture: false)
 
@@ -248,14 +269,12 @@ module Irasutoya
           end
         end
 
-        def huffman_symbol_count(header)
-          return unless header
-
-          selector, *counts = header.bytes
+        def huffman_symbol_count(buffer)
+          selector = buffer.getbyte
           return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
 
-          symbols = counts.sum
-          symbols if symbols.between?(1, 256)
+          symbols = buffer.read_huffman_counts
+          symbols if symbols&.between?(1, 256)
         end
 
         def jpeg_frame_marker?(marker)
