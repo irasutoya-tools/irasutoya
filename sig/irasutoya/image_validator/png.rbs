@@ -5,6 +5,10 @@ module Irasutoya
       MAX_PNG_SCANLINE_BYTES: Integer
       MAX_PNG_METADATA_BYTES: Integer
       PNG_READ_SIZE: Integer
+      PNG_COLOR_CHUNKS: Array[String]
+      PNG_FORBIDDEN_TRAILING_CHUNKS: Array[String]
+      PNG_ANIMATION_CHUNKS: Array[String]
+      PNG_COMPRESSED_METADATA_CHUNKS: Array[String]
       PNG_CHANNELS: Hash[Integer, Integer]
       PNG_BIT_DEPTHS: Hash[Integer, Array[Integer]]
       PNG_ADAM7_PASSES: Array[[Integer, Integer, Integer, Integer]]

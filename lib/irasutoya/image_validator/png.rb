@@ -9,6 +9,10 @@ module Irasutoya
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_READ_SIZE = 16 * 1024
+      PNG_COLOR_CHUNKS = %w[PLTE tRNS].freeze
+      PNG_FORBIDDEN_TRAILING_CHUNKS = %w[PLTE tRNS IDAT].freeze
+      PNG_ANIMATION_CHUNKS = %w[acTL fcTL fdAT].freeze
+      PNG_COMPRESSED_METADATA_CHUNKS = %w[zTXt iTXt iCCP].freeze
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
       PNG_BIT_DEPTHS = {
         0 => [1, 2, 4, 8, 16].freeze, 2 => [8, 16].freeze, 3 => [1, 2, 4, 8].freeze,
@@ -26,6 +30,8 @@ module Irasutoya
         [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
       end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
+      private_constant :PNG_COLOR_CHUNKS, :PNG_FORBIDDEN_TRAILING_CHUNKS
+      private_constant :PNG_ANIMATION_CHUNKS, :PNG_COMPRESSED_METADATA_CHUNKS
       private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES, :PNG_READ_SIZE
 
       class << self # rubocop:disable Metrics/ClassLength
@@ -144,7 +150,7 @@ module Irasutoya
 
             type, length = chunk
             return [length, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
-            next unless %w[PLTE tRNS].include?(type)
+            next unless PNG_COLOR_CHUNKS.include?(type)
             return unless png_color_chunk_valid?(type, length, ihdr, chunk_sizes)
 
             chunk_sizes[type] = length
@@ -193,7 +199,7 @@ module Irasutoya
         def png_trailing_chunks_valid?(file, end_offset, metadata)
           while file.pos < end_offset
             chunk = read_png_data_chunk(file, end_offset, metadata)
-            return false unless chunk && !%w[PLTE tRNS IDAT].include?(chunk.first)
+            return false unless chunk && !PNG_FORBIDDEN_TRAILING_CHUNKS.include?(chunk.first)
           end
           true
         end
@@ -220,14 +226,14 @@ module Irasutoya
 
           type, length = header
           return unless type.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
-          return if %w[acTL fcTL fdAT].include?(type)
+          return if PNG_ANIMATION_CHUNKS.include?(type)
           return if file.pos + length + 4 > end_offset
 
           header if type == 'IDAT' || png_ancillary_chunk_valid?(file, length, type, metadata)
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
-          return png_chunk_crc_valid?(file, length, type) unless %w[zTXt iTXt iCCP].include?(type)
+          return png_chunk_crc_valid?(file, length, type) unless PNG_COMPRESSED_METADATA_CHUNKS.include?(type)
 
           metadata.valid?(type) do |consume|
             png_chunk_crc_valid?(file, length, type) { |buffer| return false unless consume.call(buffer) }
