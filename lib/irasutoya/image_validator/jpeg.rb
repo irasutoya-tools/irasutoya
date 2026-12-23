@@ -13,10 +13,12 @@ module Irasutoya
       private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
+        attr_reader :quantization_tables
         attr_accessor :offset
 
         def initialize(file)
           @file = file
+          @quantization_tables = []
           @chunk = ''.b
           @offset = 0
         end
@@ -81,17 +83,18 @@ module Irasutoya
         end
 
         def read_quantization_tables(remaining)
-          return if remaining.zero?
-
           while remaining.positive?
-            size = quantization_table_size(getbyte)
+            header = getbyte
+            size = quantization_table_size(header)
             return unless size
 
             remaining -= 1 + size
             return if remaining.negative?
             return unless read(size, capture: false)
+
+            @quantization_tables |= [header.to_i & 0x0f]
+            return '' if remaining.zero?
           end
-          ''
         end
 
         def eof?
@@ -120,7 +123,7 @@ module Irasutoya
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         def initialize
-          @component_ids = []
+          @component_tables = {}
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
@@ -139,36 +142,45 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @component_tables.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(marker, segment)
-          return false unless ids
+          tables = frame_component_tables(marker, segment)
+          return false unless tables
 
-          @component_ids = ids
+          @component_tables = tables
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
           true
         end
 
-        def accept_scan?(segment)
+        def accept_scan?(segment, quantization_tables)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          return false unless scan_components_valid?(selectors, quantization_tables)
 
           @scan_seen = true
         end
 
         private
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
-            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+        def scan_components_valid?(selectors, quantization_tables)
+          return false unless selectors.intersection(@component_tables.keys).size == selectors.size
 
-            segment.getbyte(offset).to_i
+          required = @component_tables.values_at(*selectors).compact
+          (required - quantization_tables).empty?
+        end
+
+        def frame_component_tables(marker, segment)
+          lossless = LOSSLESS_MARKERS.include?(marker)
+          (6...segment.bytesize).step(3).to_h do |offset|
+            table = segment.getbyte(offset + 2).to_i unless lossless
+            break if table && table > 3
+
+            [segment.getbyte(offset).to_i, table]
           end
         end
 
@@ -222,7 +234,7 @@ module Irasutoya
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
-          read_jpeg_scan(buffer) if state.accept_scan?(segment)
+          read_jpeg_scan(buffer) if state.accept_scan?(segment, buffer.quantization_tables)
         end
 
         def read_jpeg_segment(buffer, marker)

@@ -9,6 +9,7 @@ module Irasutoya
         @file: image_io
 
         @chunk: String
+        attr_reader quantization_tables: Array[Integer]
         attr_accessor offset: Integer
 
         def initialize: (image_io file) -> void
@@ -28,7 +29,7 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @component_tables: Hash[Integer, Integer?]
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool
@@ -38,8 +39,9 @@ module Irasutoya
         def decodable?: () -> bool
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
-        def accept_scan?: (String segment) -> bool
-        private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
+        def accept_scan?: (String segment, Array[Integer] quantization_tables) -> bool
+        private def scan_components_valid?: (Array[Integer] selectors, Array[Integer] quantization_tables) -> bool
+        private def frame_component_tables: (Integer marker, String segment) -> Hash[Integer, Integer?]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
       end
