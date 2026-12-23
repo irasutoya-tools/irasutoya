@@ -120,7 +120,8 @@ module Irasutoya
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         def initialize
-          @component_ids = []
+          @sampling_factors = {}
+          @lossless = false
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
@@ -139,13 +140,14 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @sampling_factors.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(marker, segment)
-          return false unless ids
+          @lossless = LOSSLESS_MARKERS.include?(marker)
+          factors = frame_sampling_factors(segment)
+          return false unless factors
 
-          @component_ids = ids
+          @sampling_factors = factors
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -156,20 +158,30 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          return false unless scan_components_valid?(selectors)
 
           @scan_seen = true
         end
 
         private
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
-            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+        def frame_sampling_factors(segment)
+          (6...segment.bytesize).step(3).to_h do |offset|
+            break if !@lossless && segment.getbyte(offset + 2).to_i > 3
 
-            segment.getbyte(offset).to_i
+            [segment.getbyte(offset).to_i, segment.getbyte(offset + 1).to_i]
           end
+        end
+
+        def scan_components_valid?(selectors)
+          return false unless selectors.intersection(@sampling_factors.keys).size == selectors.size
+          return true if @lossless || selectors.one?
+
+          selectors.sum do |id|
+            sampling = @sampling_factors.fetch(id)
+            (sampling >> 4) * (sampling & 0x0f)
+          end <= 10
         end
 
         def jpeg_frame_valid?(marker, segment)

@@ -683,6 +683,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                            message: 'Image response body is not a supported image')
   end
 
+  it 'rejects an interleaved JPEG scan over the block limit and preserves the destination' do
+    body = File.binread('spec/files/images/pixel.jpeg')
+    body.setbyte(body.index("\xff\xc0".b) + 11, 0x44)
+
+    expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(jpeg_loader).not_to receive(:available?)
+    end
+  end
+
   context 'when the JPEG decoder is available' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
 

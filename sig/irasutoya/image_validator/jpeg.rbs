@@ -28,7 +28,8 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @sampling_factors: Hash[Integer, Integer]
+        @lossless: bool
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool
@@ -39,7 +40,8 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
+        private def frame_sampling_factors: (String segment) -> Hash[Integer, Integer]?
+        private def scan_components_valid?: (Array[Integer] selectors) -> bool
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
       end

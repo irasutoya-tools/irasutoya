@@ -692,6 +692,41 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG scan block counts without TurboJPEG' do
+    let(:bytes) { File.binread('spec/files/images/pixel.jpeg') }
+    let(:frame) { bytes.index("\xff\xc0".b) }
+    let(:scan) { bytes.index("\xff\xda".b) }
+
+    before do
+      allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false)
+    end
+
+    { 0x42 => 10, 0x33 => 11, 0x44 => 18 }.each do |sampling, blocks|
+      it "#{blocks <= 10 ? 'accepts' : 'rejects'} an interleaved DCT scan with #{blocks} blocks" do
+        bytes.setbyte(frame + 11, sampling)
+        expect(valid_image?(bytes)).to be(blocks <= 10)
+      end
+    end
+
+    it 'counts only the components selected by the scan' do
+      bytes.setbyte(frame + 11, 0x44)
+      bytes[scan + 2, 5] = [10, 2].pack('nC')
+      expect(valid_image?(bytes)).to be(true)
+    end
+
+    it 'exempts single-component scans' do
+      bytes.setbyte(frame + 11, 0x44)
+      bytes[scan + 2, 9] = [8, 1, 1, 0].pack('nCCC')
+      expect(valid_image?(bytes)).to be(true)
+    end
+
+    it 'exempts interleaved lossless scans' do
+      bytes.setbyte(frame + 11, 0x44)
+      bytes.setbyte(frame + 1, 0xc3)
+      expect(valid_image?(bytes)).to be(true)
+    end
+  end
+
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
