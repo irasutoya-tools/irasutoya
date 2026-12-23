@@ -257,6 +257,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:iend) { png.byteslice(-12, 12) }
     let(:read_size) { 16 * 1024 }
 
+    describe 'IDAT header boundaries' do
+      let(:reader_class) { described_class.const_get(:Png).const_get(:PngChunkReader) }
+      let(:idat) { png_chunk('IDAT', compressed) }
+
+      def reader_for(chunk)
+        file = StringIO.new(header + chunk + iend)
+        file.pos = header.bytesize
+        reader_class.new(file, header.bytesize + chunk.bytesize)
+      end
+
+      it 'accepts both header paths when the CRC ends exactly at IEND' do
+        expect(reader_for(idat).read_header).to eq(['IDAT', compressed.bytesize])
+        expect(reader_for(idat).next_idat_length).to eq(compressed.bytesize)
+      end
+
+      { 'payload' => 5, 'CRC' => 1 }.each do |part, missing|
+        it "rejects both header paths when the #{part} extends one byte into IEND" do
+          truncated = idat.byteslice(0...-missing)
+          expect(reader_for(truncated).read_header).to be_nil
+          expect(reader_for(truncated).next_idat_length).to be_nil
+        end
+      end
+    end
+
     it 'accepts a single large IDAT using bounded reads' do
       width = height = 3072
       random = Random.new(42)
