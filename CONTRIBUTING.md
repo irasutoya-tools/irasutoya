@@ -14,27 +14,40 @@ bundle install --jobs 4
 
 ## Run the checks
 
-Install the TurboJPEG and libwebp shared libraries for the decoder specs. CI uses
-[libjpeg-turbo 3.2.2](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.2)
-from the upstream release. On Ubuntu 24.04 x86-64, use the upstream package and
-add its library directory to `LD_LIBRARY_PATH` when running the checks. The
-POSIX ACL specs use `setfacl` and `getfacl` from the `acl` package.
+On Ubuntu 24.04 x86-64, install libwebp for the decoder specs and the ACL tools
+for the POSIX ACL specs.
 
 ```sh
 sudo apt-get update
 sudo apt-get install -y libwebp7 acl
-sudo apt-get install -y ./libjpeg-turbo-official_3.2.2_amd64.deb
-export LD_LIBRARY_PATH="/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
-CI builds libwebp 1.6.0 from the upstream source archive. To test against the same
-version, extract the [libwebp 1.6.0 source archive](https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz),
-then build the shared library with CMake and a C compiler.
+Download and verify TurboJPEG 3.2.2 using the SHA-256 checksum from
+[CI](.github/workflows/test.yml). Extract the package into a private temporary
+directory without root privileges. Run each block as a unit and keep the same
+shell open for the checks so that `LD_LIBRARY_PATH` stays set.
 
 ```sh
-cmake -S libwebp-1.6.0 -B libwebp-build -DBUILD_SHARED_LIBS=ON
-cmake --build libwebp-build --target webp --parallel 2
-export LD_LIBRARY_PATH="$PWD/libwebp-build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+jpeg_dir=$(mktemp -d) &&
+package="$jpeg_dir/libjpeg-turbo.deb" &&
+curl -fsSL "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-official_3.2.2_amd64.deb" -o "$package" &&
+echo "40922c3c597c204626dda0dc853c30950e8df28611389a5211e475482d82ff5b  $package" | sha256sum --check &&
+dpkg-deb --extract "$package" "$jpeg_dir" &&
+export LD_LIBRARY_PATH="$jpeg_dir/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+To use the same libwebp version as CI, verify the 1.6.0 source archive and build
+the shared library with CMake and a C compiler.
+
+```sh
+webp_dir=$(mktemp -d) &&
+archive="$webp_dir/libwebp.tar.gz" &&
+curl -fsSL "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz" -o "$archive" &&
+echo "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564  $archive" | sha256sum --check &&
+tar -xzf "$archive" -C "$webp_dir" &&
+cmake -S "$webp_dir/libwebp-1.6.0" -B "$webp_dir/libwebp-build" -DBUILD_SHARED_LIBS=ON &&
+cmake --build "$webp_dir/libwebp-build" --target webp --parallel 2 &&
+export LD_LIBRARY_PATH="$webp_dir/libwebp-build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
 Run the release checks, tests, lint, formatting, type checks, and gem build used by [CI](.github/workflows/test.yml).
