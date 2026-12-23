@@ -1,0 +1,13 @@
+{
+  "feed": {
+    "link": [
+      null,
+      { "rel": "next" }
+    ],
+    "entry": [
+      null,
+      { "published": "2020-01-20T00:00:00Z" },
+      { "published": { "$t": 42 } }
+    ]
+  }
+}
