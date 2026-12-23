@@ -3,6 +3,7 @@ module Irasutoya
     module Jpeg
       SCAN_MARKER: Regexp
       RESTART_MARKERS: Regexp
+      NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
       class ScanBuffer

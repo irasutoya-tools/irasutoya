@@ -9,8 +9,9 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :SCAN_MARKER, :RESTART_MARKERS
+      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
         attr_accessor :offset
@@ -278,7 +279,7 @@ module Irasutoya
         end
 
         def jpeg_frame_marker?(marker)
-          (0xc0..0xcf).cover?(marker) && ![0xc4, 0xc8, 0xcc].include?(marker)
+          (0xc0..0xcf).cover?(marker) && !NON_FRAME_MARKERS.include?(marker)
         end
 
         def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
