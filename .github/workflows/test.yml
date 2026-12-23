@@ -39,6 +39,8 @@ jobs:
         run: bundle exec rubocop --only Layout . .github/scripts
   test:
     runs-on: ubuntu-24.04
+    env:
+      TURBOJPEG_VERSION: '3.2.2'
     strategy:
       fail-fast: false
       matrix:
@@ -53,7 +55,7 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           rubygems: latest
           bundler-cache: true
-      - name: Install TurboJPEG and ACL tools
+      - name: Install ACL tools
         run: |
           if ! command -v getfacl >/dev/null || ! command -v setfacl >/dev/null; then
             apt_sources=(
@@ -64,10 +66,19 @@ jobs:
             sudo apt-get "${apt_sources[@]}" install -y acl
           fi
 
-          version=3.2.2
+      - name: Cache TurboJPEG package
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/libjpeg-turbo.deb
+          key: turbojpeg-${{ runner.os }}-${{ runner.arch }}-${{ env.TURBOJPEG_VERSION }}
+      - name: Set up TurboJPEG
+        run: |
           package="$RUNNER_TEMP/libjpeg-turbo.deb"
-          curl --fail --silent --show-error --location --retry 3 --output "$package" \
-            "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
+          if [ ! -f "$package" ]; then
+            version="$TURBOJPEG_VERSION"
+            curl --fail --silent --show-error --location --retry 3 --output "$package" \
+              "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$version/libjpeg-turbo-official_${version}_amd64.deb"
+          fi
           echo "40922c3c597c204626dda0dc853c30950e8df28611389a5211e475482d82ff5b  $package" | sha256sum --check
           dpkg-deb --extract "$package" "$RUNNER_TEMP/libjpeg-turbo"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libjpeg-turbo/opt/libjpeg-turbo/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
