@@ -163,6 +163,13 @@ module Irasutoya
       private_constant :BlockBuffer
 
       class GifLzwValidator
+        # A clear code is zero bits followed by a single high bit, read least significant bit first.
+        # After 64 clears the same number of zero bits is pending at every byte alignment.
+        CLEAR_BATCHES = (3..9).to_h do |width|
+          bits = "#{'0' * (width - 1)}1" * 65
+          [width, Array.new(width) { |shift| [bits[shift, width * 64]].pack('b*').freeze }.freeze]
+        end.freeze
+
         def initialize(minimum_width, pixel_count, palette_entries)
           @minimum_width = minimum_width
           @remaining_pixels = pixel_count
@@ -178,8 +185,10 @@ module Irasutoya
 
         def consume_block?(buffer, offset, limit)
           while offset < limit && !@ended
-            byte = buffer.getbyte(offset)
-            return false unless byte
+            offset = skip_clear_batches(buffer, offset, limit) if @previous_length.zero?
+            return true if offset == limit
+
+            return false unless (byte = buffer.getbyte(offset))
 
             @pending_bits |= byte << @pending_count
             @pending_count += 8
@@ -196,13 +205,22 @@ module Irasutoya
 
         private
 
+        def skip_clear_batches(buffer, offset, limit)
+          return offset unless @pending_bits.zero? && limit - offset >= @width * 8
+
+          batch = CLEAR_BATCHES.fetch(@width).fetch(@pending_count)
+          size = batch.bytesize
+          offset += size while offset + size <= limit && buffer.byteslice(offset, size) == batch
+          offset
+        end
+
         def consume_pending_codes?
           while (code = read_code)
             case code
             when @end_code
               @ended = true
               return true
-            when @clear_code then reset_dictionary
+            when @clear_code then reset_dictionary unless @previous_length.zero?
             else return false unless consume_code?(code)
             end
           end
