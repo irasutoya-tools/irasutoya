@@ -157,7 +157,7 @@ module Irasutoya
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          return false unless @component_ids.intersection(selectors) == selectors
 
           @scan_seen = true
         end

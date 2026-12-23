@@ -725,6 +725,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    it 'rejects scan components out of frame order without TurboJPEG' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      scan = bytes.index("\xff\xda".b)
+      bytes.setbyte(scan + 7, 3)
+      bytes.setbyte(scan + 9, 2)
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'accepts ordered subsets of nonascending frame IDs without TurboJPEG' do
+      frame = "\xff\xd8\xff\xc0\x00\x11\x08\x00\x01\x00\x01\x03\x03\x11\x00\x02\x11\x00\x01\x11\x00".b
+      first_scan = "\xff\xda\x00\x0a\x02\x03\x00\x01\x00\x00\x3f\x00\x11".b
+      second_scan = "\xff\xda\x00\x08\x01\x02\x00\x00\x3f\x00\x11".b
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      expect(valid_image?(frame + first_scan + second_scan + "\xff\xd9".b)).to be(true)
+    end
+
     it 'matches selectors by declared ID even when the frame has only one component' do
       frame.setbyte(12, 255)
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
