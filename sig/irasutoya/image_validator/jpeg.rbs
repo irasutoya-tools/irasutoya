@@ -28,7 +28,8 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @available_component_ids: Array[Integer]
+        @lossless: bool
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool

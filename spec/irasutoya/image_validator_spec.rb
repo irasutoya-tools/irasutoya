@@ -648,6 +648,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 
+    it 'rejects a repeated scan of the same component' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(56, 15)))).to be(false)
+    end
+
+    it 'accepts separate scans of distinct components' do
+      second_scan = jpeg.byteslice(56, 15)
+      second_scan.setbyte(5, 2)
+      jpeg.setbyte(23, 14)
+      jpeg.setbyte(29, 2)
+      jpeg.insert(33, "\x02\x11\x00".b)
+
+      expect(valid_image?(jpeg.insert(-3, second_scan))).to be(true)
+    end
+
+    it 'allows the same component to be scanned in a new frame' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20...-2)))).to be(true)
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end

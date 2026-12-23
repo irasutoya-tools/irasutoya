@@ -120,7 +120,8 @@ module Irasutoya
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         def initialize
-          @component_ids = []
+          @available_component_ids = []
+          @lossless = false
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
@@ -139,13 +140,14 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @available_component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
           ids = frame_component_ids(marker, segment)
           return false unless ids
 
-          @component_ids = ids
+          @available_component_ids = ids
+          @lossless = LOSSLESS_MARKERS.include?(marker)
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -157,8 +159,9 @@ module Irasutoya
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          return false unless selectors.intersection(@available_component_ids).size == components
 
+          @available_component_ids -= selectors if @lossless
           @scan_seen = true
         end
 
