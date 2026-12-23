@@ -171,6 +171,40 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     let(:metadata_slice_size) { 16 * 1024 }
 
+    it 'validates small comments before and after IDAT without allocating per chunk' do
+      comments = png_chunk('tEXt', "A\0") * 300_000
+      bytes = png.byteslice(0, 8) + ihdr + comments + idat + comments + png.byteslice(-12, 12)
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 20_000
+    end
+
+    it 'checks small ancillary chunks at every header, payload and CRC split' do
+      chunk = png_chunk('tEXt', "A\0value")
+      corrupt = chunk.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+
+      (1...chunk.bytesize).each do |split|
+        padding = png_chunk('vpAg', 'a' * (metadata_slice_size - 12 - split))
+        expect(valid_image?(image_with_metadata(padding + chunk))).to be(true)
+        expect(valid_image?(image_with_metadata(padding + corrupt))).to be(false)
+      end
+    end
+
+    it 'rejects every truncation of a small trailing comment before an intact IEND' do
+      chunk = png_chunk('tEXt', "A\0value")
+      prefix = png.byteslice(0, 8) + ihdr + idat
+
+      (1...chunk.bytesize).each do |size|
+        expect(valid_image?(prefix + chunk.byteslice(0, size) + png.byteslice(-12, 12))).to be(false)
+      end
+    end
+
     it 'accepts a PNG with a 9 MiB comment using bounded reads' do
       expect_bounded_metadata_reads(comment)
     end
