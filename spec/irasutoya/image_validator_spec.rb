@@ -531,6 +531,56 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF LZW clear runs' do
+    def clear_run_gif(minimum, codes, pixels: 1)
+      screen = 'GIF89a' + [pixels, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6)
+      descriptor = ',' + [0, 0, pixels, 1, 0, minimum].pack('v4C2')
+      bits = codes.map do |code|
+        value, width = code
+        value.to_s(2).rjust(width || (minimum + 1), '0').reverse
+      end.join
+      blocks = [bits].pack('b*').bytes.each_slice(101).map { |bytes| [bytes.size, *bytes].pack('C*') }
+      screen + descriptor + blocks.join + "\x00;"
+    end
+
+    (2..8).each do |minimum|
+      it "resumes after clears spanning sub-blocks with minimum code size #{minimum}" do
+        clear = 1 << minimum
+        codes = ([clear] * 513) + [1, clear + 1]
+        expect(valid_image?(clear_run_gif(minimum, codes))).to be(true)
+      end
+    end
+
+    it 'preserves a partial end code even when the following bytes match a clear batch' do
+      codes = [4, 4, 5] + ([4] * 63) + [0, 5]
+      expect(valid_image?(clear_run_gif(2, codes))).to be(false)
+    end
+
+    it 'batches clears without reading each code individually' do
+      gif = clear_run_gif(2, ([4] * 4096) + [0, 5])
+      reads = 0
+      trace = TracePoint.new(:call) { |event| reads += 1 if event.method_id == :read_code }
+      expect(trace.enable { valid_image?(gif) }).to be(true)
+      expect(reads).to be < 1024
+    end
+
+    it 'resets the expanded width before a run and preserves the pixel count' do
+      codes = [4, 0, 1, 0, [4, 4]] + ([4] * 300) + [1, 5]
+      expect(valid_image?(clear_run_gif(2, codes, pixels: 4))).to be(true)
+    end
+
+    {
+      'an invalid dictionary reference' => [6, 5],
+      'a missing end code' => [0],
+      'too few pixels' => [5],
+      'too many pixels' => [0, 1, 5]
+    }.each do |error, suffix|
+      it "rejects #{error} after a clear run" do
+        expect(valid_image?(clear_run_gif(2, ([4] * 513) + suffix))).to be(false)
+      end
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
