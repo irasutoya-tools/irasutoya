@@ -12,7 +12,7 @@ module Irasutoya
     private def self.acl_size: (FFI::Pointer acl) -> Integer
     private def self.acl_free: (FFI::Pointer acl) -> Integer
     private def self.read_size: (Integer descriptor) -> Integer?
-    private def self.read: (Integer descriptor) -> FFI::Pointer?
+    private def self.with_acl: [Result] (Integer descriptor) { (FFI::Pointer) -> Result } -> Result?
     private def self.checked_size: (FFI::Pointer acl) -> Integer
   end
 end
