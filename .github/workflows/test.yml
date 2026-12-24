@@ -139,7 +139,7 @@ jobs:
       - name: Test inherited staging ACLs
         run: |
           sudo -n -u nobody /usr/bin/true
-          bundle exec rspec spec/irasutoya/macos_download_image_spec.rb
+          bundle exec rspec spec/irasutoya/macos_download_image_spec.rb spec/irasutoya/macos_staging_acl_spec.rb
 
   windows-download:
     runs-on: windows-latest

@@ -16,21 +16,6 @@ RSpec.describe 'Image downloads with macOS ACLs' do
 
   before { skip 'macOS only' unless RUBY_PLATFORM.include?('darwin') }
 
-  it 'frees the replacement ACL source when the read is interrupted' do
-    require_relative '../../lib/irasutoya/macos_staging_acl'
-
-    acl = Irasutoya.const_get(:MacOSStagingACL)
-    pointer = FFI::MemoryPointer.new(:char)
-    expect(acl).to receive(:acl_get_fd).with(1) do
-      Thread.current.raise(Interrupt)
-      pointer
-    end
-    expect(acl).to receive(:acl_free).with(pointer)
-    expect(acl).not_to receive(:acl_set_fd)
-
-    expect { acl.copy(1, 2) }.to raise_error(Interrupt)
-  end
-
   it 'replaces a write-only image without read access to its parent directory' do
     with_traversable_parent do |destination, parent|
       File.binwrite(destination, 'existing image')
