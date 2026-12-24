@@ -16,6 +16,23 @@ RSpec.describe 'Image downloads with macOS ACLs' do
 
   before { skip 'macOS only' unless RUBY_PLATFORM.include?('darwin') }
 
+  it 'replaces a write-only image without read access to its parent directory' do
+    with_traversable_parent do |destination, parent|
+      File.binwrite(destination, 'existing image')
+      File.chmod(0o200, destination)
+      File.chmod(0o300, parent)
+      skip 'Process can bypass read permissions' if File.readable?(parent) || File.readable?(destination)
+
+      stub_image_download
+      expect(illustration.download_image(destination)).to eq(png.bytesize)
+      expect(File.stat(destination).mode & 0o777).to eq(0o200)
+      File.chmod(0o600, destination)
+      expect(File.binread(destination)).to eq(png)
+    ensure
+      File.chmod(0o700, parent)
+    end
+  end
+
   it 'preserves an explicit read denial when replacing a 0644 image' do
     require_second_account
     with_traversable_parent do |destination, _parent|
