@@ -485,6 +485,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:comment) { header + "\x21\xfe".b }
     let(:read_size) { 16 * 1024 }
 
+    let(:empty_comments) { "\x21\xfe\x00".b * 12_000 }
+    let(:control) { "\x21\xf9\x04\x00\x00\x00\x00\x00".b }
+
+    it 'accepts empty comments spanning multiple reads between a control and its image' do
+      expect(valid_image?(header + control + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects duplicate controls separated by empty comments' do
+      expect(valid_image?(header + control + empty_comments + control + frame)).to be(false)
+    end
+
+    it 'rejects a dangling control followed by empty comments' do
+      expect(valid_image?(header + frame.chop + control + empty_comments + ';')).to be(false)
+    end
+
+    it 'resumes parsing at a nonempty comment containing extension bytes' do
+      payload = "\x21\xfe\x03\x21\xfe\x00\x00".b
+      expect(valid_image?(header + empty_comments + payload + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects a truncated comment after complete empty comments' do
+      expect(valid_image?(header + frame.chop + empty_comments + "\x21\xfe;".b)).to be(false)
+    end
+
     it 'batches one-byte comment blocks without allocating a string per payload' do
       bytes = comment + ("\x01a" * 2_040_000) + "\x00" + frame
       file = StringIO.new(bytes)
@@ -943,6 +967,21 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    it 'groups TEM markers across chunks before frame and scan headers' do
+      markers = "\xff".b + ("\xff\x01".b * 20_000) + "\xff\xff\x01\xff".b
+      bytes = frame.dup.insert(2, markers) + markers + scan_header + "\x11\xff\xd9".b
+      allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:read_jpeg_segment).at_most(8).times
+    end
+
+    it 'rejects a TEM run after scan data without a complete end marker' do
+      bytes = frame + scan_header + "\x11".b + ("\xff\x01".b * 10_000)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+      expect(valid_jpeg_structure?(StringIO.new(bytes + "\xff".b))).to be(false)
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
@@ -1139,27 +1178,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
     end
 
-    it 'reconstructs alternating single-byte Up rows across inflater chunks without allocating a string per row' do
-      rows = [2, 0].pack('C*') + ([2, 1, 2, 255].pack('C*') * 10_000)
-      image = indexed_png(1, 20_001, rows)
-      before = GC.stat(:total_allocated_objects)
-      valid = valid_image?(image)
-      allocations = GC.stat(:total_allocated_objects) - before
+    [1, 2, 15].each do |width|
+      it "reconstructs alternating #{width}-byte Up rows across inflater chunks without allocating a string per row" do
+        pair = [2, *([1] * width), 2, *([255] * width)].pack('C*')
+        rows = pair * 10_000
+        image = indexed_png(width, 20_000, rows)
+        before = GC.stat(:total_allocated_objects)
+        valid = valid_image?(image)
+        allocations = GC.stat(:total_allocated_objects) - before
 
-      expect(valid).to be(true)
-      expect(allocations).to be < 5_000
-      rows.setbyte(-1, 1)
-      expect(valid_image?(indexed_png(1, 20_001, rows))).to be(false)
+        expect(valid).to be(true)
+        expect(allocations).to be < 5_000
+        rows.setbyte(-1, 1)
+        expect(valid_image?(indexed_png(width, 20_000, rows))).to be(false)
+      end
     end
 
-    it 'retains reconstructed single-byte Up padding at every chunk split' do
-      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
-      [0xe1, 1].each do |residual|
-        rows = [2, 0x10, 2, 0x0f, 2, residual].pack('C*')
-        (1...rows.bytesize).each do |split|
-          indexed = validator.new([[2, 3, 1]], 4, 2)
-          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
-          expect(valid).to eq(residual == 0xe1)
+    {
+      1 => [2, 0x10, 2, 0x0f, 2],
+      3 => [2, 0x01, 0x10, 2, 0xff, 0x0f, 2, 0x01]
+    }.each do |width, prefix|
+      it "retains reconstructed Up padding in #{width}-pixel packed rows at every chunk split" do
+        validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+        [0xe1, 1].each do |residual|
+          rows = [*prefix, residual].pack('C*')
+          (1...rows.bytesize).each do |split|
+            indexed = validator.new([[rows.bytesize / 3, 3, width]], 4, 2)
+            valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+            expect(valid).to eq(residual == 0xe1)
+          end
         end
       end
     end

@@ -24,6 +24,7 @@ module Irasutoya
         def read: (Integer size) -> String?
         def sub_blocks_valid?: (?GifLzwValidator? validator) -> bool
         def skip?: (Integer size) -> bool
+        def block_marker: () -> Integer?
         def eof?: () -> bool
       end
 
