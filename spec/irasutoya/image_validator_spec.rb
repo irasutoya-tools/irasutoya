@@ -485,6 +485,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:comment) { header + "\x21\xfe".b }
     let(:read_size) { 16 * 1024 }
 
+    let(:empty_comments) { "\x21\xfe\x00".b * 12_000 }
+    let(:control) { "\x21\xf9\x04\x00\x00\x00\x00\x00".b }
+
+    it 'accepts empty comments spanning multiple reads between a control and its image' do
+      expect(valid_image?(header + control + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects duplicate controls separated by empty comments' do
+      expect(valid_image?(header + control + empty_comments + control + frame)).to be(false)
+    end
+
+    it 'rejects a dangling control followed by empty comments' do
+      expect(valid_image?(header + frame.chop + control + empty_comments + ';')).to be(false)
+    end
+
+    it 'resumes parsing at a nonempty comment containing extension bytes' do
+      payload = "\x21\xfe\x03\x21\xfe\x00\x00".b
+      expect(valid_image?(header + empty_comments + payload + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects a truncated comment after complete empty comments' do
+      expect(valid_image?(header + frame.chop + empty_comments + "\x21\xfe;".b)).to be(false)
+    end
+
     it 'batches one-byte comment blocks without allocating a string per payload' do
       bytes = comment + ("\x01a" * 2_040_000) + "\x00" + frame
       file = StringIO.new(bytes)

@@ -47,7 +47,7 @@ module Irasutoya
 
         def next_gif_block(file)
           pending_control = false
-          while (marker = file.getbyte) == 0x21
+          while (marker = file.block_marker) == 0x21
             label = file.getbyte
             return unless gif_extension_valid?(file, label, pending_control)
 
@@ -142,6 +142,14 @@ module Irasutoya
             return false if validator && !validator.consume_block?(@buffer, @offset - size, @offset)
           end
           false
+        end
+
+        def block_marker
+          return getbyte unless @buffer.getbyte(@offset + 1) == 0xfe && @buffer.getbyte(@offset + 2)&.zero?
+
+          run = /\G(?:\x21\xfe\x00)+/n.match(@buffer, @offset)
+          @offset = run&.end(0) || @offset
+          getbyte
         end
 
         def eof?
