@@ -943,6 +943,21 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    it 'groups TEM markers across chunks before frame and scan headers' do
+      markers = "\xff".b + ("\xff\x01".b * 20_000) + "\xff\xff\x01\xff".b
+      bytes = frame.dup.insert(2, markers) + markers + scan_header + "\x11\xff\xd9".b
+      allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:read_jpeg_segment).at_most(8).times
+    end
+
+    it 'rejects a TEM run after scan data without a complete end marker' do
+      bytes = frame + scan_header + "\x11".b + ("\xff\x01".b * 10_000)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+      expect(valid_jpeg_structure?(StringIO.new(bytes + "\xff".b))).to be(false)
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
