@@ -798,6 +798,33 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(jpeg)).to be(false)
     end
 
+    context 'with separate component scans' do
+      let(:first_scan) { jpeg.byteslice(56...-2) }
+      let(:partial) do
+        jpeg.dup.tap { |bytes| bytes[22...33] = [14, 8, 2, 2, 2, 1, 0x11, 0, 2, 0x11, 0].pack('nCnnC*') }
+      end
+
+      it 'requires every component before the end marker' do
+        expect(valid_image?(partial)).to be(false)
+        second_scan = first_scan.dup
+        second_scan.setbyte(5, 2)
+        expect(valid_image?(partial.insert(-3, second_scan))).to be(true)
+      end
+
+      it 'rejects duplicate component IDs in the frame header' do
+        partial.setbyte(33, 1)
+        expect(valid_image?(partial)).to be(false)
+      end
+
+      it 'rejects a repeated scan in place of the missing component' do
+        expect(valid_image?(partial.insert(-3, first_scan))).to be(false)
+      end
+
+      it 'rejects an incomplete frame followed by a complete frame' do
+        expect(valid_image?(partial.insert(-3, jpeg.byteslice(20...-2)))).to be(false)
+      end
+    end
+
     it 'counts each interleaved component according to its sampling factors' do
       jpeg[56...66] = [0xffda, 10, 2, 1, 0, 2, 0, 1, 0, 0].pack('nnC*')
       jpeg[22...33] = [14, 8, 2, 2, 2, 1, 0x21, 0, 2, 0x11, 0].pack('nCnnC*')

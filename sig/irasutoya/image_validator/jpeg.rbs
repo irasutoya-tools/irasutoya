@@ -42,7 +42,7 @@ module Irasutoya
         @scan_seen: bool
 
         def initialize: () -> void
-        def scan_seen?: () -> bool
+        def complete?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
