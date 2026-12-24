@@ -22,6 +22,7 @@ module Irasutoya
         def read_huffman_counts: () -> Integer?
         def read_quantization_tables: (Integer remaining) -> String?
         def eof?: () -> bool
+        private def code_after_fill: () -> Integer?
         private def sum_bytes: (Integer index, Integer limit) -> Integer
         private def segment_marker?: (Integer marker) -> bool
         private def quantization_table_size: (Integer? header) -> Integer?
