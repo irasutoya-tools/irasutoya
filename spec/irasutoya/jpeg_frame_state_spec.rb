@@ -23,6 +23,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   end
 
   it 'keeps the previous scan state when a later frame has an invalid quantization table selector' do
+    expect(state.accept_hierarchy?(frame)).to be(true)
     expect(state.accept_frame?(0xc0, frame)).to be(true)
     expect(state.accept_scan?(scan)).to be(true)
 
@@ -39,6 +40,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   end
 
   it 'uses the latest selectors but the first marker and precision for decoding' do
+    expect(state.accept_hierarchy?(frame)).to be(true)
     expect(state.accept_frame?(0xc9, frame)).to be(true)
     expect(state.accept_frame?(0xc1, frame)).to be(false)
     expect(state.accept_scan?(scan)).to be(true)

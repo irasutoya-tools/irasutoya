@@ -3,6 +3,7 @@ module Irasutoya
     module Jpeg
       SCAN_MARKER: Regexp
       RESTART_MARKERS: Regexp
+      DHP: Integer
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
@@ -31,6 +32,7 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
+        @hierarchical: bool
         @component_ids: Array[Integer]
         @first_marker: Integer?
         @first_precision: Integer?
@@ -40,8 +42,10 @@ module Irasutoya
         def scan_seen?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
+        def accept_hierarchy?: (String segment) -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def frame_allowed?: () -> bool
         private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
