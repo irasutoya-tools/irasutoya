@@ -44,14 +44,10 @@ module Irasutoya
 
         def marker_code
           marker = getbyte
-          return marker unless marker == 0xff
-
-          while (chunk = scan_chunk)
-            code_offset = chunk.byteindex(/[^\xff]/n, @offset)
-            @offset = code_offset || chunk.bytesize
-            return getbyte if code_offset
-          end
-          nil
+          marker = code_after_fill if marker == 0xff
+          # Group complete TEM markers in this chunk, leaving split prefixes for the next read.
+          @offset = @chunk.byteindex(/\G(?:\xff++\x01)*+\K/n, @offset) || @offset if marker == 0x01
+          marker
         end
 
         def segment_length(marker)
@@ -112,6 +108,15 @@ module Irasutoya
         end
 
         private
+
+        def code_after_fill
+          while (chunk = scan_chunk)
+            code_offset = chunk.byteindex(/[^\xff]/n, @offset)
+            @offset = code_offset || chunk.bytesize
+            return getbyte if code_offset
+          end
+          nil
+        end
 
         def sum_bytes(index, limit)
           sum = 0
