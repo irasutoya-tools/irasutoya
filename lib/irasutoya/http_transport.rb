@@ -157,7 +157,8 @@ module Irasutoya
 
   module EncodedResponseBody
     def self.decoder_for(response)
-      return unless response.decode_content && !response['content-range']
+      return unless response.decode_content
+      return if response.code != '200' && response['content-range']
 
       case response['content-encoding']&.downcase
       when 'gzip', 'x-gzip' then GzipResponse
