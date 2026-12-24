@@ -528,18 +528,24 @@ module Irasutoya
         def consume_samples(chunk, position)
           return consume_row_start(chunk, position) if @offset.zero?
 
-          if @stride == 2
-            return unless consume_filtered_byte?(chunk.getbyte(position).to_i)
-
-            next_row
-            return 1
-          end
+          return consume_short_samples(chunk, position) if @stride <= 16
 
           samples = chunk.byteslice(position, @stride - @offset).to_s
           return unless valid_samples?(samples)
 
           next_row if @offset == @stride
           samples.bytesize
+        end
+
+        def consume_short_samples(chunk, position)
+          cursor = position
+          while @offset < @stride && cursor < chunk.bytesize
+            return unless consume_filtered_byte?(chunk.getbyte(cursor).to_i)
+
+            cursor += 1
+          end
+          next_row if @offset == @stride
+          cursor - position
         end
 
         def consume_row_start(chunk, position)
