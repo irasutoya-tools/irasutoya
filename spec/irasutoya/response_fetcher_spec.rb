@@ -10,6 +10,14 @@ RSpec.describe Irasutoya::ResponseFetcher do
       .to raise_error(ArgumentError, 'Expected an HTTP or HTTPS URL')
   end
 
+  it 'returns the final body and content type after a redirect' do
+    with_response("Content-Length: 2\r\nContent-Type: text/plain", 'ok') do |target|
+      with_response("Location: #{target}\r\nContent-Length: 0", '', status: '302 Found') do |url|
+        expect(described_class.get(url, max_bytes: 2)).to eq(['ok', 'text/plain'])
+      end
+    end
+  end
+
   it 'rejects a redirect to an unsupported scheme' do
     headers = "Location: ftp://example.com/file\r\nContent-Length: 0"
     with_response(headers, '', status: '302 Found') do |url|
