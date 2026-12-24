@@ -14,15 +14,9 @@ module Irasutoya
     attach_function :acl_free, :acl_free, [:pointer], :int, blocking: false
 
     def self.copy(existing, replacement)
-      # @type var acl: FFI::Pointer?
-      acl = nil
-      current = Thread.handle_interrupt(Object => :never) { acl = read(existing) }
-      return unless current
-      return if acl_set_fd(replacement, current).zero?
-
-      raise SystemCallError.new('set replacement access ACL', FFI.errno)
-    ensure
-      acl_free(acl) if acl
+      with_acl(existing) do |acl|
+        raise SystemCallError.new('set replacement access ACL', FFI.errno) unless acl_set_fd(replacement, acl).zero?
+      end
     end
 
     def self.secure(descriptor)
@@ -48,22 +42,21 @@ module Irasutoya
     end
 
     def self.read_size(descriptor)
-      # @type var acl: FFI::Pointer?
-      acl = nil
-      current = Thread.handle_interrupt(Object => :never) { acl = read(descriptor) }
-      checked_size(current) if current
-    ensure
-      acl_free(acl) if acl
+      with_acl(descriptor) { |acl| checked_size(acl) }
     end
 
-    def self.read(descriptor)
-      acl = acl_get_fd(descriptor)
-      return acl unless acl.null?
+    def self.with_acl(descriptor)
+      # @type var acl: FFI::Pointer?
+      acl = nil
+      current = Thread.handle_interrupt(Object => :never) { acl = acl_get_fd(descriptor) }
+      return yield current unless current.null?
 
       errno = FFI.errno
       return if errno == Errno::ENOENT::Errno
 
       raise SystemCallError.new('read access ACL', errno)
+    ensure
+      acl_free(acl) if acl && !acl.null?
     end
 
     def self.checked_size(acl)
@@ -73,7 +66,7 @@ module Irasutoya
       size
     end
 
-    private_class_method :clear, :read_size, :read, :checked_size
+    private_class_method :clear, :read_size, :with_acl, :checked_size
   end
 
   private_constant :MacOSStagingACL
