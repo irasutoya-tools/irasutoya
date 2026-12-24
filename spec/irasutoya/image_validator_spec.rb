@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'stringio'
+require_relative '../support/lossless_jpeg'
 
 RSpec.describe Irasutoya.const_get(:ImageValidator) do
   let(:png) { File.binread('spec/files/images/pixel.png') }
@@ -779,7 +780,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   describe 'lossless JPEG structure' do
+    include LosslessJpeg
+
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+
+    it 'rejects an RGB frame missing the blue scan' do
+      expect(valid_image?(rgb_jpeg_with_scans('RG'))).to be(false)
+    end
+
+    it 'rejects an incomplete RGB frame before a complete frame' do
+      bytes = rgb_jpeg_with_scans('R').byteslice(0...-2) + jpeg.byteslice(20..)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'accepts an RGB frame with a separate scan for each component' do
+      expect(valid_image?(rgb_jpeg_with_scans('RGB'))).to be(true)
+    end
 
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)

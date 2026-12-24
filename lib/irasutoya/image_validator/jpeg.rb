@@ -143,13 +143,14 @@ module Irasutoya
 
         def initialize
           @component_ids = []
+          @missing_component_ids = []
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
         end
 
-        def scan_seen?
-          @scan_seen
+        def complete?
+          @scan_seen && @missing_component_ids.empty?
         end
 
         def decodable?
@@ -161,13 +162,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
+          return false unless @component_ids.empty? || complete?
 
           ids = frame_component_ids(marker, segment)
           return false unless ids
 
           @component_ids = ids
+          @missing_component_ids = LOSSLESS_MARKERS.include?(marker) ? ids : []
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -181,12 +182,15 @@ module Irasutoya
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
           return false unless selectors.intersection(@component_ids).size == components
 
+          @missing_component_ids -= selectors unless @missing_component_ids.empty?
           @scan_seen = true
         end
 
         private
 
         def frame_component_ids(marker, segment)
+          return unless jpeg_frame_valid?(marker, segment)
+
           (6...segment.bytesize).step(3).map do |offset|
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
@@ -237,7 +241,7 @@ module Irasutoya
 
             marker = jpeg_segment_following_marker(buffer, state, marker, segment)
           end
-          state.scan_seen? && marker == 0xd9 && buffer.eof?
+          state.complete? && marker == 0xd9 && buffer.eof?
         end
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)

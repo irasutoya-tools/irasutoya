@@ -11,9 +11,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.accept_frame?(0xc0, frame)).to be(true)
     expect(state.accept_scan?(scan.chop)).to be(false)
     expect(state.accept_scan?([2, 7, 0, 8, 0, 0, 63, 0].pack('C*'))).to be(false)
-    expect(state.scan_seen?).to be(false)
+    expect(state.complete?).to be(false)
     expect(state.accept_scan?(scan)).to be(true)
-    expect(state.scan_seen?).to be(true)
+    expect(state.complete?).to be(true)
+  end
+
+  it 'completes a lossless frame when one scan selects both components' do
+    expect(state.accept_frame?(0xc3, [8, 1, 1, 2, 7, 17, 0, 8, 17, 0].pack('CnnC*'))).to be(true)
+    expect(state.accept_scan?([2, 7, 0, 8, 0, 1, 0, 0].pack('C*'))).to be(true)
+    expect(state.complete?).to be(true)
   end
 
   it 'checks frame size and component count before accepting selectors' do
@@ -28,7 +34,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
 
     frame.setbyte(8, 4)
     expect(state.accept_frame?(0xc1, frame)).to be(false)
-    expect(state.scan_seen?).to be(true)
+    expect(state.complete?).to be(true)
   end
 
   it 'requires a positive pixel count within the decode budget' do
@@ -43,7 +49,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.accept_frame?(0xc1, frame)).to be(false)
     expect(state.accept_scan?(scan)).to be(true)
     expect(state.accept_frame?(0xc1, [12, 1, 1, 1, 8, 17, 0].pack('CnnC*'))).to be(true)
-    expect(state.scan_seen?).to be(false)
+    expect(state.complete?).to be(false)
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_scan?([1, 8, 0, 0, 63, 0].pack('C*'))).to be(true)
     expect(state.decodable?).to be(true)

@@ -7,6 +7,7 @@ require 'tempfile'
 require 'timeout'
 require 'tmpdir'
 require 'zlib'
+require_relative '../support/lossless_jpeg'
 
 RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/BlockLength
   let(:illustration) do
@@ -96,12 +97,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   context 'with a lossless JPEG' do
+    include LosslessJpeg
+
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 
     it 'replaces the destination after structural validation without loading TurboJPEG' do
       expect_successful_download(jpeg) do
         expect(jpeg_loader).not_to receive(:available?)
       end
+    end
+
+    it 'rejects an RGB frame with only a red scan and preserves the destination' do
+      body = rgb_jpeg_with_scans('R')
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
     end
 
     it 'rejects a second frame header before the first scan and preserves the destination' do
