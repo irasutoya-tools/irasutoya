@@ -113,6 +113,18 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    [0x01, 0x10, 0x51, 0x15].each do |sampling|
+      it "rejects #{sampling >> 4}x#{sampling & 0x0f} sampling and preserves the destination" do
+        frame = jpeg.index("\xff\xc3".b)
+        jpeg.setbyte(frame + 11, sampling)
+
+        expect_failed_download("Content-Length: #{jpeg.bytesize}", jpeg, IOError,
+                               message: 'Image response body is not a supported image') do
+          expect(jpeg_loader).not_to receive(:available?)
+        end
+      end
+    end
+
     it 'rejects a second frame header before the first scan and preserves the destination' do
       body = jpeg.insert(33, jpeg.byteslice(20, 13))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
@@ -168,6 +180,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
                              message: 'Image response body is not a supported image') do
         allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
+    { 'DC' => 0x40, 'AC' => 0x04 }.each do |table, selectors|
+      it "rejects #{table} Huffman table 4 and preserves the destination" do
+        jpeg.setbyte(jpeg.index("\xff\xda".b) + 6, selectors)
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                               message: 'Image response body is not a supported image') do
+          allow(jpeg_loader).to receive(:available?).and_return(false)
+        end
       end
     end
 
@@ -684,12 +706,33 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { 'foreground' => [2, 1], 'background' => [0, 2] }.each do |field, (foreground, background)|
+    it "rejects a GIF plain text #{field} outside the global color table and preserves the destination" do
+      header = [0, 0, 1, 1, 1, 1, foreground, background].pack('v4C4')
+      body = File.binread('spec/files/images/pixel.gif').insert(19, "\x21\x01\x0c" + header + "\x01A\x00")
+
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
     jpeg = File.binread('spec/files/images/pixel.jpeg')
     body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))
 
     expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
                            message: 'Image response body is not a supported image')
+  end
+
+  it 'rejects invalid sampling in the last baseline JPEG component before native decoding' do
+    jpeg = File.binread('spec/files/images/pixel.jpeg')
+    frame = jpeg.index("\xff\xc0".b)
+    jpeg.setbyte(frame + 11 + (2 * 3), 0x10)
+
+    expect_failed_download("Content-Length: #{jpeg.bytesize}", jpeg, IOError,
+                           message: 'Image response body is not a supported image') do
+      expect(jpeg_loader).not_to receive(:available?)
+    end
   end
 
   context 'when the JPEG decoder is available' do
@@ -704,14 +747,6 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'rejects a JPEG with truncated entropy data' do
       body = jpeg.byteslice(0...-5) + "\xff\xd9".b
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
-                             message: 'Image response body is not a supported image')
-    end
-
-    it 'rejects a JPEG with an invalid frame sampling factor and preserves the destination' do
-      frame = jpeg.index("\xff\xc0".b)
-      jpeg.setbyte(frame + 11, 0)
-
-      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
                              message: 'Image response body is not a supported image')
     end
   end
@@ -1680,6 +1715,38 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'when POSIX image staging fails' do
+    before do
+      skip 'POSIX only' if Gem.win_platform?
+
+      require 'irasutoya/posix_filesystem'
+      self.image_urls = ['https://images.example/image.png']
+    end
+
+    let(:filesystem) { Irasutoya.const_get(:PosixFilesystem) }
+
+    it 'preserves the destination and removes the staging directory when file creation fails' do
+      allow(filesystem).to receive(:openat).and_call_original
+      expect(filesystem).to receive(:openat).with(Integer, 'image', anything, :int, 0o600) do
+        allow(FFI).to receive(:errno).and_return(Errno::ENOSPC::Errno)
+        -1
+      end
+      expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+      expect_blocked_download(/create image staging file/, Errno::ENOSPC)
+    end
+
+    it 'preserves the destination and removes the staged image when publication fails' do
+      expect(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+      expect(filesystem).to receive(:renameat) do
+        allow(FFI).to receive(:errno).and_return(Errno::EACCES::Errno)
+        -1
+      end
+
+      expect_blocked_download(/publish image/, Errno::EACCES)
+    end
+  end
+
   context 'when Linux denies access during destination checks' do
     before do
       skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
@@ -1928,14 +1995,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the destination and removes the temporary file when the fetch deadline expires' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
   context 'with an empty connection pool and a stalled first address' do
     before do
       stub_const('Irasutoya::HTTP_TRANSPORT', Irasutoya.const_get(:HttpSessionPool).new)
-      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
     end
 
     it 'downloads from the next validated address within the fetch deadline' do
@@ -1975,7 +2042,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination when the deadline expires waiting for another origin to release a session' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     self.image_urls = ['https://images.example/image.png']
     allow(Addrinfo).to receive(:getaddrinfo)
       .with('images.example', 443, nil, :STREAM)

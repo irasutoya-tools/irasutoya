@@ -2,6 +2,7 @@
 
 require 'time'
 require_relative 'blogger_feed_client'
+require_relative 'fetch_deadline'
 require_relative 'image_validator'
 require_relative 'title_validator'
 require_relative 'traversal_limit'
@@ -76,7 +77,7 @@ module Irasutoya
       destination = File.realdirpath(path)
       staging = Gem.win_platform? ? WindowsImageStaging : ImageStaging
       staging.publish(destination) do |file|
-        with_fetch_timeout { |deadline| stream_image(url, file, deadline) }
+        FetchDeadline.with_timeout { |deadline| stream_image(url, file, deadline) }
       end
     end
 
@@ -86,7 +87,7 @@ module Irasutoya
           raise ArgumentError, "limit must be an integer between 1 and #{MAX_RECENT_LIMIT}"
         end
 
-        with_fetch_timeout do
+        FetchDeadline.with_timeout do
           feed_entries(summary_feed(limit)).first(limit).filter_map { |entry| feed_link(entry) }
         end
       end
@@ -104,14 +105,14 @@ module Irasutoya
       end
 
       def random
-        with_fetch_timeout do
+        FetchDeadline.with_timeout do
           entry, count = random_entry
           load_initial_random_post(alternate_url(entry)) || load_refreshed_random_post(count)
         end
       end
 
       def search(query:, page: 0)
-        with_fetch_timeout do
+        FetchDeadline.with_timeout do
           PageLoader.load_list(search_url(query), page: page, **listing_callbacks)
         end
       end
@@ -173,7 +174,7 @@ module Irasutoya
           'published-max' => window.end.getlocal('+00:00').iso8601,
           'start-index' => index
         }
-        with_fetch_timeout { summary_feed(PUBLICATION_PAGE_SIZE, pagination) }
+        FetchDeadline.with_timeout { summary_feed(PUBLICATION_PAGE_SIZE, pagination) }
       end
 
       def publication_link(entry, window)
