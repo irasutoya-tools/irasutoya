@@ -927,6 +927,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
     end
 
+    context 'with consecutive empty JPEG comments' do
+      let(:comment) { "\xff\xfe\x00\x02".b }
+
+      [1, 2, 3].each do |fill|
+        it "groups comments split #{fill} bytes before the end of a segment" do
+          comments = ("\xff".b * fill) + (comment * 10_000)
+          bytes = frame.dup.insert(2, comments) + scan_header + "\x11\xff\xd9".b
+          allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+          expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+          expect(jpeg).to have_received(:read_jpeg_segment).at_most(5).times
+        end
+      end
+
+      it 'respects marker bytes inside a nonempty comment after scan data' do
+        payload = "\xff\xfe\x00\x04\xff\xd9".b
+        comments = (comment * 2) + payload + (comment * 2)
+        bytes = frame + scan_header + "\x11".b + comments + "\xff\xd9".b
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      end
+
+      it 'rejects truncated or invalid comment lengths after complete comments' do
+        prefix = frame + scan_header + "\x11".b + (comment * 2) + "\xff\xfe".b
+        ["".b, "\x00".b, "\x00\x00\xff\xd9".b, "\x00\x01\xff\xd9".b].each do |suffix|
+          expect(valid_jpeg_structure?(StringIO.new(prefix + suffix))).to be(false)
+        end
+      end
+    end
+
     it 'skips a comment spanning multiple chunks and resumes at the next marker' do
       comment = "\xff\xfe\xff\xff".b + ("a" * 65_533)
       bytes = frame.dup.insert(2, comment) + scan_header + "\x11\xff\xd9".b

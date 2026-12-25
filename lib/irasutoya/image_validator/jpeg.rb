@@ -23,7 +23,7 @@ module Irasutoya
         end
 
         def scan_chunk
-          return @chunk unless exhausted?
+          return @chunk if @offset < @chunk.bytesize
 
           @offset = 0
           @chunk = @file.read(16 * 1024).to_s
@@ -61,6 +61,10 @@ module Irasutoya
           return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
 
           length if length >= 2
+        end
+
+        def skip_empty_comments(length)
+          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if length == 2
         end
 
         def read(length, capture: true)
@@ -104,7 +108,7 @@ module Irasutoya
         end
 
         def eof?
-          exhausted? && @file.eof?
+          @offset == @chunk.bytesize && @file.eof?
         end
 
         private
@@ -135,10 +139,6 @@ module Irasutoya
           return 64 if (0x00..0x03).cover?(header)
 
           128 if (0x10..0x13).cover?(header)
-        end
-
-        def exhausted?
-          @offset == @chunk.bytesize
         end
       end
       private_constant :ScanBuffer
@@ -261,6 +261,7 @@ module Irasutoya
           return buffer.read_quantization_tables(length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
 
+          buffer.skip_empty_comments(length) if marker == 0xfe
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
