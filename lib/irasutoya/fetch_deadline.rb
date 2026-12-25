@@ -7,7 +7,9 @@ module Irasutoya
   class FetchDeadlineExceeded < StandardError; end
 
   module FetchDeadline
-    def self.with_timeout(seconds)
+    DEFAULT_TIMEOUT = 10
+
+    def self.with_timeout(seconds = DEFAULT_TIMEOUT)
       # Thread#[] keeps the active deadline local to the current fiber.
       active_deadline = Thread.current[:irasutoya_fetch_deadline]
       return yield active_deadline if active_deadline

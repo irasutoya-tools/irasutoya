@@ -4,8 +4,23 @@ require 'ffi'
 require 'securerandom'
 
 module Irasutoya
+  module WindowsStagingStatus
+    private
+
+    def check(status, operation)
+      return unless status.zero?
+
+      # Reacquiring the GVL after a blocking call can clear GetLastError before FFI saves it.
+      error = FFI.errno
+      raise IOError, "Could not #{operation} (Windows error unavailable)" if error.zero?
+
+      raise IOError, "Could not #{operation} (Windows error #{error})"
+    end
+  end
+
   module WindowsImageStaging # rubocop:disable Metrics/ModuleLength
     extend FFI::Library
+    extend WindowsStagingStatus
 
     FILE_RENAME_INFORMATION = 10
     FILE_OPEN = 1
@@ -152,23 +167,14 @@ module Irasutoya
       prefix + native.delete_prefix('\\\\')
     end
 
-    def self.check(status, operation)
-      return unless status.zero?
-
-      # Reacquiring the GVL after a blocking call can clear GetLastError before FFI saves it.
-      error = FFI.errno
-      raise IOError, "Could not #{operation} (Windows error unavailable)" if error.zero?
-
-      raise IOError, "Could not #{operation} (Windows error #{error})"
-    end
-
     private_class_method :with_locked_directory, :create_locked_directory, :open_handle, :object_name,
                          :object_attributes, :remove_locked_directory, :write_and_publish, :wide, :publish_file,
-                         :check_destination, :native_path, :check
+                         :check_destination, :native_path
   end
 
   module WindowsStagingAccess
     extend FFI::Library
+    extend WindowsStagingStatus
 
     # Grant access to the directory owner and to each new file's creator.
     PRIVATE_DACL = 'D:P(A;;FA;;;OW)(A;OIIO;FA;;;CO)'
@@ -236,14 +242,8 @@ module Irasutoya
       local_free(string) if string
     end
 
-    def self.check(status, operation)
-      return unless status.zero?
-
-      raise IOError, "Could not #{operation} (Windows error #{FFI.errno})"
-    end
-
-    private_class_method :read_security_descriptor, :verify_acl_support, :dacl_string, :check
+    private_class_method :read_security_descriptor, :verify_acl_support, :dacl_string
   end
 
-  private_constant :WindowsImageStaging, :WindowsStagingAccess
+  private_constant :WindowsStagingStatus, :WindowsImageStaging, :WindowsStagingAccess
 end

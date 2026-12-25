@@ -171,6 +171,40 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     let(:metadata_slice_size) { 16 * 1024 }
 
+    it 'validates small comments before and after IDAT without allocating per chunk' do
+      comments = png_chunk('tEXt', "A\0") * 300_000
+      bytes = png.byteslice(0, 8) + ihdr + comments + idat + comments + png.byteslice(-12, 12)
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 20_000
+    end
+
+    it 'checks small ancillary chunks at every header, payload and CRC split' do
+      chunk = png_chunk('tEXt', "A\0value")
+      corrupt = chunk.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+
+      (1...chunk.bytesize).each do |split|
+        padding = png_chunk('vpAg', 'a' * (metadata_slice_size - 12 - split))
+        expect(valid_image?(image_with_metadata(padding + chunk))).to be(true)
+        expect(valid_image?(image_with_metadata(padding + corrupt))).to be(false)
+      end
+    end
+
+    it 'rejects every truncation of a small trailing comment before an intact IEND' do
+      chunk = png_chunk('tEXt', "A\0value")
+      prefix = png.byteslice(0, 8) + ihdr + idat
+
+      (1...chunk.bytesize).each do |size|
+        expect(valid_image?(prefix + chunk.byteslice(0, size) + png.byteslice(-12, 12))).to be(false)
+      end
+    end
+
     it 'accepts a PNG with a 9 MiB comment using bounded reads' do
       expect_bounded_metadata_reads(comment)
     end
@@ -256,6 +290,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:header) { png.byteslice(0, 8) + ihdr }
     let(:iend) { png.byteslice(-12, 12) }
     let(:read_size) { 16 * 1024 }
+
+    describe 'IDAT header boundaries' do
+      let(:reader_class) { described_class.const_get(:Png).const_get(:PngChunkReader) }
+      let(:idat) { png_chunk('IDAT', compressed) }
+
+      def reader_for(chunk)
+        file = StringIO.new(header + chunk + iend)
+        file.pos = header.bytesize
+        reader_class.new(file, header.bytesize + chunk.bytesize)
+      end
+
+      it 'accepts both header paths when the CRC ends exactly at IEND' do
+        expect(reader_for(idat).read_header).to eq(['IDAT', compressed.bytesize])
+        expect(reader_for(idat).next_idat_length).to eq(compressed.bytesize)
+      end
+
+      { 'payload' => 5, 'CRC' => 1 }.each do |part, missing|
+        it "rejects both header paths when the #{part} extends one byte into IEND" do
+          truncated = idat.byteslice(0...-missing)
+          expect(reader_for(truncated).read_header).to be_nil
+          expect(reader_for(truncated).next_idat_length).to be_nil
+        end
+      end
+    end
 
     it 'accepts a single large IDAT using bounded reads' do
       width = height = 3072
@@ -421,11 +479,56 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF plain text colors' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:plain_text) { "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, 2, 0].pack('v4C4') + "\x01A\x00" }
+
+    it 'rejects a color present only in the local table of the preceding image' do
+      gif.setbyte(66, 0x81)
+      gif.insert(67, "\0" * 12)
+
+      expect(valid_image?(gif.insert(-2, plain_text))).to be(false)
+    end
+
+    it 'skips color checks when there is no global table' do
+      gif.setbyte(66, 0x80)
+      gif.insert(67, gif.byteslice(13, 6))
+      gif.setbyte(10, 0)
+      gif.slice!(13, 6)
+
+      expect(valid_image?(gif.insert(-2, plain_text))).to be(true)
+    end
+  end
+
   describe 'GIF block buffering' do
     let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
     let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }
     let(:comment) { header + "\x21\xfe".b }
     let(:read_size) { 16 * 1024 }
+
+    let(:empty_comments) { "\x21\xfe\x00".b * 12_000 }
+    let(:control) { "\x21\xf9\x04\x00\x00\x00\x00\x00".b }
+
+    it 'accepts empty comments spanning multiple reads between a control and its image' do
+      expect(valid_image?(header + control + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects duplicate controls separated by empty comments' do
+      expect(valid_image?(header + control + empty_comments + control + frame)).to be(false)
+    end
+
+    it 'rejects a dangling control followed by empty comments' do
+      expect(valid_image?(header + frame.chop + control + empty_comments + ';')).to be(false)
+    end
+
+    it 'resumes parsing at a nonempty comment containing extension bytes' do
+      payload = "\x21\xfe\x03\x21\xfe\x00\x00".b
+      expect(valid_image?(header + empty_comments + payload + empty_comments + frame)).to be(true)
+    end
+
+    it 'rejects a truncated comment after complete empty comments' do
+      expect(valid_image?(header + frame.chop + empty_comments + "\x21\xfe;".b)).to be(false)
+    end
 
     it 'batches one-byte comment blocks without allocating a string per payload' do
       bytes = comment + ("\x01a" * 2_040_000) + "\x00" + frame
@@ -531,6 +634,56 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF LZW clear runs' do
+    def clear_run_gif(minimum, codes, pixels: 1)
+      screen = 'GIF89a' + [pixels, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6)
+      descriptor = ',' + [0, 0, pixels, 1, 0, minimum].pack('v4C2')
+      bits = codes.map do |code|
+        value, width = code
+        value.to_s(2).rjust(width || (minimum + 1), '0').reverse
+      end.join
+      blocks = [bits].pack('b*').bytes.each_slice(101).map { |bytes| [bytes.size, *bytes].pack('C*') }
+      screen + descriptor + blocks.join + "\x00;"
+    end
+
+    (2..8).each do |minimum|
+      it "resumes after clears spanning sub-blocks with minimum code size #{minimum}" do
+        clear = 1 << minimum
+        codes = ([clear] * 513) + [1, clear + 1]
+        expect(valid_image?(clear_run_gif(minimum, codes))).to be(true)
+      end
+    end
+
+    it 'preserves a partial end code even when the following bytes match a clear batch' do
+      codes = [4, 4, 5] + ([4] * 63) + [0, 5]
+      expect(valid_image?(clear_run_gif(2, codes))).to be(false)
+    end
+
+    it 'batches clears without reading each code individually' do
+      gif = clear_run_gif(2, ([4] * 4096) + [0, 5])
+      reads = 0
+      trace = TracePoint.new(:call) { |event| reads += 1 if event.method_id == :read_code }
+      expect(trace.enable { valid_image?(gif) }).to be(true)
+      expect(reads).to be < 1024
+    end
+
+    it 'resets the expanded width before a run and preserves the pixel count' do
+      codes = [4, 0, 1, 0, [4, 4]] + ([4] * 300) + [1, 5]
+      expect(valid_image?(clear_run_gif(2, codes, pixels: 4))).to be(true)
+    end
+
+    {
+      'an invalid dictionary reference' => [6, 5],
+      'a missing end code' => [0],
+      'too few pixels' => [5],
+      'too many pixels' => [0, 1, 5]
+    }.each do |error, suffix|
+      it "rejects #{error} after a clear run" do
+        expect(valid_image?(clear_run_gif(2, ([4] * 513) + suffix))).to be(false)
+      end
+    end
+  end
+
   describe 'GIF LZW code boundaries' do
     let(:header) do
       'GIF89a' + [5, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) + ',' + [0, 0, 5, 1, 0, 2].pack('v4C2')
@@ -611,14 +764,39 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       [0xffc4, 2 + payload.bytesize].pack('nn') + payload
     end
 
+    it 'validates repeated DHT segments without allocating an object per table' do
+      bytes = jpeg.insert(dht, huffman_segment(table) * 400_000)
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      expect(described_class.valid?(file, bytes.bytesize)).to be(true)
+      expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    it 'reads counts split across scan buffers' do
+      header_offset = dht + 4 - 2 # The scan buffer starts after SOI.
+      padding = "\xff".b * ((16 * 1024) - header_offset - 2)
+      expect(valid_image?(jpeg.insert(dht, padding))).to be(true)
+    end
+
+    it 'rejects EOF in the symbol counts' do
+      expect(valid_image?(jpeg.byteslice(0, dht + 4 + 16))).to be(false)
+    end
+
+    it 'rejects EOF in the symbol payload' do
+      expect(valid_image?(jpeg.byteslice(0, scan - 1))).to be(false)
+    end
+
     it 'rejects a symbol count that exceeds the DHT payload' do
       jpeg.setbyte(38, 3)
       expect(valid_image?(jpeg)).to be(false)
     end
 
-    it 'rejects an invalid table class' do
-      jpeg.setbyte(dht + 4, 0x20)
-      expect(valid_image?(jpeg)).to be(false)
+    [0x04, 0x14, 0x20].each do |selector|
+      it "rejects reserved Huffman table selector #{selector}" do
+        jpeg.setbyte(dht + 4, selector)
+        expect(valid_image?(jpeg)).to be(false)
+      end
     end
 
     it 'rejects a table without symbols' do
@@ -696,6 +874,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'checks the quantization table selector of every frame component without TurboJPEG' do
@@ -714,6 +893,37 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       bytes.setbyte(bytes.index("\xff\xda".b) + 7, 255)
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
 
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    [0x20, 0x02, 0x40, 0x04].each do |selectors|
+      it "rejects baseline Huffman selectors #{selectors.to_s(16)} in a later component without TurboJPEG" do
+        bytes = File.binread('spec/files/images/pixel.jpeg')
+        bytes.setbyte(bytes.index("\xff\xda".b) + 8, selectors)
+        allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'allows AC table 3 but rejects table 4 in the last progressive scan without TurboJPEG' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      offset = bytes.rindex("\xff\xda".b) + 6
+      allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+
+      bytes.setbyte(offset, 0x03)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x04)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    it 'allows DC table 3 but requires a zero AC selector for lossless JPEG' do
+      bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+      offset = bytes.index("\xff\xda".b) + 6
+
+      bytes.setbyte(offset, 0x30)
+      expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x31)
       expect(valid_image?(bytes)).to be(false)
     end
 
@@ -789,6 +999,41 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
     end
 
+    (1..3).each do |split|
+      it "batches empty comments split after byte #{split} at a chunk boundary" do
+        comments = ("\xff".b * (4 - split)) + (empty_comment * 10_000)
+        bytes = frame.dup.insert(2, comments) + scan_header + "\x11\xff\xd9".b
+        allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(3).times
+      end
+    end
+
+    it 'batches empty comments with marker fill bytes across chunks' do
+      comments = ("\xff".b + empty_comment) * 10_000
+      bytes = frame.dup.insert(2, comments) + scan_header + "\x11\xff\xd9".b
+      allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(4).times
+    end
+
+    it 'respects comment payloads containing markers between runs of empty comments after scan data' do
+      comments = empty_comment * 10
+      payload = empty_comment + "\xff\xd9".b
+      comment = "\xff\xfe".b + [payload.bytesize + 2].pack('n') + payload
+      bytes = frame + scan_header + "\x11".b + comments + comment + comments + "\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects truncated or invalid comment lengths after empty comments' do
+      prefix = frame + scan_header + "\x11".b + (empty_comment * 10) + "\xff\xfe".b
+      ["".b, "\x00".b, "\x00\x00\xff\xd9".b, "\x00\x01\xff\xd9".b].each do |suffix|
+        expect(valid_jpeg_structure?(StringIO.new(prefix + suffix))).to be(false)
+      end
+    end
+
     it 'skips a comment spanning multiple chunks and resumes at the next marker' do
       comment = "\xff\xfe\xff\xff".b + ("a" * 65_533)
       bytes = frame.dup.insert(2, comment) + scan_header + "\x11\xff\xd9".b
@@ -829,40 +1074,69 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(bytes)).to be(false)
     end
 
+    it 'groups TEM markers across chunks before frame and scan headers' do
+      markers = "\xff".b + ("\xff\x01".b * 20_000) + "\xff\xff\x01\xff".b
+      bytes = frame.dup.insert(2, markers) + markers + scan_header + "\x11\xff\xd9".b
+      allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:read_jpeg_segment).at_most(8).times
+    end
+
+    it 'rejects a TEM run after scan data without a complete end marker' do
+      bytes = frame + scan_header + "\x11".b + ("\xff\x01".b * 10_000)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+      expect(valid_jpeg_structure?(StringIO.new(bytes + "\xff".b))).to be(false)
+    end
+
+    [16_382, 16_383].each do |size|
+      it "consumes the end marker after #{size} bytes of scan data" do
+        scan = scan_buffer(StringIO.new(("a" * size) + "\xff\xd9".b))
+        expect(scan.read_scan).to eq([0xd9, true])
+        expect(scan).to be_eof
+      end
+    end
+
+    it 'reports an immediate end marker without scan data' do
+      scan = scan_buffer(StringIO.new("\xff\xd9".b))
+      expect(scan.read_scan).to eq([0xd9, false])
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'leaves the stream after a split marker and before the next segment' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
     it 'leaves the stream after a marker found inside the chunk' do
       scan = scan_buffer(StringIO.new("\x43\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
-    it 'rejects a scan with only restart markers' do
+    it 'reports no scan data for restart markers alone' do
       scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([0xd9, false])
     end
 
-    it 'rejects a scan truncated after a marker prefix' do
+    it 'reports a missing marker code after a truncated prefix' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([nil, true])
     end
+
     it 'reads the short scans without rereading buffered bytes' do
       bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
@@ -872,6 +1146,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
 
       expect(valid_jpeg_structure?(file)).to be(true)
+      expected_reads = (bytes.bytesize - 2).fdiv(16 * 1024).ceil
+      expect(file).to have_received(:read).exactly(expected_reads).times
       expect(bytes_read).to be <= bytes.bytesize
     end
 
@@ -1025,27 +1301,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
     end
 
-    it 'reconstructs alternating single-byte Up rows across inflater chunks without allocating a string per row' do
-      rows = [2, 0].pack('C*') + ([2, 1, 2, 255].pack('C*') * 10_000)
-      image = indexed_png(1, 20_001, rows)
-      before = GC.stat(:total_allocated_objects)
-      valid = valid_image?(image)
-      allocations = GC.stat(:total_allocated_objects) - before
+    [1, 2, 15].each do |width|
+      it "reconstructs alternating #{width}-byte Up rows across inflater chunks without allocating a string per row" do
+        pair = [2, *([1] * width), 2, *([255] * width)].pack('C*')
+        rows = pair * 10_000
+        image = indexed_png(width, 20_000, rows)
+        before = GC.stat(:total_allocated_objects)
+        valid = valid_image?(image)
+        allocations = GC.stat(:total_allocated_objects) - before
 
-      expect(valid).to be(true)
-      expect(allocations).to be < 5_000
-      rows.setbyte(-1, 1)
-      expect(valid_image?(indexed_png(1, 20_001, rows))).to be(false)
+        expect(valid).to be(true)
+        expect(allocations).to be < 5_000
+        rows.setbyte(-1, 1)
+        expect(valid_image?(indexed_png(width, 20_000, rows))).to be(false)
+      end
     end
 
-    it 'retains reconstructed single-byte Up padding at every chunk split' do
-      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
-      [0xe1, 1].each do |residual|
-        rows = [2, 0x10, 2, 0x0f, 2, residual].pack('C*')
-        (1...rows.bytesize).each do |split|
-          indexed = validator.new([[2, 3, 1]], 4, 2)
-          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
-          expect(valid).to eq(residual == 0xe1)
+    {
+      1 => [2, 0x10, 2, 0x0f, 2],
+      3 => [2, 0x01, 0x10, 2, 0xff, 0x0f, 2, 0x01]
+    }.each do |width, prefix|
+      it "retains reconstructed Up padding in #{width}-pixel packed rows at every chunk split" do
+        validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+        [0xe1, 1].each do |residual|
+          rows = [*prefix, residual].pack('C*')
+          (1...rows.bytesize).each do |split|
+            indexed = validator.new([[rows.bytesize / 3, 3, width]], 4, 2)
+            valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+            expect(valid).to eq(residual == 0xe1)
+          end
         end
       end
     end
@@ -1231,6 +1515,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
       rows.setbyte(-1, 255)
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
+    end
+
+    it 'retains isolated Average zeros for Up without searching for runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      average = [3] + ([1, 0, 0] * 6)
+      [1, 2].product([255, 1]).each do |count, residual|
+        rows = ((average * count) + [2] + ([255, 0, 0] * 5) + [residual, 0, 0]).pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[19, count + 1, 18]], 8, 2)
+          expect(indexed).not_to receive(:zero_run_end)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 255)
+        end
+      end
+    end
+
+    it 'rejects an invalid Average index immediately after an isolated zero' do
+      rows = [3] + ([1, 0, 0] * 5) + [2]
+      expect(valid_image?(indexed_png(16, 1, rows.pack('C*')))).to be(false)
     end
 
     it 'batches Average zeros across inflater chunks on first and subsequent rows' do

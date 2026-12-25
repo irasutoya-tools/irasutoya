@@ -164,18 +164,28 @@ invalid URLs, URLs outside the trusted origin, and pages that lack a post title 
 
 **Unreleased.** `download_image` requires the [development version](#install-the-development-version).
 
-By default, `download_image` saves the first image and returns the number of bytes written.
-It preserves the original image format, so a `.png` filename won't convert a JPEG to PNG.
+By default, `download_image` selects the first image. A post can list HTTP images,
+but downloading one raises `ArgumentError`. This example selects the first HTTPS
+image instead. Save it as `download_illustration.rb` and run
+`bundle exec ruby download_illustration.rb` followed by a post URL.
 
 ```ruby
-bytes = irasuto.download_image('illustration')
-puts "Saved #{bytes} bytes"
+require 'irasutoya'
+require 'uri'
 
-irasuto.download_image('last-illustration', index: -1) if irasuto.has_multiple_images
+illustration = Irasutoya::Irasuto.from_url(ARGV.fetch(0))
+index = illustration.image_urls.index { |url| URI.parse(url).scheme == 'https' }
+abort 'This post has no HTTPS images.' unless index
+
+bytes = illustration.download_image('illustration', index: index)
+puts "Saved #{bytes} bytes"
 ```
 
-Use `index:` to select an entry in `irasuto.image_urls`. Indexes start at `0`, and
-negative indexes count from the end. An out-of-range index raises `ArgumentError`
+The method returns the number of bytes written. It preserves the original image
+format, so a `.png` filename won't convert a JPEG to PNG.
+
+Indexes start at `0`, and `index: -1` selects the last image.
+An out-of-range index raises `ArgumentError`
 before the downloader accesses the filesystem or network.
 
 On Windows, install optional native decoders in Ruby's binary directory
