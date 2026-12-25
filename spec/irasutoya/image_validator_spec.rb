@@ -937,6 +937,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
       bytes.setbyte(offset, 0x30)
       expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x40)
+      expect(valid_image?(bytes)).to be(false)
       bytes.setbyte(offset, 0x31)
       expect(valid_image?(bytes)).to be(false)
     end
