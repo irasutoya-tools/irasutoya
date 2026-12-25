@@ -83,7 +83,7 @@ module Irasutoya
           return read(size, capture: false) if size.positive?
 
           # Leave split comments and comments with payloads for the segment parser.
-          @offset = @chunk.byteindex(/\G(?:\xff\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
           ''
         end
 

@@ -939,6 +939,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'batches empty comments with marker fill bytes across chunks' do
+      comments = ("\xff".b + empty_comment) * 10_000
+      bytes = frame.dup.insert(2, comments) + scan_header + "\x11\xff\xd9".b
+      allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(4).times
+    end
+
     it 'respects comment payloads containing markers between runs of empty comments after scan data' do
       comments = empty_comment * 10
       payload = empty_comment + "\xff\xd9".b
