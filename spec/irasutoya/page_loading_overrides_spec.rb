@@ -6,7 +6,7 @@ RSpec.describe 'Page loading overrides' do
 
   shared_examples 'a deadline for the fetch override' do
     it 'raises when the receiver fetch exceeds the page deadline' do
-      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.05)
+      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.05)
       page = Nokogiri::HTML.parse(File.read('spec/files/show.html'))
       allow(receiver).to receive(:fetch_page_and_parse).with(fetch_url) do
         sleep 0.2
@@ -129,7 +129,7 @@ RSpec.describe 'Page loading overrides' do
       include_examples 'a deadline for the fetch override'
 
       it 'gives each page its own deadline and allows pauses between results' do
-        stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+        stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
         next_url = 'https://www.irasutoya.com/search?q=cat&start=7'
         first_page = Nokogiri::HTML.parse('<a class="blog-pager-older-link" href="?q=cat&start=7">Next</a>')
         allow(receiver).to receive(:fetch_page_and_parse).with(list_url) do

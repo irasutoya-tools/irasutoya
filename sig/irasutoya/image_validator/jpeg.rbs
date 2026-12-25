@@ -10,22 +10,22 @@ module Irasutoya
         @file: image_io
 
         @chunk: String
-        attr_accessor offset: Integer
+        @offset: Integer
 
         def initialize: (image_io file) -> void
-        def scan_chunk: () -> String?
         def getbyte: () -> Integer?
         def read_marker: () -> Integer?
-        def marker_code: () -> Integer?
+        def read_scan: () -> [Integer?, bool]
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def read_comments: (Integer size) -> String?
         def read_huffman_counts: () -> Integer?
-        def read_quantization_tables: (Integer remaining) -> String?
         def eof?: () -> bool
+        private def consume_scan_bytes: (bool has_data) -> bool
+        private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
         private def sum_bytes: (Integer index, Integer limit) -> Integer
         private def segment_marker?: (Integer marker) -> bool
-        private def quantization_table_size: (Integer? header) -> Integer?
         private def exhausted?: () -> bool
       end
 
@@ -33,6 +33,7 @@ module Irasutoya
         LOSSLESS_MARKERS: Array[Integer]
 
         @component_ids: Array[Integer]
+        @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool
@@ -43,9 +44,13 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def valid_component_ids?: (String segment, Integer components) -> bool
+        private def valid_scan_tables?: (String segment, Integer components) -> bool
+        private def valid_table_selectors?: (Integer selectors) -> bool
         private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
+        private def valid_sampling_factors?: (Integer sampling) -> bool
       end
 
       def self.matches?: (String header) -> bool
@@ -53,11 +58,11 @@ module Irasutoya
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
+      private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
+      private def self.quantization_table_size: (Integer? header) -> Integer?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.huffman_symbol_count: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
-      private def self.read_jpeg_scan: (ScanBuffer buffer) -> Integer?
-      private def self.jpeg_scan_data?: (String chunk, Range[Integer] range) -> bool
     end
   end
 end

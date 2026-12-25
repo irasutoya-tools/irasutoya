@@ -4,7 +4,7 @@ require 'open3'
 require 'tmpdir'
 require 'yaml'
 
-RSpec.describe 'Contributor decoder setup' do
+RSpec.describe 'Contributor and CI setup' do
   let(:guide) { File.read(File.expand_path('../CONTRIBUTING.md', __dir__)) }
   let(:workflow) { YAML.safe_load_file(File.expand_path('../.github/workflows/test.yml', __dir__)) }
   let(:steps) { workflow.dig('jobs', 'test', 'steps') }
@@ -33,17 +33,22 @@ RSpec.describe 'Contributor decoder setup' do
     end
   end
 
-  it 'verifies cached TurboJPEG packages before extraction without downloading them again' do
-    skip 'Ubuntu setup requires GNU sha256sum' unless RUBY_PLATFORM.include?('linux')
+  [
+    ['test', 'Set up TurboJPEG', 'libjpeg-turbo.deb'],
+    ['lint', 'Lint GitHub Actions workflows', 'actionlint.tar.gz']
+  ].each do |job, name, filename|
+    it "verifies cached #{filename} before extraction without downloading it again" do
+      skip 'Ubuntu setup requires GNU sha256sum' unless RUBY_PLATFORM.include?('linux')
 
-    setup = steps.find { |step| step['name'] == 'Set up TurboJPEG' }.fetch('run')
-    Dir.mktmpdir do |directory|
-      File.write(File.join(directory, 'libjpeg-turbo.deb'), 'corrupt')
-      script = stubs + "curl() { echo 'unexpected download'; }\n" + setup
-      output, status = Open3.capture2e({ 'RUNNER_TEMP' => directory }, 'bash', '-e', '-c', script)
-      expect(status).not_to be_success
-      expect(output).to include('FAILED')
-      expect(output).not_to include('unexpected')
+      setup = workflow.dig('jobs', job, 'steps').find { |step| step['name'] == name }.fetch('run')
+      Dir.mktmpdir do |directory|
+        File.write(File.join(directory, filename), 'corrupt')
+        script = stubs + "curl() { echo 'unexpected download'; }\n" + setup
+        output, status = Open3.capture2e({ 'RUNNER_TEMP' => directory }, 'bash', '-e', '-c', script)
+        expect(status).not_to be_success
+        expect(output).to include('FAILED')
+        expect(output).not_to include('unexpected')
+      end
     end
   end
 

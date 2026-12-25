@@ -4,6 +4,14 @@ RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
   describe '.from_href' do
     let(:page_url) { 'https://www.irasutoya.com/' }
 
+    it 'returns nil for raw invalid UTF-8 bytes' do
+      expect(described_class.from_href(page_url, "/search/label/\xFF")).to be_nil
+    end
+
+    it 'returns nil for a label that decodes to invalid UTF-8' do
+      expect(described_class.from_href(page_url, '/search/label/%FF')).to be_nil
+    end
+
     ["\0/search/label/cat", "/search/label/cat\0", "/search/label/c\0at"].each do |href|
       it "rejects a raw NUL byte in #{href.inspect}" do
         expect(described_class.from_href(page_url, href)).to be_nil
