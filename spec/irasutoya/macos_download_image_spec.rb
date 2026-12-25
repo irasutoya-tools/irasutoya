@@ -16,19 +16,21 @@ RSpec.describe 'Image downloads with macOS ACLs' do
 
   before { skip 'macOS only' unless RUBY_PLATFORM.include?('darwin') }
 
-  it 'frees the replacement ACL source when the read is interrupted' do
-    require_relative '../../lib/irasutoya/macos_staging_acl'
+  it 'replaces a write-only image without read access to its parent directory' do
+    with_traversable_parent do |destination, parent|
+      File.binwrite(destination, 'existing image')
+      File.chmod(0o200, destination)
+      File.chmod(0o300, parent)
+      skip 'Process can bypass read permissions' if File.readable?(parent) || File.readable?(destination)
 
-    acl = Irasutoya.const_get(:MacOSStagingACL)
-    pointer = FFI::MemoryPointer.new(:char)
-    expect(acl).to receive(:acl_get_fd).with(1) do
-      Thread.current.raise(Interrupt)
-      pointer
+      stub_image_download
+      expect(illustration.download_image(destination)).to eq(png.bytesize)
+      expect(File.stat(destination).mode & 0o777).to eq(0o200)
+      File.chmod(0o600, destination)
+      expect(File.binread(destination)).to eq(png)
+    ensure
+      File.chmod(0o700, parent)
     end
-    expect(acl).to receive(:acl_free).with(pointer)
-    expect(acl).not_to receive(:acl_set_fd)
-
-    expect { acl.copy(1, 2) }.to raise_error(Interrupt)
   end
 
   it 'preserves an explicit read denial when replacing a 0644 image' do

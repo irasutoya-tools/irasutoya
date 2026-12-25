@@ -33,6 +33,17 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).twice
   end
 
+  it 'advances past every entry on a page with no usable publication dates' do
+    http = stub_page_http
+    stub_feed(http, 'malformed', index: 1)
+    stub_feed(http, 'last', index: 4)
+
+    links = described_class.each_published_between(**bounds, max_pages: 2)
+
+    expect(links.map(&:title)).to eq(['Older illustration', 'Inclusive start'])
+    expect(http).to have_received(:request_get).twice
+  end
+
   it 'requests 100 entries per page even when recent has a lower limit' do
     stub_const('Irasutoya::Irasuto::MAX_RECENT_LIMIT', 50)
     http = stub_page_http

@@ -140,6 +140,7 @@ module Irasutoya
     def acquire_session: (connection_key) -> HttpSession
     def available_session: (connection_key) -> HttpSession?
     def idle_session: (Array[HttpSession]) -> HttpSession?
+    def reusable_idle_session: (Array[HttpSession], Float) -> HttpSession?
     def full?: () -> bool
     def new_session: (origin) -> HttpSession?
     def origin_full?: (origin) -> bool
