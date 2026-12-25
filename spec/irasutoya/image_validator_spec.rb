@@ -1394,6 +1394,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
     end
 
+    it 'retains isolated Average zeros for Up without searching for runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      average = [3] + ([1, 0, 0] * 6)
+      [1, 2].product([255, 1]).each do |count, residual|
+        rows = ((average * count) + [2] + ([255, 0, 0] * 5) + [residual, 0, 0]).pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[19, count + 1, 18]], 8, 2)
+          expect(indexed).not_to receive(:zero_run_end)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 255)
+        end
+      end
+    end
+
+    it 'rejects an invalid Average index immediately after an isolated zero' do
+      rows = [3] + ([1, 0, 0] * 5) + [2]
+      expect(valid_image?(indexed_png(16, 1, rows.pack('C*')))).to be(false)
+    end
+
     it 'batches Average zeros across inflater chunks on first and subsequent rows' do
       width = 32_768
       average = "\x03" + ("\0" * width)
