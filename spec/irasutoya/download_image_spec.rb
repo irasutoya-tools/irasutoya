@@ -675,6 +675,42 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with a GIF plain text extension' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+
+    def plain_text(foreground, background)
+      "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, foreground, background].pack('v4C4') + "\x01A\x00"
+    end
+
+    it 'saves a GIF using both global colors for plain text' do
+      expect_successful_download(gif.insert(19, plain_text(0, 1)))
+    end
+
+    { 'foreground' => [2, 1], 'background' => [0, 2] }.each do |field, indices|
+      it "rejects a plain text #{field} outside the global color table and preserves the destination" do
+        body = gif.insert(19, plain_text(*indices))
+        expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+
+    it 'rejects a plain text color available only in the local table of the preceding image' do
+      gif.setbyte(66, 0x81)
+      gif.insert(67, "\0" * 12)
+      body = gif.insert(-2, plain_text(2, 1))
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
+    it 'skips plain text color checks without a global color table' do
+      gif.setbyte(10, 0)
+      gif.setbyte(66, 0x80)
+      gif.insert(67, gif.byteslice(13, 6))
+      gif.slice!(13, 6)
+      expect_successful_download(gif.insert(-2, plain_text(2, 1)))
+    end
+  end
+
   it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
     jpeg = File.binread('spec/files/images/pixel.jpeg')
     body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))

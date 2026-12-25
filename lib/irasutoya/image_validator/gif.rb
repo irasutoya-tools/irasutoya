@@ -37,7 +37,7 @@ module Irasutoya
         def gif_blocks_valid?(file, width, height, global_entries)
           budget = AnimationBudget.new
           loop do
-            case next_gif_block(file)
+            case next_gif_block(file, global_entries)
             when 0x2c then return false unless gif_image_valid?(file, width, height, global_entries, budget)
             when 0x3b then return budget.any_frames? && file.eof?
             else return false
@@ -45,11 +45,11 @@ module Irasutoya
           end
         end
 
-        def next_gif_block(file)
+        def next_gif_block(file, global_entries)
           pending_control = false
           while (marker = file.block_marker) == 0x21
             label = file.getbyte
-            return unless gif_extension_valid?(file, label, pending_control)
+            return unless gif_extension_valid?(file, label, pending_control, global_entries)
 
             pending_control = true if label == 0xf9
             pending_control = false if label == 0x01
@@ -57,13 +57,23 @@ module Irasutoya
           marker unless pending_control && marker == 0x3b
         end
 
-        def gif_extension_valid?(file, label, pending_control)
+        def gif_extension_valid?(file, label, pending_control, global_entries)
           case label
           when 0xf9 then !pending_control && gif_graphic_control_valid?(file)
           when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
-          when 0x01 then gif_fixed_header_valid?(file, 12) && file.sub_blocks_valid?
+          when 0x01 then gif_plain_text_header_valid?(file, global_entries) && file.sub_blocks_valid?
           else file.sub_blocks_valid?
           end
+        end
+
+        def gif_plain_text_header_valid?(file, global_entries)
+          return false unless file.getbyte == 12 && file.skip?(10)
+
+          foreground = file.getbyte
+          background = file.getbyte
+          return false unless foreground && background
+
+          global_entries.zero? || (foreground < global_entries && background < global_entries)
         end
 
         def gif_graphic_control_valid?(file)
