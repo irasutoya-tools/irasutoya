@@ -259,9 +259,26 @@ module Irasutoya
           return unless length
 
           return buffer.read_quantization_tables(length - 2) if marker == 0xdb
+          return read_arithmetic_tables(buffer, length - 2) if marker == 0xcc
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_arithmetic_tables(buffer, remaining)
+          return if remaining.zero? || remaining.odd?
+
+          (remaining / 2).times do
+            return unless arithmetic_table_valid?(buffer.getbyte, buffer.getbyte)
+          end
+          ''
+        end
+
+        def arithmetic_table_valid?(selector, value)
+          return false unless value
+          return (value & 0x0f) <= (value >> 4) if (0x00..0x03).cover?(selector)
+
+          (0x10..0x13).cover?(selector) && value.between?(1, 63)
         end
 
         def read_huffman_tables(buffer, remaining)

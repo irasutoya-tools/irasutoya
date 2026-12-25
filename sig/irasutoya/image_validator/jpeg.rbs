@@ -53,6 +53,8 @@ module Irasutoya
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
+      private def self.read_arithmetic_tables: (ScanBuffer buffer, Integer remaining) -> String?
+      private def self.arithmetic_table_valid?: (Integer? selector, Integer? value) -> bool
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.huffman_symbol_count: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool

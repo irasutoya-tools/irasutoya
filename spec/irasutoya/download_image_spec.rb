@@ -110,6 +110,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    { 'reversed DC bounds' => [0, 1], 'a missing value' => [0] }.each do |description, payload|
+      it "rejects a DAC segment with #{description} and preserves the destination" do
+        body = jpeg.insert(33, [0xffcc, 2 + payload.size, *payload].pack('nnC*'))
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image')
+      end
+    end
+
     it 'rejects a truncated Huffman symbol list and preserves the destination' do
       jpeg.setbyte(38, 3)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,

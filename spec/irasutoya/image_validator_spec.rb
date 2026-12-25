@@ -805,6 +805,27 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 
+    it 'accepts multiple DAC tables with valid DC bounds and AC thresholds' do
+      segment = [0xffcc, 10, 0x00, 0x10, 0x03, 0xff, 0x10, 1, 0x13, 63].pack('nnC*')
+      expect(valid_image?(jpeg.insert(33, segment))).to be(true)
+    end
+
+    {
+      'no tables' => [],
+      'a missing value' => [0],
+      'reversed DC bounds' => [0, 1],
+      'a reserved DC table' => [0x04, 0],
+      'a reserved AC table' => [0x14, 1],
+      'a reserved table class' => [0x20, 1],
+      'a zero AC threshold' => [0x10, 0],
+      'an excessive AC threshold after a valid table' => [0, 0, 0x13, 64]
+    }.each do |description, payload|
+      it "rejects a DAC segment with #{description}" do
+        segment = [0xffcc, 2 + payload.size, *payload].pack('nnC*')
+        expect(valid_image?(jpeg.insert(33, segment))).to be(false)
+      end
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
