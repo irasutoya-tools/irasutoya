@@ -24,8 +24,8 @@ module Irasutoya
       end
 
       def from_href(page_url, href, title: nil)
-        href = href.to_s.strip
-        return if href.empty?
+        href = normalize_href(href.to_s)
+        return unless href
 
         url = URI.join(page_url.to_s, href)
         return unless Modules::HasDocumentFetcher.trusted_page_origin?(url)
@@ -40,6 +40,13 @@ module Irasutoya
       end
 
       private
+
+      def normalize_href(href)
+        return unless href.valid_encoding?
+
+        href = href.strip
+        href unless href.empty?
+      end
 
       def decode_label(label)
         title = URI.decode_uri_component(label, Encoding::UTF_8)
