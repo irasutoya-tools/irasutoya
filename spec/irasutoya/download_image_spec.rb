@@ -1671,6 +1671,38 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'when POSIX image staging fails' do
+    before do
+      skip 'POSIX only' if Gem.win_platform?
+
+      require 'irasutoya/posix_filesystem'
+      self.image_urls = ['https://images.example/image.png']
+    end
+
+    let(:filesystem) { Irasutoya.const_get(:PosixFilesystem) }
+
+    it 'preserves the destination and removes the staging directory when file creation fails' do
+      allow(filesystem).to receive(:openat).and_call_original
+      expect(filesystem).to receive(:openat).with(Integer, 'image', anything, :int, 0o600) do
+        allow(FFI).to receive(:errno).and_return(Errno::ENOSPC::Errno)
+        -1
+      end
+      expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+      expect_blocked_download(/create image staging file/, Errno::ENOSPC)
+    end
+
+    it 'preserves the destination and removes the staged image when publication fails' do
+      expect(Irasutoya::ResponseFetcher).to receive(:stream).and_yield(png).and_return(png.bytesize)
+      expect(filesystem).to receive(:renameat) do
+        allow(FFI).to receive(:errno).and_return(Errno::EACCES::Errno)
+        -1
+      end
+
+      expect_blocked_download(/publish image/, Errno::EACCES)
+    end
+  end
+
   context 'when Linux denies access during destination checks' do
     before do
       skip 'Linux only' unless RUBY_PLATFORM.include?('linux')
