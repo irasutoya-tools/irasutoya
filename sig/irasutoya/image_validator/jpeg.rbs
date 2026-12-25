@@ -18,6 +18,7 @@ module Irasutoya
         def read_scan: () -> [Integer?, bool]
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
+        def read_comments: (Integer size) -> String?
         def read_huffman_counts: () -> Integer?
         def eof?: () -> bool
         private def consume_scan_bytes: (bool has_data) -> bool

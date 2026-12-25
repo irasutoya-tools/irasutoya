@@ -69,15 +69,22 @@ module Irasutoya
         def read(length, capture: true)
           payload = ''.b if capture
           while length.positive?
-            chunk = scan_chunk
-            return unless chunk
+            return unless scan_chunk
 
-            size = [length, chunk.bytesize - @offset].min.to_i
-            payload << chunk.byteslice(@offset, size).to_s if payload
+            size = [length, @chunk.bytesize - @offset].min.to_i
+            payload << @chunk.byteslice(@offset, size).to_s if payload
             @offset += size
             length -= size
           end
           payload || ''
+        end
+
+        def read_comments(size)
+          return read(size, capture: false) if size.positive?
+
+          # Leave split comments and comments with payloads for the segment parser.
+          @offset = @chunk.byteindex(/\G(?:\xff\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          ''
         end
 
         def read_huffman_counts
@@ -123,10 +130,7 @@ module Irasutoya
 
         def sum_bytes(index, limit)
           sum = 0
-          while index < limit
-            sum += @chunk.getbyte(index).to_i
-            index += 1
-          end
+          index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
           sum
         end
 
@@ -260,6 +264,7 @@ module Irasutoya
 
           return read_quantization_tables(buffer, length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+          return buffer.read_comments(length - 2) if marker == 0xfe
 
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
