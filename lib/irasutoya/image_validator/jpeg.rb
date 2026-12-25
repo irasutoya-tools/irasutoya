@@ -294,8 +294,18 @@ module Irasutoya
 
           return buffer.read_quantization_tables(length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+          return read_comments(buffer, length - 2) if marker == 0xfe
 
           buffer.read(length - 2, capture: CAPTURE_MARKERS.include?(marker) || jpeg_frame_marker?(marker))
+        end
+
+        def read_comments(buffer, size)
+          return buffer.read(size, capture: false) if size.positive?
+
+          # Leave split comments and comments with payloads for the segment parser.
+          chunk = buffer.scan_chunk
+          buffer.offset = chunk.byteindex(/\G(?:\xff\xfe\x00\x02)*+\K/n, buffer.offset) || buffer.offset if chunk
+          ''
         end
 
         def read_huffman_tables(buffer, remaining)
