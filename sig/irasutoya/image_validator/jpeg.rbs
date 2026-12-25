@@ -4,6 +4,7 @@ module Irasutoya
       SCAN_MARKER: Regexp
       RESTART_MARKERS: Regexp
       NON_FRAME_MARKERS: Array[Integer]
+      CAPTURE_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
       class ScanBuffer

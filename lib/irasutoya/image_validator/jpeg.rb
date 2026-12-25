@@ -10,8 +10,9 @@ module Irasutoya
       SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
+      CAPTURE_MARKERS = [0xda, 0xdd].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
+      private_constant :CAPTURE_MARKERS, :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
         attr_accessor :offset
@@ -294,7 +295,7 @@ module Irasutoya
           return buffer.read_quantization_tables(length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
 
-          buffer.read(length - 2, capture: [0xda, 0xdd].include?(marker) || jpeg_frame_marker?(marker))
+          buffer.read(length - 2, capture: CAPTURE_MARKERS.include?(marker) || jpeg_frame_marker?(marker))
         end
 
         def read_huffman_tables(buffer, remaining)
