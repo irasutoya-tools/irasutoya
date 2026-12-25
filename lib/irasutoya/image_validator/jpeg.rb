@@ -148,7 +148,7 @@ module Irasutoya
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         def initialize
-          @component_ids = []
+          @available_component_ids = []
           @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
@@ -168,13 +168,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @available_component_ids.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
           ids = frame_component_ids(marker, segment)
           return false unless ids
 
-          @component_ids = ids
+          @available_component_ids = ids
           @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
@@ -186,17 +186,18 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          return false unless valid_component_ids?(segment, components)
+          selectors = scan_component_ids(segment, components)
+          return false unless selectors.intersection(@available_component_ids).size == components
           return false unless valid_scan_tables?(segment, components)
 
+          @available_component_ids -= selectors if LOSSLESS_MARKERS.include?(@frame_marker)
           @scan_seen = true
         end
 
         private
 
-        def valid_component_ids?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+        def scan_component_ids(segment, components)
+          components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
         end
 
         def valid_scan_tables?(segment, components)
