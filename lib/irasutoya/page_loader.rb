@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'fetch_deadline'
 require_relative 'title_validator'
 require_relative 'traversal_limit'
 
@@ -8,7 +9,7 @@ module Irasutoya
     class InvalidDetailPageError < ArgumentError; end
 
     def self.fetch_document(url, fetch:)
-      Modules::HasDocumentFetcher.with_fetch_timeout { fetch.call(url) }
+      FetchDeadline.with_timeout { fetch.call(url) }
     end
 
     def self.load_list(url, fetch:, parse:, next_page_href:, page: 0)
