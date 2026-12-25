@@ -1,6 +1,11 @@
 module Irasutoya
+  module WindowsStagingStatus
+    private def check: (Integer status, String operation) -> void
+  end
+
   module WindowsImageStaging
     extend FFI::Library
+    extend WindowsStagingStatus
 
     FILE_RENAME_INFORMATION: Integer
     FILE_OPEN: Integer
@@ -31,7 +36,6 @@ module Irasutoya
     private def self.publish_file: (String source, String destination) -> Integer
     private def self.check_destination: (String path) -> void
     private def self.native_path: (String path) -> String
-    private def self.check: (Integer status, String operation) -> void
 
     def self.nt_create_file: (FFI::Pointer handle, Integer access, FFI::Pointer attributes, FFI::Pointer io_status, nil, Integer file_attributes, Integer sharing, Integer disposition, Integer options, nil, Integer ea_length) -> Integer
     def self.set_file_information: (Integer handle, Integer information_class, FFI::Pointer information, Integer length) -> Integer
@@ -42,6 +46,7 @@ module Irasutoya
 
   module WindowsStagingAccess
     extend FFI::Library
+    extend WindowsStagingStatus
 
     PRIVATE_DACL: String
     FILE_OBJECT: Integer
@@ -50,7 +55,6 @@ module Irasutoya
 
     def self.build: () -> FFI::Pointer
     def self.verify: (Integer handle, FFI::Pointer expected) -> void
-    private def self.check: (Integer status, String operation) -> void
     private def self.dacl_string: (FFI::Pointer descriptor) -> String
     def self.get_security_info: (Integer handle, Integer object_type, Integer security_information, nil, nil, nil, nil, FFI::Pointer descriptor) -> Integer
     def self.descriptor_to_string: (FFI::Pointer descriptor, Integer revision, Integer security_information, FFI::Pointer storage, FFI::Pointer length) -> Integer

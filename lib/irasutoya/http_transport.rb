@@ -157,7 +157,8 @@ module Irasutoya
 
   module EncodedResponseBody
     def self.decoder_for(response)
-      return unless response.decode_content && !response['content-range']
+      return unless response.decode_content
+      return if response.code != '200' && response['content-range']
 
       case response['content-encoding']&.downcase
       when 'gzip', 'x-gzip' then GzipResponse
@@ -365,10 +366,7 @@ module Irasutoya
         now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         ip_addresses.find do |ip_address|
           key = connection_key(uri, nil, ip_address)
-          @sessions.fetch(key, []).any? do |session|
-            idle = @idle_sessions[session]
-            idle && idle[1] > now && session.reusable_connection?
-          end
+          reusable_idle_session(@sessions.fetch(key, []), now)
         end
       end
     end
@@ -436,8 +434,15 @@ module Irasutoya
     end
 
     def idle_session(sessions)
-      idle = sessions.select { |session| @idle_sessions.key?(session) }
-      idle.find(&:reusable_connection?) || idle.first
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      reusable_idle_session(sessions, now) || sessions.find { |session| @idle_sessions.key?(session) }&.tap(&:close)
+    end
+
+    def reusable_idle_session(sessions, now)
+      sessions.find do |session|
+        idle = @idle_sessions[session]
+        idle && idle[1] > now && session.reusable_connection?
+      end
     end
 
     def full?

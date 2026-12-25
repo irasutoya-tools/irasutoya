@@ -51,7 +51,7 @@ module Irasutoya
           ihdr = payload && PngHeader.parse(payload)
           return false unless ihdr
 
-          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), end_offset, ihdr)
+          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), ihdr)
         end
 
         private
@@ -74,9 +74,9 @@ module Irasutoya
           1 + (((columns * bits_per_pixel) + 7) / 8)
         end
 
-        def png_data_chunks_valid?(file, end_offset, ihdr)
+        def png_data_chunks_valid?(file, ihdr)
           metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
-          first_idat_length, palette_entries = read_png_first_idat(file, end_offset, ihdr, metadata)
+          first_idat_length, palette_entries = read_png_first_idat(file, ihdr, metadata)
           return false unless first_idat_length && (!ihdr.indexed? || palette_entries)
 
           passes = png_scanline_layout(ihdr)
@@ -84,14 +84,14 @@ module Irasutoya
           size = passes.sum { |stride, rows, _columns| stride * rows }
           return false if size > MAX_PNG_SCANLINE_BYTES
 
-          png_inflate_valid?(file, end_offset, first_idat_length, size, metadata) do |chunk, total_out|
+          png_inflate_valid?(file, first_idat_length, size, metadata) do |chunk, total_out|
             total_out <= size && png_scanline_chunk_valid?(chunk, total_out, passes, indexed_rows)
           end
         end
 
-        def png_inflate_valid?(file, end_offset, first_idat_length, size, metadata)
+        def png_inflate_valid?(file, first_idat_length, size, metadata)
           inflater = Zlib::Inflate.new
-          valid_chunks = read_png_data_chunks?(file, end_offset, first_idat_length, metadata) do |data|
+          valid_chunks = read_png_data_chunks?(file, first_idat_length, metadata) do |data|
             next if inflater.finished?
 
             inflater.inflate(data) { |chunk| return false unless yield(chunk, inflater.total_out) }
@@ -142,10 +142,10 @@ module Irasutoya
           pattern.match?(decoded.byteslice(first_filter, length - (length % stride) + 1).to_s)
         end
 
-        def read_png_first_idat(file, end_offset, ihdr, metadata)
+        def read_png_first_idat(file, ihdr, metadata)
           chunk_sizes = {} # : Hash[String, Integer]
-          while file.pos < end_offset
-            chunk = read_png_data_chunk(file, end_offset, metadata)
+          until file.at_end?
+            chunk = read_png_data_chunk(file, metadata)
             return unless chunk
 
             type, length = chunk
@@ -167,13 +167,13 @@ module Irasutoya
           end
         end
 
-        def read_png_data_chunks?(file, end_offset, first_idat_length, metadata, &)
+        def read_png_data_chunks?(file, first_idat_length, metadata, &)
           pending = ''.b
           valid = read_png_idats?(file, first_idat_length) { |data| batch_png_data(pending, data, &) }
           return false unless valid
 
           yield pending unless pending.empty?
-          png_trailing_chunks_valid?(file, end_offset, metadata)
+          png_trailing_chunks_valid?(file, metadata)
         end
 
         def read_png_idats?(file, length, &)
@@ -196,9 +196,9 @@ module Irasutoya
           data.bytesize == PNG_READ_SIZE ? yield(data) : pending << data
         end
 
-        def png_trailing_chunks_valid?(file, end_offset, metadata)
-          while file.pos < end_offset
-            chunk = read_png_data_chunk(file, end_offset, metadata)
+        def png_trailing_chunks_valid?(file, metadata)
+          until file.at_end?
+            chunk = read_png_data_chunk(file, metadata)
             return false unless chunk && !PNG_FORBIDDEN_TRAILING_CHUNKS.include?(chunk.first)
           end
           true
@@ -220,14 +220,13 @@ module Irasutoya
         end
 
         # Leave IDAT payloads unread so they can be streamed into the inflater.
-        def read_png_data_chunk(file, end_offset, metadata)
+        def read_png_data_chunk(file, metadata)
           header = file.read_header
           return unless header
 
           type, length = header
           return unless type.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
           return if PNG_ANIMATION_CHUNKS.include?(type)
-          return if file.pos + length + 4 > end_offset
 
           header if type == 'IDAT' || png_ancillary_chunk_valid?(file, length, type, metadata)
         end
@@ -304,8 +303,6 @@ module Irasutoya
         IDAT_TYPE = 'IDAT'.unpack1('N') # : Integer
         SINGLE_BYTES = Array.new(256) { |byte| byte.chr.freeze }.freeze
 
-        attr_reader :pos
-
         def initialize(file, end_offset)
           @file = file
           @end_offset = end_offset
@@ -318,15 +315,21 @@ module Irasutoya
 
         # The header and CRC data are borrowed until the next read of the same kind.
         def read_header
-          length = read_uint32
-          return unless length && read_into(@header[0], 4)
+          length = peek_chunk_length
+          return unless length
 
+          advance(4)
+          read_into(@header[0], 4)
           @header[1] = length
           @header
         end
 
         def read_crc_data(size)
           read_into(@crc_data, size)
+        end
+
+        def at_end?
+          @pos >= @end_offset
         end
 
         def read(size)
@@ -353,19 +356,24 @@ module Irasutoya
         end
 
         def next_idat_length
-          return if @end_offset - @pos < 12
-
-          refill if @buffer.bytesize - @offset < 8
-          return if @buffer.bytesize - @offset < 8 || @buffer.unpack1('N', offset: @offset + 4) != IDAT_TYPE
-
-          length = @buffer.unpack1('N', offset: @offset) # : Integer
-          return if @pos + length + 12 > @end_offset
+          length = peek_chunk_length
+          return unless length && @buffer.unpack1('N', offset: @offset + 4) == IDAT_TYPE
 
           advance(8)
           length
         end
 
         private
+
+        def peek_chunk_length
+          return if at_end?
+
+          refill if @buffer.bytesize - @offset < 8
+          return if @buffer.bytesize - @offset < 8
+
+          length = @buffer.unpack1('N', offset: @offset) # : Integer
+          length if @pos + 8 + length + 4 <= @end_offset
+        end
 
         def read_into(data, size)
           refill if @buffer.bytesize - @offset < size
@@ -520,18 +528,24 @@ module Irasutoya
         def consume_samples(chunk, position)
           return consume_row_start(chunk, position) if @offset.zero?
 
-          if @stride == 2
-            return unless consume_filtered_byte?(chunk.getbyte(position).to_i)
-
-            next_row
-            return 1
-          end
+          return consume_short_samples(chunk, position) if @stride <= 16
 
           samples = chunk.byteslice(position, @stride - @offset).to_s
           return unless valid_samples?(samples)
 
           next_row if @offset == @stride
           samples.bytesize
+        end
+
+        def consume_short_samples(chunk, position)
+          cursor = position
+          while @offset < @stride && cursor < chunk.bytesize
+            return unless consume_filtered_byte?(chunk.getbyte(cursor).to_i)
+
+            cursor += 1
+          end
+          next_row if @offset == @stride
+          cursor - position
         end
 
         def consume_row_start(chunk, position)
@@ -615,13 +629,23 @@ module Irasutoya
           zero_end = 0
           while (byte = samples.getbyte(@offset - start))
             if byte.zero? && @left.zero? && @previous.getbyte(@offset - 1).to_i.zero?
-              zero_end = zero_run_end(samples, @offset - start, zero_end)
-              consume_average_zeros(start + zero_end - @offset)
+              zero_end = consume_average_zero(samples, @offset - start, zero_end)
             else
               return false unless consume_filtered_byte?(byte)
             end
           end
           true
+        end
+
+        def consume_average_zero(samples, position, cached)
+          if samples.getbyte(position + 1)&.zero?
+            cached = zero_run_end(samples, position, cached)
+            consume_average_zeros(cached - position)
+          else
+            @previous << 0 if @rows > 1 && @offset > @previous.bytesize
+            @offset += 1
+          end
+          cached
         end
 
         # Cache both run ends so interruptions in one row never rescan the other.
