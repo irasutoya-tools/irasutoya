@@ -32,7 +32,8 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @quantization_tables: Array[Integer]
+        @component_tables: Hash[Integer, Integer?]
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
@@ -42,12 +43,13 @@ module Irasutoya
         def scan_seen?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
+        def record_quantization_table: (Integer id) -> void
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_component_ids?: (String segment, Integer components) -> bool
+        private def scan_components_valid?: (Array[Integer] selectors) -> bool
+        private def frame_component_tables: (Integer marker, String segment) -> Hash[Integer, Integer?]?
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
-        private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
         private def valid_sampling_factors?: (Integer sampling) -> bool
@@ -57,8 +59,8 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
-      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
-      private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
+      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker, FrameState state) -> String?
+      private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining, FrameState state) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.huffman_symbol_count: (ScanBuffer buffer) -> Integer?

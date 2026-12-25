@@ -725,6 +725,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     before { allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false) }
 
+    it 'rejects a component referencing an undefined table' do
+      jpeg.setbyte(jpeg.index("\xff\xc0".b) + 12, 2)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'accepts tables defined between the frame and the scan' do
+      jpeg.slice!(jpeg.index("\xff\xdb".b)...jpeg.index("\xff\xc0".b))
+      jpeg.setbyte(jpeg.index("\xff\xc0".b) + 1, 0xc1)
+      expect(valid_image?(with_tables(table8 + table16))).to be(true)
+    end
+
     it 'rejects a 16-bit table with only 64 coefficient bytes' do
       jpeg.setbyte(jpeg.index("\xff\xdb".b) + 4, 0x10)
       expect(valid_image?(jpeg)).to be(false)
@@ -873,7 +884,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
-    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:table) { "\xff\xdb\x00\x43\x00".b + ("\x01" * 64) }
+    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b + table }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
@@ -882,9 +894,9 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       last_selector = bytes.index("\xff\xc0".b) + 18
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
 
-      bytes.setbyte(last_selector, 3)
+      bytes.setbyte(last_selector, 1)
       expect(valid_image?(bytes)).to be(true)
-      bytes.setbyte(last_selector, 4)
+      bytes.setbyte(last_selector, 3)
       expect(valid_image?(bytes)).to be(false)
     end
 
@@ -987,7 +999,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
         expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(3).times
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe, anything).at_most(3).times
       end
     end
 
@@ -997,7 +1009,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
       expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(4).times
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe, anything).at_most(4).times
     end
 
     it 'respects comment payloads containing markers between runs of empty comments after scan data' do
@@ -1024,12 +1036,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects a comment whose length is missing its second byte' do
       buffer = scan_buffer(StringIO.new(padding + "\x03".b))
       buffer.read(padding.bytesize)
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe, jpeg.const_get(:FrameState).new)).to be_nil
     end
 
     it 'rejects a skipped comment missing its last payload byte across chunks' do
       buffer = scan_buffer(StringIO.new("\xff\xff".b + ("a" * 65_532)))
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe, jpeg.const_get(:FrameState).new)).to be_nil
     end
 
     it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
@@ -1061,7 +1073,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
       expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-      expect(jpeg).to have_received(:read_jpeg_segment).at_most(8).times
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0x01, anything).at_most(6).times
     end
 
     it 'rejects a TEM run after scan data without a complete end marker' do
