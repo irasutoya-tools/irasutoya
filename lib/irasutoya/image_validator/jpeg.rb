@@ -149,6 +149,7 @@ module Irasutoya
 
         def initialize
           @component_ids = []
+          @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
@@ -174,6 +175,7 @@ module Irasutoya
           return false unless ids
 
           @component_ids = ids
+          @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -184,13 +186,28 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          return false unless valid_component_ids?(segment, components)
+          return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
         end
 
         private
+
+        def valid_component_ids?(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          selectors.intersection(@component_ids).size == components
+        end
+
+        def valid_scan_tables?(segment, components)
+          components.times.all? { |index| valid_table_selectors?(segment.getbyte(2 + (2 * index)).to_i) }
+        end
+
+        def valid_table_selectors?(selectors)
+          limit = @frame_marker == 0xc0 ? 1 : 3
+          ac_limit = LOSSLESS_MARKERS.include?(@frame_marker) ? 0 : limit
+          (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
+        end
 
         def frame_component_ids(marker, segment)
           (6...segment.bytesize).step(3).map do |offset|

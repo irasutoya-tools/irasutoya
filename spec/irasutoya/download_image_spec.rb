@@ -162,6 +162,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    { 'DC' => 0x40, 'AC' => 0x04 }.each do |table, selectors|
+      it "rejects #{table} Huffman table 4 and preserves the destination" do
+        jpeg.setbyte(jpeg.index("\xff\xda".b) + 6, selectors)
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                               message: 'Image response body is not a supported image') do
+          allow(jpeg_loader).to receive(:available?).and_return(false)
+        end
+      end
+    end
+
     it 'rejects duplicate component selectors within a scan and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xda".b) + 7, 1)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
