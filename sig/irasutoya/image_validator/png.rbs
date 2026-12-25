@@ -138,6 +138,7 @@ module Irasutoya
         private def consume_repeated_zeros: (String samples, Integer position) -> void
         private def consume_zero_run: (String samples, Integer position) -> void
         private def consume_average?: (String samples, ?Integer start) -> bool
+        private def consume_average_zero: (String samples, Integer position, Integer cached) -> Integer
         private def zero_run_end: (String bytes, Integer position, Integer cached) -> Integer
         private def consume_average_zeros: (Integer length) -> void
         private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
