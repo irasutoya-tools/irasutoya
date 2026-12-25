@@ -1009,40 +1009,54 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_jpeg_structure?(StringIO.new(bytes + "\xff".b))).to be(false)
     end
 
+    [16_382, 16_383].each do |size|
+      it "consumes the end marker after #{size} bytes of scan data" do
+        scan = scan_buffer(StringIO.new(("a" * size) + "\xff\xd9".b))
+        expect(scan.read_scan).to eq([0xd9, true])
+        expect(scan).to be_eof
+      end
+    end
+
+    it 'reports an immediate end marker without scan data' do
+      scan = scan_buffer(StringIO.new("\xff\xd9".b))
+      expect(scan.read_scan).to eq([0xd9, false])
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'leaves the stream after a split marker and before the next segment' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
     it 'leaves the stream after a marker found inside the chunk' do
       scan = scan_buffer(StringIO.new("\x43\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
-    it 'rejects a scan with only restart markers' do
+    it 'reports no scan data for restart markers alone' do
       scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([0xd9, false])
     end
 
-    it 'rejects a scan truncated after a marker prefix' do
+    it 'reports a missing marker code after a truncated prefix' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([nil, true])
     end
+
     it 'reads the short scans without rereading buffered bytes' do
       bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
@@ -1052,6 +1066,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
 
       expect(valid_jpeg_structure?(file)).to be(true)
+      expected_reads = (bytes.bytesize - 2).fdiv(16 * 1024).ceil
+      expect(file).to have_received(:read).exactly(expected_reads).times
       expect(bytes_read).to be <= bytes.bytesize
     end
 
@@ -1419,6 +1435,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(true)
       rows.setbyte(-1, 255)
       expect(valid_image?(indexed_png(1, 4, rows, interlace: 1))).to be(false)
+    end
+
+    it 'retains isolated Average zeros for Up without searching for runs at every inflater split' do
+      validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+      average = [3] + ([1, 0, 0] * 6)
+      [1, 2].product([255, 1]).each do |count, residual|
+        rows = ((average * count) + [2] + ([255, 0, 0] * 5) + [residual, 0, 0]).pack('C*')
+        (1...rows.bytesize).each do |split|
+          indexed = validator.new([[19, count + 1, 18]], 8, 2)
+          expect(indexed).not_to receive(:zero_run_end)
+          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+          expect(valid).to eq(residual == 255)
+        end
+      end
+    end
+
+    it 'rejects an invalid Average index immediately after an isolated zero' do
+      rows = [3] + ([1, 0, 0] * 5) + [2]
+      expect(valid_image?(indexed_png(16, 1, rows.pack('C*')))).to be(false)
     end
 
     it 'batches Average zeros across inflater chunks on first and subsequent rows' do
