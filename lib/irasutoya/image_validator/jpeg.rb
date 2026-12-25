@@ -284,11 +284,16 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
-          return read_quantization_tables(buffer, length - 2) if marker == 0xdb
-          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
-          return buffer.read_comments(length - 2) if marker == 0xfe
+          read_segment_payload(buffer, marker, length - 2)
+        end
 
-          buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        def read_segment_payload(buffer, marker, remaining)
+          return read_quantization_tables(buffer, remaining) if marker == 0xdb
+          return read_arithmetic_tables(buffer, remaining) if marker == 0xcc
+          return read_huffman_tables(buffer, remaining) if marker == 0xc4
+          return buffer.read_comments(remaining) if marker == 0xfe
+
+          buffer.read(remaining, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)
@@ -309,6 +314,22 @@ module Irasutoya
           return 64 if (0x00..0x03).cover?(header)
 
           128 if (0x10..0x13).cover?(header)
+        end
+
+        def read_arithmetic_tables(buffer, remaining)
+          return if remaining.zero? || remaining.odd?
+
+          (remaining / 2).times do
+            return unless arithmetic_table_valid?(buffer.getbyte, buffer.getbyte)
+          end
+          ''
+        end
+
+        def arithmetic_table_valid?(selector, value)
+          return false unless value
+          return (value & 0x0f) <= (value >> 4) if (0x00..0x03).cover?(selector)
+
+          (0x10..0x13).cover?(selector) && value.between?(1, 63)
         end
 
         def read_huffman_tables(buffer, remaining)
