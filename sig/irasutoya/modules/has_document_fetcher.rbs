@@ -3,7 +3,6 @@ module Irasutoya
     module HasDocumentFetcher
       extend DualLevel::ClassMethods
 
-      FETCH_TIMEOUT: Integer
       MAX_HTML_BYTES: Integer
 
       def self.missing_post_status?: (String) -> bool
@@ -12,14 +11,8 @@ module Irasutoya
 
       def self.trusted_request_url: (String) -> String?
 
-      def self.with_fetch_timeout: [A] () { (Float) -> A } -> A
-
       module Methods
         def fetch_page_and_parse: (String, ?uri: URI::Generic?) -> untyped
-
-        private
-
-        def with_fetch_timeout: [A] () { (Float) -> A } -> A
       end
 
       class HttpDocument

@@ -5,8 +5,9 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.gif_global_color_table_entries: (BlockBuffer file, String screen) -> Integer?
       private def self.gif_blocks_valid?: (BlockBuffer file, Integer width, Integer height, Integer global_entries) -> bool
-      private def self.next_gif_block: (BlockBuffer file) -> Integer?
-      private def self.gif_extension_valid?: (BlockBuffer file, Integer? label, bool pending_control) -> bool
+      private def self.next_gif_block: (BlockBuffer file, Integer global_entries) -> Integer?
+      private def self.gif_extension_valid?: (BlockBuffer file, Integer? label, bool pending_control, Integer global_entries) -> bool
+      private def self.gif_plain_text_header_valid?: (BlockBuffer file, Integer global_entries) -> bool
       private def self.gif_graphic_control_valid?: (BlockBuffer file) -> bool
       private def self.gif_fixed_header_valid?: (BlockBuffer file, Integer size) -> bool
       private def self.gif_image_valid?: (BlockBuffer file, Integer screen_width, Integer screen_height, Integer global_entries, AnimationBudget budget) -> bool
@@ -24,10 +25,13 @@ module Irasutoya
         def read: (Integer size) -> String?
         def sub_blocks_valid?: (?GifLzwValidator? validator) -> bool
         def skip?: (Integer size) -> bool
+        def block_marker: () -> Integer?
         def eof?: () -> bool
       end
 
       class GifLzwValidator
+        CLEAR_BATCHES: Hash[Integer, Array[String]]
+
         @minimum_width: Integer
         @remaining_pixels: Integer
         @palette_entries: Integer
@@ -44,6 +48,7 @@ module Irasutoya
         def initialize: (Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
         def consume_block?: (String buffer, Integer offset, Integer limit) -> bool
         def complete?: -> bool
+        private def skip_clear_batches: (String buffer, Integer offset, Integer limit) -> Integer
         private def consume_pending_codes?: -> bool
         private def reset_dictionary: -> void
         private def read_code: -> Integer?
