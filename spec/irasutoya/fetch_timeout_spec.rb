@@ -10,7 +10,7 @@ RSpec.describe 'Illustration fetch deadlines' do
   let(:trusted_url) { 'https://www.irasutoya.com' }
 
   before do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
     allow(Timeout).to receive(:timeout).and_call_original
     allow(Net::HTTP).to receive(:new).and_call_original
     allow(Net::HTTP).to receive(:new).with('www.irasutoya.com', 443, any_args).and_wrap_original do |new_http, *|
@@ -153,13 +153,13 @@ RSpec.describe 'Illustration fetch deadlines' do
   end
 
   it 'passes the original monotonic deadline to nested fetches' do
-    fetcher = Irasutoya::Modules::HasDocumentFetcher
+    fetch_deadline = Irasutoya.const_get(:FetchDeadline)
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
-    fetcher.with_fetch_timeout do |deadline|
+    fetch_deadline.with_timeout do |deadline|
       expect(deadline).to be >= started_at + 0.5
       2.times do
-        expect(fetcher.with_fetch_timeout { |nested_deadline| nested_deadline }).to eq(deadline)
+        expect(fetch_deadline.with_timeout { |nested_deadline| nested_deadline }).to eq(deadline)
       end
     end
     expect(Timeout).to have_received(:timeout).with(0.5, Irasutoya.const_get(:FetchDeadlineExceeded)).once
