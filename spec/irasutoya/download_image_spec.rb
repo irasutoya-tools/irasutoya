@@ -675,6 +675,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { 'foreground' => [2, 1], 'background' => [0, 2] }.each do |field, (foreground, background)|
+    it "rejects a GIF plain text #{field} outside the global color table and preserves the destination" do
+      header = [0, 0, 1, 1, 1, 1, foreground, background].pack('v4C4')
+      body = File.binread('spec/files/images/pixel.gif').insert(19, "\x21\x01\x0c" + header + "\x01A\x00")
+
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   it 'rejects a JPEG that ends after its metadata without a frame and preserves the destination' do
     jpeg = File.binread('spec/files/images/pixel.jpeg')
     body = jpeg.byteslice(0, jpeg.index("\xff\xc0".b))

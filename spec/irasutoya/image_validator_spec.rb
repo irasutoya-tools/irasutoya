@@ -479,6 +479,27 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'GIF plain text colors' do
+    let(:gif) { File.binread('spec/files/images/pixel.gif') }
+    let(:plain_text) { "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, 2, 0].pack('v4C4') + "\x01A\x00" }
+
+    it 'rejects a color present only in the local table of the preceding image' do
+      gif.setbyte(66, 0x81)
+      gif.insert(67, "\0" * 12)
+
+      expect(valid_image?(gif.insert(-2, plain_text))).to be(false)
+    end
+
+    it 'skips color checks when there is no global table' do
+      gif.setbyte(66, 0x80)
+      gif.insert(67, gif.byteslice(13, 6))
+      gif.setbyte(10, 0)
+      gif.slice!(13, 6)
+
+      expect(valid_image?(gif.insert(-2, plain_text))).to be(true)
+    end
+  end
+
   describe 'GIF block buffering' do
     let(:header) { 'GIF89a' + [1, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6) }
     let(:frame) { ',' + [0, 0, 1, 1, 0, 2].pack('v4C2') + "\x02\x44\x01\x00;" }
