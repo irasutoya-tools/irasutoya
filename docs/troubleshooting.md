@@ -52,15 +52,25 @@ embedded credentials. If you already have a search result, pass its `show_url`
 or call `fetch_irasuto` on it directly. A page that loads without a post title
 or an image URL also raises `ArgumentError`.
 
-## Why did `from_url` report `Invalid Location URI`?
+## Why did `from_url` fail after a redirect?
 
 **Unreleased.** In the [development version](../README.md#install-the-development-version),
-a valid post URL can raise `OpenURI::HTTPError` with a message such as
-`302 Found (Invalid Location URI)`. The server sent a redirect with a missing,
-blank, or malformed `Location` header. The gem stops before following it.
+even a valid post URL can lead to a redirect error. Check the exception message
+to see why the gem stopped.
 
-If you rescue the exception as `error`, inspect `error.io.status` for the
-redirect status and `error.io.meta['location']` for the header value, if present.
+- `Invalid Location URI` (`OpenURI::HTTPError`) means the redirect had a missing,
+  blank, or malformed `Location` header. If you rescue the exception as `error`,
+  inspect `error.io.status` for the redirect status and `error.io.meta['location']`
+  for the header value, if present.
+- `Untrusted Irasutoya page URL` (`ArgumentError`) can refer to a redirect target.
+  Each target must resolve to an HTTP or HTTPS URL on `www.irasutoya.com` with
+  the default port and no embedded credentials.
+- `Irasutoya page redirect cycle detected` (`IOError`) means a redirect points
+  back to a page already requested. Changing only the URL fragment (such as
+  `#top`) still counts as a repeat.
+- `Too many Irasutoya page redirects` (`IOError`) means the server sent another
+  redirect after the gem had already followed 10.
+
 Try searching for the illustration again and calling `fetch_irasuto` on the
 matching result to use the site's current post URL.
 
