@@ -853,6 +853,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'checks the quantization table selector of every frame component without TurboJPEG' do
@@ -925,6 +926,32 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       before = GC.stat(:total_allocated_objects)
       expect(described_class.valid?(file, bytes.bytesize)).to be(true)
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    (1..3).each do |split|
+      it "batches empty comments split after byte #{split} at a chunk boundary" do
+        comments = ("\xff".b * (4 - split)) + (empty_comment * 10_000)
+        bytes = frame.dup.insert(2, comments) + scan_header + "\x11\xff\xd9".b
+        allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(3).times
+      end
+    end
+
+    it 'respects comment payloads containing markers between runs of empty comments after scan data' do
+      comments = empty_comment * 10
+      payload = empty_comment + "\xff\xd9".b
+      comment = "\xff\xfe".b + [payload.bytesize + 2].pack('n') + payload
+      bytes = frame + scan_header + "\x11".b + comments + comment + comments + "\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects truncated or invalid comment lengths after empty comments' do
+      prefix = frame + scan_header + "\x11".b + (empty_comment * 10) + "\xff\xfe".b
+      ["".b, "\x00".b, "\x00\x00\xff\xd9".b, "\x00\x01\xff\xd9".b].each do |suffix|
+        expect(valid_jpeg_structure?(StringIO.new(prefix + suffix))).to be(false)
+      end
     end
 
     it 'skips a comment spanning multiple chunks and resumes at the next marker' do
