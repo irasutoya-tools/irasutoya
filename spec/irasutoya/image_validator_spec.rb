@@ -820,8 +820,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
-    it 'accepts a DRI segment with a two-byte interval' do
-      expect(valid_image?(jpeg.insert(2, [0xffdd, 4, 4].pack('nnn')))).to be(true)
+    [0, 4, 6].each do |interval|
+      it "accepts restart interval #{interval}" do
+        expect(valid_image?(jpeg.insert(33, [0xffdd, 4, interval].pack('nnn')))).to be(true)
+      end
+    end
+
+    it 'rejects a partial MCU row even when no restart marker is due' do
+      expect(valid_image?(jpeg.insert(33, [0xffdd, 4, 5].pack('nnn')))).to be(false)
+    end
+
+    it 'checks the active interval against each scan and honors a replacement DRI' do
+      frame = [0xffc3, 17, 8, 1, 5, 3, 1, 0x31, 0, 2, 0x21, 0, 3, 0x11, 0].pack('nnCnnC*')
+      interleaved = [0xffda, 10, 2, 1, 0, 3, 0, 1, 0, 0, 0x7f].pack('nnC*')
+      single = [0xffda, 8, 1, 2, 0, 1, 0, 0, 0x7f, 0xff, 0xd9].pack('nnC*')
+      # The interleaved row has ceil(5 / 3) MCUs, component 2 has ceil(5 * 2 / 3).
+      prefix = jpeg.byteslice(0, 20) + [0xffdd, 4, 2].pack('nnn') + frame + interleaved
+      expect(valid_image?(prefix + single)).to be(false)
+      expect(valid_image?(prefix + [0xffdd, 4, 4].pack('nnn') + single)).to be(true)
     end
   end
 

@@ -32,7 +32,9 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @horizontal_sampling: Hash[Integer, Integer]
+        @lossless_width: Integer?
+        attr_writer restart_interval: Integer
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool
@@ -43,8 +45,11 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
-        private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
+        private def restart_aligned?: (Array[Integer] selectors) -> bool
+        private def frame_sampling: (Integer marker, String segment) -> Hash[Integer, Integer]?
+        private def record_first_frame: (Integer marker, String segment) -> void
+        private def scan_selectors: (String segment, Integer components) -> Array[Integer]
+        private def valid_frame_width: (Integer marker, String segment) -> Integer?
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
       end
 
