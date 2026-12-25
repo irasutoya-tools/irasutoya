@@ -3,6 +3,7 @@ module Irasutoya
     module Jpeg
       SCAN_MARKER: Regexp
       RESTART_MARKERS: Regexp
+      DHP: Integer
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
@@ -32,6 +33,7 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
+        @hierarchical: bool
         @component_ids: Array[Integer]
         @frame_marker: Integer?
         @first_marker: Integer?
@@ -42,8 +44,10 @@ module Irasutoya
         def scan_seen?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
+        def accept_hierarchy?: (String segment) -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def frame_allowed?: () -> bool
         private def valid_component_ids?: (String segment, Integer components) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
@@ -57,6 +61,7 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
+      private def self.scan_following_marker: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?

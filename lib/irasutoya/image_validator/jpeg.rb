@@ -9,9 +9,10 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      DHP = 0xde
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
+      private_constant :DECODER, :DHP, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
         def initialize(file)
@@ -148,6 +149,7 @@ module Irasutoya
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         def initialize
+          @hierarchical = false
           @component_ids = []
           @frame_marker = nil
           @first_marker = nil
@@ -167,8 +169,14 @@ module Irasutoya
           [0xc0, 0xc1, 0xc2].include?(@first_marker)
         end
 
+        def accept_hierarchy?(segment)
+          return false if @first_marker || @hierarchical
+
+          @hierarchical = jpeg_frame_valid?(DHP, segment)
+        end
+
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless frame_allowed?
           return false unless jpeg_frame_valid?(marker, segment)
 
           ids = frame_component_ids(marker, segment)
@@ -193,6 +201,10 @@ module Irasutoya
         end
 
         private
+
+        def frame_allowed?
+          @component_ids.empty? || (@hierarchical && @scan_seen)
+        end
 
         def valid_component_ids?(segment, components)
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
@@ -232,7 +244,7 @@ module Irasutoya
 
         def jpeg_precision_valid?(marker, precision)
           return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if LOSSLESS_MARKERS.include?(marker)
+          return precision.between?(2, 16) if marker == DHP || LOSSLESS_MARKERS.include?(marker)
 
           [8, 12].include?(precision)
         end
@@ -269,11 +281,16 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)
+          return nil if marker == DHP && !state.accept_hierarchy?(segment)
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
           return unless state.accept_scan?(segment)
 
+          scan_following_marker(buffer)
+        end
+
+        def scan_following_marker(buffer)
           next_marker, has_data = buffer.read_scan
           next_marker if has_data
         end
@@ -288,7 +305,7 @@ module Irasutoya
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
           return buffer.read_comments(length - 2) if marker == 0xfe
 
-          buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+          buffer.read(length - 2, capture: [DHP, 0xda].include?(marker) || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)

@@ -825,13 +825,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+    let(:hierarchy) { "\xff\xde".b + jpeg.byteslice(22, 11) }
 
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
 
+    it 'rejects a second complete frame after the first scan' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20...-2)))).to be(false)
+    end
+
+    it 'rejects an empty or repeated hierarchy declaration' do
+      expect(valid_image?(jpeg.dup.insert(20, "\xff\xde\x00\x02".b))).to be(false)
+      expect(valid_image?(jpeg.insert(20, hierarchy * 2))).to be(false)
+    end
+
+    it 'allows a differential frame only when the hierarchy is declared before the first frame' do
+      differential = "\xff\xc7".b + jpeg.byteslice(22...-2)
+
+      expect(valid_image?(jpeg.dup.insert(-3, hierarchy + differential))).to be(false)
+      expect(valid_image?(jpeg.insert(-3, differential).insert(20, hierarchy))).to be(true)
+    end
+
     it 'requires a scan in the final frame even after an earlier scan' do
-      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20, 13)))).to be(false)
+      header = jpeg.byteslice(20, 13)
+      expect(valid_image?(jpeg.insert(20, hierarchy).insert(-3, header))).to be(false)
     end
 
     [2, 3, 5].each do |length|
@@ -955,6 +973,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects invalid precision in a later baseline frame' do
       later_frame = frame.byteslice(2..)
+      frame.insert(2, "\xff\xde".b + frame.byteslice(4..))
       later_frame.setbyte(4, 12)
       bytes = frame + scan_header + "\x11".b + later_frame + scan_header + "\x11\xff\xd9".b
       expect(jpeg.const_get(:DECODER)).not_to receive(:available?)
