@@ -146,10 +146,10 @@ RSpec.describe 'HTTP session pool' do
       _, held, _ = start_request(direct_key)
       expect(held.pop(timeout: 2)).to be_a(session_class)
 
-      fetcher = Irasutoya::Modules::HasDocumentFetcher
-      stub_const("#{fetcher}::FETCH_TIMEOUT", 0.1)
+      fetch_deadline = Irasutoya.const_get(:FetchDeadline)
+      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.1)
       expect do
-        fetcher.with_fetch_timeout { pool.send(:with_session, proxy_key) { raise 'Unexpected checkout' } }
+        fetch_deadline.with_timeout { pool.send(:with_session, proxy_key) { raise 'Unexpected checkout' } }
       end.to raise_error(Timeout::Error)
     end
   end

@@ -1976,14 +1976,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   end
 
   it 'preserves the destination and removes the temporary file when the fetch deadline expires' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     expect_failed_download('Transfer-Encoding: chunked', "8000\r\n#{'a' * 32_768}", Timeout::Error)
   end
 
   context 'with an empty connection pool and a stalled first address' do
     before do
       stub_const('Irasutoya::HTTP_TRANSPORT', Irasutoya.const_get(:HttpSessionPool).new)
-      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
     end
 
     it 'downloads from the next validated address within the fetch deadline' do
@@ -2023,7 +2023,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   it 'preserves the destination when the deadline expires waiting for another origin to release a session' do
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     self.image_urls = ['https://images.example/image.png']
     allow(Addrinfo).to receive(:getaddrinfo)
       .with('images.example', 443, nil, :STREAM)
