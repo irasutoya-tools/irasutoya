@@ -7,12 +7,13 @@ require_relative 'lossless_scan'
 module Irasutoya
   module ImageValidator
     module Jpeg
+      SCAN_MARKER = /\G(?:[^\xff]++|\xff++\x00)*+\K\xff++/n
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
-      SCAN_MARKER = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
+      SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
+      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
       class ScanBuffer
         attr_accessor :restart_interval
@@ -45,14 +46,14 @@ module Irasutoya
           marker
         end
 
-        def read_scan
+        def read_scan(restart_interval: @restart_interval)
           has_data = false
           while scan_chunk
-            has_data = consume_scan_bytes(has_data)
+            has_data = consume_scan_bytes(has_data, restart_interval.positive?)
             next if exhausted?
 
             marker = read_marker
-            next if (0xd0..0xd7).cover?(marker)
+            next if restart_interval.positive? && (0xd0..0xd7).cover?(marker)
             return [marker, has_data] unless marker&.zero?
 
             has_data = true
@@ -113,9 +114,9 @@ module Irasutoya
           true
         end
 
-        def consume_scan_bytes(has_data)
+        def consume_scan_bytes(has_data, restarts)
           start = @offset
-          @offset = @chunk.byteindex(SCAN_MARKER, start) || @chunk.bytesize
+          @offset = @chunk.byteindex(restarts ? SCAN_MARKER_WITH_RESTARTS : SCAN_MARKER, start) || @chunk.bytesize
           has_data || !RESTART_MARKERS.match?(@chunk.byteslice(start...@offset).to_s)
         end
 

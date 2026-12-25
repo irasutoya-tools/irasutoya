@@ -2,6 +2,7 @@ module Irasutoya
   module ImageValidator
     module Jpeg
       SCAN_MARKER: Regexp
+      SCAN_MARKER_WITH_RESTARTS: Regexp
       RESTART_MARKERS: Regexp
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
@@ -18,14 +19,14 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def getbyte: () -> Integer?
         def read_marker: () -> Integer?
-        def read_scan: () -> [Integer?, bool]
+        def read_scan: (?restart_interval: Integer) -> [Integer?, bool]
         def read: (Integer length, ?capture: bool) -> String?
         def read_huffman_table: (Integer remaining) -> Integer?
         def read_comments: (Integer size) -> String?
         def eof?: () -> bool
         private def huffman_table: (Integer? selector) -> String?
         private def append_bytes?: (String table, Integer length) -> bool
-        private def consume_scan_bytes: (bool has_data) -> bool
+        private def consume_scan_bytes: (bool has_data, bool restarts) -> bool
         private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
         private def exhausted?: () -> bool
