@@ -12,9 +12,16 @@ a page beyond the last result returns an empty array. To browse results without 
 ## Why is the thumbnail URL missing?
 
 **Unreleased.** `thumbnail_url` requires the [development version](../README.md#install-the-development-version).
-Some listing cards have no usable thumbnail. When `link.thumbnail_url` is
-`nil`, load the detail page with `link.fetch_irasuto` and use the returned
-illustration's `image_url`.
+Whether a link has a thumbnail depends on where it came from.
+
+- Search and category results include a thumbnail URL only when the listing
+  card contains a usable one.
+- `Irasuto.recent` and `Irasuto.each_published_between` build links from the
+  posts feed and always leave `thumbnail_url` set to `nil`.
+
+To fall back to the first image, use
+`link.thumbnail_url || link.fetch_irasuto.image_url`. This fetches the detail
+page only when the thumbnail is missing.
 
 ## Why did a search raise `Timeout::Error`?
 
