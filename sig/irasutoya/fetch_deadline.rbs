@@ -3,6 +3,8 @@ module Irasutoya
   end
 
   module FetchDeadline
-    def self.with_timeout: [A] (Numeric) { (Float) -> A } -> A
+    DEFAULT_TIMEOUT: Integer
+
+    def self.with_timeout: [A] (?Numeric) { (Float) -> A } -> A
   end
 end

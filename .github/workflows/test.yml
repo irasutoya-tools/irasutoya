@@ -11,16 +11,25 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-24.04
+    env:
+      ACTIONLINT_VERSION: '1.7.12'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache actionlint archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/actionlint.tar.gz
+          key: actionlint-${{ runner.os }}-${{ runner.arch }}-${{ env.ACTIONLINT_VERSION }}
       - name: Lint GitHub Actions workflows
         run: |
-          version=1.7.12
           archive="$RUNNER_TEMP/actionlint.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
-            "https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}_linux_amd64.tar.gz"
+          if [ ! -f "$archive" ]; then
+            version="$ACTIONLINT_VERSION"
+            curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+              "https://github.com/rhysd/actionlint/releases/download/v$version/actionlint_${version}_linux_amd64.tar.gz"
+          fi
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint"
@@ -139,7 +148,7 @@ jobs:
       - name: Test inherited staging ACLs
         run: |
           sudo -n -u nobody /usr/bin/true
-          bundle exec rspec spec/irasutoya/macos_download_image_spec.rb
+          bundle exec rspec spec/irasutoya/macos_download_image_spec.rb spec/irasutoya/macos_staging_acl_spec.rb
 
   windows-download:
     runs-on: windows-latest

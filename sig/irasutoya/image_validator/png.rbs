@@ -128,6 +128,7 @@ module Irasutoya
         def initialize: (Array[[Integer, Integer, Integer]] passes, Integer depth, Integer palette_entries) -> void
         def valid_chunk?: (String chunk) -> bool
         private def consume_samples: (String chunk, Integer position) -> Integer?
+        private def consume_short_samples: (String chunk, Integer position) -> Integer?
         private def consume_row_start: (String chunk, Integer position) -> Integer?
         private def consume_short_rows: (String chunk, Integer position) -> Integer?
         private def valid_short_row?: (String chunk, Integer position) -> bool
@@ -137,6 +138,7 @@ module Irasutoya
         private def consume_repeated_zeros: (String samples, Integer position) -> void
         private def consume_zero_run: (String samples, Integer position) -> void
         private def consume_average?: (String samples, ?Integer start) -> bool
+        private def consume_average_zero: (String samples, Integer position, Integer cached) -> Integer
         private def zero_run_end: (String bytes, Integer position, Integer cached) -> Integer
         private def consume_average_zeros: (Integer length) -> void
         private def build_sample_tables: (Integer depth, Integer palette_entries) -> Array[Array[bool]]
