@@ -50,6 +50,7 @@ module Irasutoya
         private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
+        private def valid_sampling_factors?: (Integer sampling) -> bool
       end
 
       def self.matches?: (String header) -> bool

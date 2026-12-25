@@ -211,6 +211,7 @@ module Irasutoya
 
         def frame_component_ids(marker, segment)
           (6...segment.bytesize).step(3).map do |offset|
+            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
             segment.getbyte(offset).to_i
@@ -223,6 +224,10 @@ module Irasutoya
           precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
           jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def valid_sampling_factors?(sampling)
+          (sampling >> 4).between?(1, 4) && (sampling & 0x0f).between?(1, 4)
         end
 
         def jpeg_precision_valid?(marker, precision)
