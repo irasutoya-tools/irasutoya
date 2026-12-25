@@ -1009,40 +1009,54 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_jpeg_structure?(StringIO.new(bytes + "\xff".b))).to be(false)
     end
 
+    [16_382, 16_383].each do |size|
+      it "consumes the end marker after #{size} bytes of scan data" do
+        scan = scan_buffer(StringIO.new(("a" * size) + "\xff\xd9".b))
+        expect(scan.read_scan).to eq([0xd9, true])
+        expect(scan).to be_eof
+      end
+    end
+
+    it 'reports an immediate end marker without scan data' do
+      scan = scan_buffer(StringIO.new("\xff\xd9".b))
+      expect(scan.read_scan).to eq([0xd9, false])
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xd9)
+      expect(scan.read_scan).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
     it 'leaves the stream after a split marker and before the next segment' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
     it 'leaves the stream after a marker found inside the chunk' do
       scan = scan_buffer(StringIO.new("\x43\xff\xda\x00\x08".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to eq(0xda)
+      expect(scan.read_scan).to eq([0xda, true])
       expect(scan.read(2)).to eq("\x00\x08".b)
     end
 
-    it 'rejects a scan with only restart markers' do
+    it 'reports no scan data for restart markers alone' do
       scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([0xd9, false])
     end
 
-    it 'rejects a scan truncated after a marker prefix' do
+    it 'reports a missing marker code after a truncated prefix' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff".b))
-      expect(jpeg.send(:read_jpeg_scan, scan)).to be_nil
+      expect(scan.read_scan).to eq([nil, true])
     end
+
     it 'reads the short scans without rereading buffered bytes' do
       bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
@@ -1052,6 +1066,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
 
       expect(valid_jpeg_structure?(file)).to be(true)
+      expected_reads = (bytes.bytesize - 2).fdiv(16 * 1024).ceil
+      expect(file).to have_received(:read).exactly(expected_reads).times
       expect(bytes_read).to be <= bytes.bytesize
     end
 
