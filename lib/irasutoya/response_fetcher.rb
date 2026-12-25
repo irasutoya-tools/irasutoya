@@ -32,14 +32,15 @@ module Irasutoya
     MAX_REDIRECTS = 64
 
     def self.get(url, max_bytes:, follow_redirects: true)
-      fetch(url, follow_redirects, public_only: false) { |http, reply| read_body(http, reply, max_bytes) }
+      fetch(url, follow_redirects, public_only: false) do |http, reply|
+        [read_body(http, reply, max_bytes), reply['content-type']]
+      end
     end
 
     def self.stream(url, max_bytes:, deadline: nil, &)
-      bytes, = fetch(url, true, public_only: true, deadline: deadline) do |http, reply|
+      fetch(url, true, public_only: true, deadline: deadline) do |http, reply|
         HTTP_TRANSPORT.stream_body(http, reply, max_bytes, &)
       end
-      bytes
     end
 
     def self.read_body(http, response, max_bytes)
@@ -53,8 +54,7 @@ module Irasutoya
 
       RedirectFollower.follow(uri, MAX_REDIRECTS) do |current|
         ip_addresses = ImageDestination.resolve(current) if public_only
-        result = request(current, follow_redirects, ip_addresses, deadline, &)
-        result.is_a?(Array) ? result : RedirectFollower::Redirect.new(redirect_uri(current, result))
+        request(current, follow_redirects, ip_addresses, deadline, &)
       end
     end
     private_class_method :fetch
@@ -88,18 +88,19 @@ module Irasutoya
     private_class_method :connection_deadline
 
     def self.request_at(uri, follow_redirects, ip_address, deadline = nil)
-      body = Array.new(1)
+      # @type var results: Array[Result]
+      results = []
       response = HTTP_TRANSPORT.request(uri, ip_address: ip_address, connect_deadline: deadline) do |http, reply|
         if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(reply.code)
-          next HTTP_TRANSPORT.complete_empty_response(reply) { return redirect_location(reply) }
+          next HTTP_TRANSPORT.complete_empty_response(reply) { return redirect(uri, reply) }
         end
 
         validate_response(reply)
-        body[0] = yield http, reply
+        results << yield(http, reply)
       end
-      return redirect_location(response) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(response.code)
+      return redirect(uri, response) if follow_redirects && RedirectFollower::REDIRECT_CODES.include?(response.code)
 
-      [body.first || raise(IOError, 'HTTP response body was not read'), response['content-type']]
+      results.fetch(0) { raise IOError, 'HTTP response body was not read' }
     end
     private_class_method :request_at
 
@@ -110,13 +111,13 @@ module Irasutoya
     end
     private_class_method :validate_response
 
-    def self.redirect_location(reply)
+    def self.redirect(uri, reply)
       location = reply['location']
-      return location unless location.nil? || location.strip.empty?
+      return RedirectFollower::Redirect.new(redirect_uri(uri, location)) unless location.nil? || location.strip.empty?
 
       raise IOError, "HTTP redirect (#{reply.code}) with missing or blank Location header"
     end
-    private_class_method :redirect_location
+    private_class_method :redirect
 
     # Allows any HTTP(S) host but rejects an https -> http scheme downgrade. HttpDocument applies
     # a stricter, trusted-host-only policy instead; see Modules::HasDocumentFetcher::HttpDocument.

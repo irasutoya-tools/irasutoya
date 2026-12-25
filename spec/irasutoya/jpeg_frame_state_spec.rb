@@ -6,8 +6,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   let(:frame) { [8, 1, 1, 1, 7, 17, 0].pack('CnnC*') }
   let(:scan) { [1, 7, 0, 0, 63, 0].pack('C*') }
 
-  def define_tables
-    payload = [0, 1, 0x10, 1].pack('CCx16CCx16')
+  def define_tables(id = 0)
+    payload = [id, 1, 0x10 | id, 1].pack('CCx16CCx16')
     buffer = Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:ScanBuffer).new(StringIO.new(payload))
     state.tables.read(buffer, payload.bytesize)
   end
@@ -23,6 +23,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.scan_seen?).to be(false)
     expect(state.accept_scan?(scan)).to be(true)
     expect(state.scan_seen?).to be(true)
+  end
+
+  it 'applies the latest frame limits before recording a scan' do
+    define_tables(2)
+    scan.setbyte(2, 0x22)
+    expect(state.accept_frame?(0xc1, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(true)
+    expect(state.accept_frame?(0xc0, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(false)
+    expect(state.scan_seen?).to be(false)
+    expect(state.accept_frame?(0xc1, frame)).to be(false)
   end
 
   it 'checks frame size and component count before accepting selectors' do

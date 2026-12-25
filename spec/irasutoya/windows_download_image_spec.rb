@@ -111,6 +111,19 @@ RSpec.describe 'Image downloads on native Windows' do
   end
 
   { 5 => '5', 0 => 'unavailable' }.each do |code, detail|
+    it "reports Windows error #{detail} when volume information fails with saved error #{code}" do
+      require 'irasutoya/windows_image_staging'
+      access = Irasutoya.const_get(:WindowsStagingAccess, false)
+      allow(access).to receive(:volume_information).and_return(0)
+      allow(FFI).to receive(:errno).and_return(code)
+      expect(Irasutoya::ResponseFetcher).not_to receive(:stream)
+
+      expect do
+        illustration.download_image(@destination)
+      end.to raise_error(IOError, "Could not check image staging volume (Windows error #{detail})")
+      expect(Dir.children(@directory)).to be_empty
+    end
+
     it "reports Windows error #{detail} when staging removal fails with saved error #{code}" do
       require 'irasutoya/windows_image_staging'
       staging = Irasutoya.const_get(:WindowsImageStaging, false)

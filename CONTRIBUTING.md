@@ -63,6 +63,7 @@ gem build --strict irasutoya.gemspec
 ```
 
 `bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint and Security cops across the repository, including `.github/scripts`.
+It also checks that the minimum Ruby version in `irasutoya.gemspec` matches `TargetRubyVersion` in `.rubocop.yml`.
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 `bundle exec steep check --jobs=2` also fails on Ruby syntax errors and unexpected errors during type checking.
