@@ -23,7 +23,7 @@ module Irasutoya
         end
 
         def scan_chunk
-          return @chunk if @offset < @chunk.bytesize
+          return @chunk unless exhausted?
 
           @offset = 0
           @chunk = @file.read(16 * 1024).to_s
@@ -61,10 +61,6 @@ module Irasutoya
           return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
 
           length if length >= 2
-        end
-
-        def skip_empty_comments(length)
-          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if length == 2
         end
 
         def read(length, capture: true)
@@ -108,7 +104,7 @@ module Irasutoya
         end
 
         def eof?
-          @offset == @chunk.bytesize && @file.eof?
+          exhausted? && @file.eof?
         end
 
         private
@@ -139,6 +135,10 @@ module Irasutoya
           return 64 if (0x00..0x03).cover?(header)
 
           128 if (0x10..0x13).cover?(header)
+        end
+
+        def exhausted?
+          @offset == @chunk.bytesize
         end
       end
       private_constant :ScanBuffer
@@ -260,9 +260,18 @@ module Irasutoya
 
           return buffer.read_quantization_tables(length - 2) if marker == 0xdb
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+          return read_comments(buffer, length - 2) if marker == 0xfe
 
-          buffer.skip_empty_comments(length) if marker == 0xfe
           buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_comments(buffer, size)
+          return buffer.read(size, capture: false) if size.positive?
+
+          # Leave split comments and comments with payloads for the segment parser.
+          chunk = buffer.scan_chunk
+          buffer.offset = chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, buffer.offset) || buffer.offset if chunk
+          ''
         end
 
         def read_huffman_tables(buffer, remaining)
