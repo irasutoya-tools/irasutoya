@@ -825,6 +825,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+    let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
@@ -839,6 +840,19 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         segment = [0xffdd, length].pack('nn') + ("\0" * (length - 2))
         expect(valid_image?(jpeg.insert(2, segment))).to be(false)
       end
+    end
+
+    it 'rejects a restart marker without a DRI segment' do
+      expect(valid_image?(jpeg.insert(68, "\xff\xd0".b))).to be(false)
+    end
+
+    it 'accepts a lossless scan with a restart interval of one row' do
+      expect(valid_image?(restart_jpeg)).to be(true)
+    end
+
+    it 'disables a previously defined interval when a zero DRI precedes the scan' do
+      restart_jpeg.insert(restart_jpeg.index("\xff\xda".b), [0xffdd, 4, 0].pack('nnn'))
+      expect(valid_image?(restart_jpeg)).to be(false)
     end
 
     it 'accepts a DRI segment with a two-byte interval' do
@@ -959,6 +973,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
       bytes.setbyte(offset, 0x30)
       expect(valid_image?(bytes)).to be(true)
+      bytes.setbyte(offset, 0x40)
+      expect(valid_image?(bytes)).to be(false)
       bytes.setbyte(offset, 0x31)
       expect(valid_image?(bytes)).to be(false)
     end
@@ -1122,13 +1138,19 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'counts a stuffed byte split across chunks as scan data' do
       restarts = "\xff\xd0".b * ((8 * 1024) - 1)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
-      expect(scan.read_scan).to eq([0xd9, true])
+      expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
+    end
+
+    it 'rejects a split restart marker without a DRI segment' do
+      header = frame + scan_header
+      bytes = header + ("a" * (16_383 - header.bytesize + 2)) + "\xff\xd0\x43\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
       scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
-      expect(scan.read_scan).to eq([0xd9, true])
+      expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
     end
 
@@ -1146,7 +1168,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'reports no scan data for restart markers alone' do
       scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
-      expect(scan.read_scan).to eq([0xd9, false])
+      expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, false])
     end
 
     it 'reports a missing marker code after a truncated prefix' do
