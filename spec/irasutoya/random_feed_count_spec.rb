@@ -149,7 +149,7 @@ RSpec.describe Irasutoya::Irasuto, 'concurrent random feed counts' do
   end
 
   it 'allows a later refresh when the count request exceeds its deadline' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.1)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.1)
     block_count_request { [feed, nil] }
 
     expect(result(start_refresh)).to be_a(Timeout::Error)
@@ -171,7 +171,7 @@ RSpec.describe Irasutoya::Irasuto, 'concurrent random feed counts' do
     expect(result(leader)).to be_a(Timeout::Error)
     pop(@count_requests)
 
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.1)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.1)
     expect(result(start_worker)).to be_a(Timeout::Error)
 
     @release_count << nil
@@ -182,7 +182,7 @@ RSpec.describe Irasutoya::Irasuto, 'concurrent random feed counts' do
   it 'lets a waiting caller reach its own deadline without cancelling the refresh' do
     block_count_request { [feed, nil] }
     leader = start_refresh
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.1)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.1)
 
     expect(result(start_worker)).to be_a(Timeout::Error)
     expect(@count_requests).to be_empty

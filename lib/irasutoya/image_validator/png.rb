@@ -629,13 +629,23 @@ module Irasutoya
           zero_end = 0
           while (byte = samples.getbyte(@offset - start))
             if byte.zero? && @left.zero? && @previous.getbyte(@offset - 1).to_i.zero?
-              zero_end = zero_run_end(samples, @offset - start, zero_end)
-              consume_average_zeros(start + zero_end - @offset)
+              zero_end = consume_average_zero(samples, @offset - start, zero_end)
             else
               return false unless consume_filtered_byte?(byte)
             end
           end
           true
+        end
+
+        def consume_average_zero(samples, position, cached)
+          if samples.getbyte(position + 1)&.zero?
+            cached = zero_run_end(samples, position, cached)
+            consume_average_zeros(cached - position)
+          else
+            @previous << 0 if @rows > 1 && @offset > @previous.bytesize
+            @offset += 1
+          end
+          cached
         end
 
         # Cache both run ends so interruptions in one row never rescan the other.

@@ -14,20 +14,10 @@ module Irasutoya
       private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :RESTART_MARKERS
 
       class ScanBuffer
-        attr_accessor :offset
-
         def initialize(file)
           @file = file
           @chunk = ''.b
           @offset = 0
-        end
-
-        def scan_chunk
-          return @chunk unless exhausted?
-
-          @offset = 0
-          @chunk = @file.read(16 * 1024).to_s
-          @chunk unless @chunk.empty?
         end
 
         def getbyte
@@ -39,15 +29,28 @@ module Irasutoya
         end
 
         def read_marker
-          marker_code if getbyte == 0xff
-        end
+          return unless getbyte == 0xff
 
-        def marker_code
           marker = getbyte
           marker = code_after_fill if marker == 0xff
           # Group complete TEM markers in this chunk, leaving split prefixes for the next read.
           @offset = @chunk.byteindex(/\G(?:\xff++\x01)*+\K/n, @offset) || @offset if marker == 0x01
           marker
+        end
+
+        def read_scan
+          has_data = false
+          while scan_chunk
+            has_data = consume_scan_bytes(has_data)
+            next if exhausted?
+
+            marker = read_marker
+            next if (0xd0..0xd7).cover?(marker)
+            return [marker, has_data] unless marker&.zero?
+
+            has_data = true
+          end
+          [nil, has_data]
         end
 
         def segment_length(marker)
@@ -66,15 +69,22 @@ module Irasutoya
         def read(length, capture: true)
           payload = ''.b if capture
           while length.positive?
-            chunk = scan_chunk
-            return unless chunk
+            return unless scan_chunk
 
-            size = [length, chunk.bytesize - @offset].min.to_i
-            payload << chunk.byteslice(@offset, size).to_s if payload
+            size = [length, @chunk.bytesize - @offset].min.to_i
+            payload << @chunk.byteslice(@offset, size).to_s if payload
             @offset += size
             length -= size
           end
           payload || ''
+        end
+
+        def read_comments(size)
+          return read(size, capture: false) if size.positive?
+
+          # Leave split comments and comments with payloads for the segment parser.
+          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          ''
         end
 
         def read_huffman_counts
@@ -89,25 +99,25 @@ module Irasutoya
           end
         end
 
-        def read_quantization_tables(remaining)
-          return if remaining.zero?
-
-          while remaining.positive?
-            size = quantization_table_size(getbyte)
-            return unless size
-
-            remaining -= 1 + size
-            return if remaining.negative?
-            return unless read(size, capture: false)
-          end
-          ''
-        end
-
         def eof?
           exhausted? && @file.eof?
         end
 
         private
+
+        def consume_scan_bytes(has_data)
+          start = @offset
+          @offset = @chunk.byteindex(SCAN_MARKER, start) || @chunk.bytesize
+          has_data || !RESTART_MARKERS.match?(@chunk.byteslice(start...@offset).to_s)
+        end
+
+        def scan_chunk
+          return @chunk unless exhausted?
+
+          @offset = 0
+          @chunk = @file.read(16 * 1024).to_s
+          @chunk unless @chunk.empty?
+        end
 
         def code_after_fill
           while (chunk = scan_chunk)
@@ -120,21 +130,12 @@ module Irasutoya
 
         def sum_bytes(index, limit)
           sum = 0
-          while index < limit
-            sum += @chunk.getbyte(index).to_i
-            index += 1
-          end
+          index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
           sum
         end
 
         def segment_marker?(marker)
           (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
-        end
-
-        def quantization_table_size(header)
-          return 64 if (0x00..0x03).cover?(header)
-
-          128 if (0x10..0x13).cover?(header)
         end
 
         def exhausted?
@@ -148,6 +149,7 @@ module Irasutoya
 
         def initialize
           @component_ids = []
+          @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
@@ -173,6 +175,7 @@ module Irasutoya
           return false unless ids
 
           @component_ids = ids
+          @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
@@ -183,16 +186,32 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          return false unless selectors.intersection(@component_ids).size == components
+          return false unless valid_component_ids?(segment, components)
+          return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
         end
 
         private
 
+        def valid_component_ids?(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          selectors.intersection(@component_ids).size == components
+        end
+
+        def valid_scan_tables?(segment, components)
+          components.times.all? { |index| valid_table_selectors?(segment.getbyte(2 + (2 * index)).to_i) }
+        end
+
+        def valid_table_selectors?(selectors)
+          limit = @frame_marker == 0xc0 ? 1 : 3
+          ac_limit = LOSSLESS_MARKERS.include?(@frame_marker) ? 0 : limit
+          (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
+        end
+
         def frame_component_ids(marker, segment)
           (6...segment.bytesize).step(3).map do |offset|
+            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
             segment.getbyte(offset).to_i
@@ -205,6 +224,10 @@ module Irasutoya
           precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
           jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
+        end
+
+        def valid_sampling_factors?(sampling)
+          (sampling >> 4).between?(1, 4) && (sampling & 0x0f).between?(1, 4)
         end
 
         def jpeg_precision_valid?(marker, precision)
@@ -249,7 +272,10 @@ module Irasutoya
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
-          read_jpeg_scan(buffer) if state.accept_scan?(segment)
+          return unless state.accept_scan?(segment)
+
+          next_marker, has_data = buffer.read_scan
+          next_marker if has_data
         end
 
         def read_jpeg_segment(buffer, marker)
@@ -258,11 +284,36 @@ module Irasutoya
           length = buffer.segment_length(marker)
           return unless length
 
-          return buffer.read_quantization_tables(length - 2) if marker == 0xdb
-          return read_arithmetic_tables(buffer, length - 2) if marker == 0xcc
-          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
+          read_segment_payload(buffer, marker, length - 2)
+        end
 
-          buffer.read(length - 2, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        def read_segment_payload(buffer, marker, remaining)
+          return read_quantization_tables(buffer, remaining) if marker == 0xdb
+          return read_arithmetic_tables(buffer, remaining) if marker == 0xcc
+          return read_huffman_tables(buffer, remaining) if marker == 0xc4
+          return buffer.read_comments(remaining) if marker == 0xfe
+
+          buffer.read(remaining, capture: marker == 0xda || jpeg_frame_marker?(marker))
+        end
+
+        def read_quantization_tables(buffer, remaining)
+          return if remaining.zero?
+
+          while remaining.positive?
+            size = quantization_table_size(buffer.getbyte)
+            return unless size
+
+            remaining -= 1 + size
+            return if remaining.negative?
+            return unless buffer.read(size, capture: false)
+          end
+          ''
+        end
+
+        def quantization_table_size(header)
+          return 64 if (0x00..0x03).cover?(header)
+
+          128 if (0x10..0x13).cover?(header)
         end
 
         def read_arithmetic_tables(buffer, remaining)
@@ -302,28 +353,6 @@ module Irasutoya
 
         def jpeg_frame_marker?(marker)
           (0xc0..0xcf).cover?(marker) && !NON_FRAME_MARKERS.include?(marker)
-        end
-
-        def read_jpeg_scan(buffer) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
-          has_data = false
-          while (chunk = buffer.scan_chunk)
-            match = SCAN_MARKER.match(chunk, buffer.offset)
-            boundary = match ? match.begin(0).to_i : chunk.bytesize
-            has_data ||= jpeg_scan_data?(chunk, buffer.offset...boundary)
-            # Consume the prefix before reading a marker code that may extend past this chunk.
-            buffer.offset = match ? boundary + 1 : boundary
-            next unless match
-
-            case (marker = buffer.marker_code)
-            when 0 then has_data = true
-            when 0xd0..0xd7 then next
-            else return has_data ? marker : nil
-            end
-          end
-        end
-
-        def jpeg_scan_data?(chunk, range)
-          !RESTART_MARKERS.match?(chunk.byteslice(range).to_s)
         end
       end
     end
