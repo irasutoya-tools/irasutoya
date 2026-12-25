@@ -1,6 +1,25 @@
 # frozen_string_literal: true
 
+require 'open3'
+require 'rbconfig'
+
 RSpec.describe Irasutoya.const_get(:PageLoader) do
+  it 'runs an injected fetch without loading the HTML fetcher or HTTP transport' do
+    script = <<~RUBY
+      require 'irasutoya/page_loader'
+
+      loader = Irasutoya.const_get(:PageLoader)
+      puts loader.fetch_document('example', fetch: ->(url) { url })
+      abort 'Loaded the HTML fetcher' if defined?(Irasutoya::Modules::HasDocumentFetcher)
+      abort 'Loaded the HTTP transport' if Irasutoya.const_defined?(:HTTP_TRANSPORT)
+    RUBY
+
+    lib = File.expand_path('../../lib', __dir__)
+    output, status = Open3.capture2e(RbConfig.ruby, '-I', lib, '-e', script)
+    expect(status).to be_success, output
+    expect(output).to eq("example\n")
+  end
+
   it 'passes the document and effective URL to an independent detail parser' do
     hide_const('Irasutoya::Modules::HasShowPageParser')
     requested_url = 'https://www.irasutoya.com/post'

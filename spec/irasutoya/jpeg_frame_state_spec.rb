@@ -16,6 +16,28 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.scan_seen?).to be(true)
   end
 
+  it 'applies the latest frame limits before recording a scan' do
+    scan.setbyte(2, 0x22)
+    expect(state.accept_frame?(0xc1, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(true)
+    expect(state.accept_frame?(0xc0, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(false)
+    expect(state.scan_seen?).to be(false)
+    expect(state.accept_frame?(0xc1, frame)).to be(false)
+  end
+
+  it 'requires both row alignment and valid table selectors for a lossless scan' do
+    lossless_scan = [1, 7, 0, 1, 0, 0].pack('C*')
+    expect(state.accept_frame?(0xc3, [8, 1, 2, 1, 7, 17, 0].pack('CnnC*'))).to be(true)
+
+    state.restart_interval = 3
+    expect(state.accept_scan?(lossless_scan)).to be(false)
+    state.restart_interval = 4
+    expect(state.accept_scan?([1, 7, 1, 1, 0, 0].pack('C*'))).to be(false)
+    expect(state.scan_seen?).to be(false)
+    expect(state.accept_scan?(lossless_scan)).to be(true)
+  end
+
   it 'checks frame size and component count before accepting selectors' do
     expect(state.accept_frame?(0xc0, frame.chop)).to be(false)
     expect(state.accept_frame?(0xc0, [8, 1, 1, 0].pack('CnnC'))).to be(false)

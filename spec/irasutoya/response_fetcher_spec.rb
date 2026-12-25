@@ -101,6 +101,47 @@ RSpec.describe Irasutoya::ResponseFetcher do
     end
   end
 
+  { 'gzip' => Zlib.method(:gzip), 'deflate' => Zlib.method(:deflate) }.each do |encoding, compressor|
+    context "with #{encoding} and Content-Range" do
+      let(:body) { 'a' * 1024 }
+      let(:compressed) { compressor.call(body) }
+      let(:headers) do
+        size = compressed.bytesize
+        "Content-Encoding: #{encoding}\r\nContent-Length: #{size}\r\nContent-Range: bytes 0-#{size - 1}/#{size}"
+      end
+
+      it 'decodes a 200 response at the decoded byte limit' do
+        with_response(headers, compressed) do |url|
+          expect(described_class.get(url, max_bytes: body.bytesize)).to eq([body, nil])
+        end
+      end
+
+      it 'rejects a 200 response over the decoded byte limit' do
+        with_response(headers, compressed) do |url|
+          expect { described_class.get(url, max_bytes: body.bytesize - 1) }
+            .to raise_error(Irasutoya::ResponseTooLargeError)
+        end
+      end
+
+      context 'when the compressed body is larger than the decoded body' do
+        let(:body) { 'ok' }
+
+        it 'rejects a 200 response over the encoded byte limit' do
+          with_response(headers, compressed) do |url|
+            expect { described_class.get(url, max_bytes: compressed.bytesize - 1) }
+              .to raise_error(Irasutoya::ResponseTooLargeError)
+          end
+        end
+      end
+
+      it 'rejects an unsolicited 206 response before decoding' do
+        with_response(headers, compressed, status: '206 Partial Content') do |url|
+          expect { described_class.get(url, max_bytes: 1) }.to raise_error(Net::HTTPError, '206 Partial Content')
+        end
+      end
+    end
+  end
+
   it 'rejects a fixed-length deflate response over the encoded limit when decoded bytes fit' do
     compressed = Zlib.deflate('ok')
     headers = "Content-Encoding: deflate\r\nContent-Length: #{compressed.bytesize}"
