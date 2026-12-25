@@ -10,7 +10,6 @@ module Irasutoya
     module HasDocumentFetcher
       include Irasutoya::Modules::DualLevel
 
-      FETCH_TIMEOUT = 10
       MAX_HTML_BYTES = 4 * 1024 * 1024
 
       def self.missing_post_status?(code)
@@ -31,23 +30,13 @@ module Irasutoya
         nil
       end
 
-      def self.with_fetch_timeout(&)
-        FetchDeadline.with_timeout(FETCH_TIMEOUT, &)
-      end
-
       module Methods
         def fetch_page_and_parse(url, uri: nil)
-          with_fetch_timeout do
+          FetchDeadline.with_timeout do
             HTTP_DOCUMENT.open(uri || URI.parse(url)) do |page|
               Nokogiri::HTML.parse(page, page.base_uri.to_s, page.charset { nil })
             end
           end
-        end
-
-        private
-
-        def with_fetch_timeout(&)
-          HasDocumentFetcher.with_fetch_timeout(&)
         end
       end
 
