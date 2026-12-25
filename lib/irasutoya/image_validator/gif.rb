@@ -37,7 +37,7 @@ module Irasutoya
         def gif_blocks_valid?(file, width, height, global_entries)
           budget = AnimationBudget.new
           loop do
-            case next_gif_block(file)
+            case next_gif_block(file, global_entries)
             when 0x2c then return false unless gif_image_valid?(file, width, height, global_entries, budget)
             when 0x3b then return budget.any_frames? && file.eof?
             else return false
@@ -45,11 +45,11 @@ module Irasutoya
           end
         end
 
-        def next_gif_block(file)
+        def next_gif_block(file, global_entries)
           pending_control = false
-          while (marker = file.getbyte) == 0x21
+          while (marker = file.block_marker) == 0x21
             label = file.getbyte
-            return unless gif_extension_valid?(file, label, pending_control)
+            return unless gif_extension_valid?(file, label, pending_control, global_entries)
 
             pending_control = true if label == 0xf9
             pending_control = false if label == 0x01
@@ -57,13 +57,22 @@ module Irasutoya
           marker unless pending_control && marker == 0x3b
         end
 
-        def gif_extension_valid?(file, label, pending_control)
+        def gif_extension_valid?(file, label, pending_control, global_entries)
           case label
           when 0xf9 then !pending_control && gif_graphic_control_valid?(file)
           when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
-          when 0x01 then gif_fixed_header_valid?(file, 12) && file.sub_blocks_valid?
+          when 0x01 then gif_plain_text_header_valid?(file, global_entries) && file.sub_blocks_valid?
           else file.sub_blocks_valid?
           end
+        end
+
+        def gif_plain_text_header_valid?(file, global_entries)
+          return false unless file.getbyte == 12
+
+          header = file.read(12)
+          return false unless header
+
+          global_entries.zero? || (header.getbyte(10).to_i < global_entries && header.getbyte(11).to_i < global_entries)
         end
 
         def gif_graphic_control_valid?(file)
@@ -144,6 +153,14 @@ module Irasutoya
           false
         end
 
+        def block_marker
+          return getbyte unless @buffer.getbyte(@offset + 1) == 0xfe && @buffer.getbyte(@offset + 2)&.zero?
+
+          run = /\G(?:\x21\xfe\x00)+/n.match(@buffer, @offset)
+          @offset = run&.end(0) || @offset
+          getbyte
+        end
+
         def eof?
           @offset == @buffer.bytesize && @file.eof?
         end
@@ -163,6 +180,13 @@ module Irasutoya
       private_constant :BlockBuffer
 
       class GifLzwValidator
+        # A clear code is zero bits followed by a single high bit, read least significant bit first.
+        # After 64 clears the same number of zero bits is pending at every byte alignment.
+        CLEAR_BATCHES = (3..9).to_h do |width|
+          bits = "#{'0' * (width - 1)}1" * 65
+          [width, Array.new(width) { |shift| [bits[shift, width * 64]].pack('b*').freeze }.freeze]
+        end.freeze
+
         def initialize(minimum_width, pixel_count, palette_entries)
           @minimum_width = minimum_width
           @remaining_pixels = pixel_count
@@ -178,8 +202,10 @@ module Irasutoya
 
         def consume_block?(buffer, offset, limit)
           while offset < limit && !@ended
-            byte = buffer.getbyte(offset)
-            return false unless byte
+            offset = skip_clear_batches(buffer, offset, limit) if @previous_length.zero?
+            return true if offset == limit
+
+            return false unless (byte = buffer.getbyte(offset))
 
             @pending_bits |= byte << @pending_count
             @pending_count += 8
@@ -196,13 +222,22 @@ module Irasutoya
 
         private
 
+        def skip_clear_batches(buffer, offset, limit)
+          return offset unless @pending_bits.zero? && limit - offset >= @width * 8
+
+          batch = CLEAR_BATCHES.fetch(@width).fetch(@pending_count)
+          size = batch.bytesize
+          offset += size while offset + size <= limit && buffer.byteslice(offset, size) == batch
+          offset
+        end
+
         def consume_pending_codes?
           while (code = read_code)
             case code
             when @end_code
               @ended = true
               return true
-            when @clear_code then reset_dictionary
+            when @clear_code then reset_dictionary unless @previous_length.zero?
             else return false unless consume_code?(code)
             end
           end

@@ -1,6 +1,18 @@
 # frozen_string_literal: true
 
 RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
+  describe '.from_href' do
+    let(:page_url) { 'https://www.irasutoya.com/' }
+
+    it 'returns nil for raw invalid UTF-8 bytes' do
+      expect(described_class.from_href(page_url, "/search/label/\xFF")).to be_nil
+    end
+
+    it 'returns nil for a label that decodes to invalid UTF-8' do
+      expect(described_class.from_href(page_url, '/search/label/%FF')).to be_nil
+    end
+  end
+
   describe '#all' do # rubocop:disable Metrics/BlockLength
     before do
       stub_page('index.html')

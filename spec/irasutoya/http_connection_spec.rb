@@ -195,7 +195,7 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'times out mid-chunk while the server is still open and reconnects for the next fetch' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     started_at = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
     expect { fetch_detail('/stalled-chunk') }.to raise_error(Timeout::Error)
@@ -408,7 +408,7 @@ RSpec.describe 'Illustration HTTP connections' do
     end
 
     it 'tries the next validated address when reconnecting to the preferred address stalls' do
-      stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 0.5)
+      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
       expect_image_dns([primary_ip, fallback_ip], [primary_ip, fallback_ip])
       expect(TCPSocket).to(receive(:open).with(fallback_ip, port, any_args).ordered { sleep })
       expect_local_image_connection(primary_ip)
@@ -517,7 +517,6 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'counts time waiting at the connection limit toward the fetch deadline' do
-    fetcher = Irasutoya::Modules::HasDocumentFetcher
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 2)
     stub_const('Irasutoya::HTTP_TRANSPORT', pool)
 
@@ -526,7 +525,7 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(held_sockets.uniq.size).to eq(2)
     expect(Array.new(2) { requests.pop }).to match_array(held_sockets)
 
-    stub_const("#{fetcher}::FETCH_TIMEOUT", 0.2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.2)
     expect { fetch_detail('/timed-out') }.to raise_error(Timeout::Error)
     expect(requests).to be_empty
 
@@ -656,7 +655,7 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'reports a stalled 503 and closes its connection before the fetch deadline' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 2)
     path = '/stalled-error'
     headers = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\nRetry-After: 30\r\n\r\n"
     allow(self).to receive(:response_for).with(path).and_return(headers)
@@ -689,7 +688,7 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   it 'reports a 503 when a chunked diagnostic body stalls mid-chunk' do
-    stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 2)
     response = "HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na"
     allow(self).to receive(:response_for).with('/slow/body/chunked-error').and_return(response)
 
@@ -702,7 +701,7 @@ RSpec.describe 'Illustration HTTP connections' do
 
   it 'raises a fetch timeout when the fetch deadline interrupts a chunked diagnostic read' do
     fetcher = 'Irasutoya::Modules::HasDocumentFetcher'
-    stub_const("#{fetcher}::FETCH_TIMEOUT", 0.5)
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
     stub_const("#{fetcher}::HttpDocument::DIAGNOSTIC_TIMEOUT", 5)
     path = '/slow/body/chunked-error'
     response = "HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\n\r\n8\r\na"
@@ -730,7 +729,7 @@ RSpec.describe 'Illustration HTTP connections' do
   ['404 Not Found', '410 Gone'].each do |status|
     context "with a #{status} response" do
       before do
-        stub_const('Irasutoya::Modules::HasDocumentFetcher::FETCH_TIMEOUT', 2)
+        stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 2)
         allow(self).to receive(:response_for).with('/missing').and_return(
           "HTTP/1.1 #{status}\r\n#{framing}X-Post-Status: deleted\r\n\r\n"
         )
