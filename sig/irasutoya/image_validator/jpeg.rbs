@@ -2,6 +2,7 @@ module Irasutoya
   module ImageValidator
     module Jpeg
       SCAN_MARKER: Regexp
+      SCAN_MARKER_WITH_RESTARTS: Regexp
       RESTART_MARKERS: Regexp
       NON_FRAME_MARKERS: Array[Integer]
       CAPTURE_MARKERS: Array[Integer]
@@ -16,13 +17,13 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def getbyte: () -> Integer?
         def read_marker: () -> Integer?
-        def read_scan: () -> [Integer?, bool]
+        def read_scan: (?restart_interval: Integer) -> [Integer?, bool]
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
         def read_comments: (Integer size) -> String?
         def read_huffman_counts: () -> Integer?
         def eof?: () -> bool
-        private def consume_scan_bytes: (bool has_data) -> bool
+        private def consume_scan_bytes: (bool has_data, bool restarts) -> bool
         private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
         private def sum_bytes: (Integer index, Integer limit) -> Integer
@@ -35,11 +36,11 @@ module Irasutoya
 
         @horizontal_sampling: Hash[Integer, Integer]
         @lossless_width: Integer?
-        attr_writer restart_interval: Integer
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
         @scan_seen: bool
+        attr_accessor restart_interval: Integer
 
         def initialize: () -> void
         def scan_seen?: () -> bool
