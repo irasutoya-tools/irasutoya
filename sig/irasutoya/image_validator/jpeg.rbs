@@ -6,6 +6,16 @@ module Irasutoya
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
+      class HuffmanTables
+        @defined: Hash[Integer, bool]
+
+        def initialize: () -> void
+        def read: (ScanBuffer buffer, Integer remaining) -> String?
+        def available?: (Integer frame, String scan, Integer components) -> bool
+        private def defined_for?: (Integer frame, String scan, Integer selector) -> bool
+        private def huffman_symbol_count: (ScanBuffer buffer, Integer selector) -> Integer?
+      end
+
       class ScanBuffer
         @file: image_io
 
@@ -32,6 +42,7 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS: Array[Integer]
 
+        attr_reader tables: HuffmanTables
         @component_ids: Array[Integer]
         @frame_marker: Integer?
         @first_marker: Integer?
@@ -57,11 +68,9 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
-      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
+      private def self.read_jpeg_segment: (ScanBuffer buffer, FrameState state, Integer marker) -> String?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
-      private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
-      private def self.huffman_symbol_count: (ScanBuffer buffer) -> Integer?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
     end
   end

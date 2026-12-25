@@ -810,10 +810,11 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(jpeg)).to be(false)
     end
 
-    it 'accepts multiple tables in one DHT segment' do
+    it 'accepts a scan selecting the second table in a DHT segment' do
       second_table = table.dup
       second_table.setbyte(0, 1)
       jpeg[dht...scan] = huffman_segment(table + second_table)
+      jpeg.setbyte(jpeg.index("\xff\xda".b) + 6, 0x10)
       expect(valid_image?(jpeg)).to be(true)
     end
 
@@ -873,9 +874,57 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
-    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:tables) { [0xffc4, 38].pack('nn') + [0, 1, 0x10, 1].pack('CCx16CCx16') }
+    let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b + tables }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'rejects a lossless scan selecting an undefined DC table' do
+      bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+      bytes.setbyte(bytes.index("\xff\xda".b) + 6, 0x20)
+      expect(valid_image?(bytes)).to be(false)
+    end
+
+    { 'DC' => 0x20, 'AC' => 0x02 }.each do |kind, selector|
+      it "rejects an undefined #{kind} table on a later sequential component without TurboJPEG" do
+        bytes = File.binread('spec/files/images/pixel.jpeg')
+        bytes.setbyte(bytes.index("\xff\xc0".b) + 1, 0xc1) # Extended sequential permits table 2.
+        bytes.setbyte(bytes.index("\xff\xda".b) + 8, selector)
+        allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'requires the AC table before the first progressive AC scan' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      first_scan = bytes.index("\xff\xda".b)
+      ac_table = bytes.index("\xff\xc4".b, first_scan)
+      ac_scan = bytes.index("\xff\xda".b, ac_table)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      bytes.slice!(ac_table...ac_scan)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+    end
+
+    it 'uses a DC table defined before the frame and needs none for progressive DC refinement' do
+      bytes = File.binread('spec/files/images/large.jpeg')
+      table = bytes.slice!(bytes.index("\xff\xc4".b)...bytes.index("\xff\xda".b))
+      table.setbyte(4, 1)
+      bytes.insert(2, table)
+      bytes.setbyte(bytes.index("\xff\xda".b) + 6, 0x10)
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects a second Huffman table missing its last symbol' do
+      tables.setbyte(3, tables.bytesize - 3)
+      tables.chop!
+      expect(valid_jpeg_structure?(StringIO.new(frame + scan_header + "\x11\xff\xd9".b))).to be(false)
+    end
+
+    it 'accepts arithmetic scans without Huffman tables' do
+      bytes = frame.delete_suffix(tables)
+      bytes.setbyte(3, 0xc9)
+      expect(valid_jpeg_structure?(StringIO.new(bytes + scan_header + "\x11\xff\xd9".b))).to be(true)
+    end
 
     it 'checks the quantization table selector of every frame component without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
@@ -912,6 +961,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
 
       bytes.setbyte(offset, 0x03)
+      expect(valid_image?(bytes)).to be(false)
+      bytes.setbyte(bytes.rindex("\xff\xc4".b) + 4, 0x13)
       expect(valid_image?(bytes)).to be(true)
       bytes.setbyte(offset, 0x04)
       expect(valid_image?(bytes)).to be(false)
@@ -922,6 +973,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       offset = bytes.index("\xff\xda".b) + 6
 
       bytes.setbyte(offset, 0x30)
+      expect(valid_image?(bytes)).to be(false)
+      bytes.setbyte(bytes.index("\xff\xc4".b) + 4, 0x03)
       expect(valid_image?(bytes)).to be(true)
       bytes.setbyte(offset, 0x31)
       expect(valid_image?(bytes)).to be(false)
@@ -987,7 +1040,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
         expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(3).times
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, anything, 0xfe).at_most(3).times
       end
     end
 
@@ -997,7 +1050,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
       expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xfe).at_most(4).times
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, anything, 0xfe).at_most(4).times
     end
 
     it 'respects comment payloads containing markers between runs of empty comments after scan data' do
@@ -1024,12 +1077,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects a comment whose length is missing its second byte' do
       buffer = scan_buffer(StringIO.new(padding + "\x03".b))
       buffer.read(padding.bytesize)
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, jpeg.const_get(:FrameState).new, 0xfe)).to be_nil
     end
 
     it 'rejects a skipped comment missing its last payload byte across chunks' do
       buffer = scan_buffer(StringIO.new("\xff\xff".b + ("a" * 65_532)))
-      expect(jpeg.send(:read_jpeg_segment, buffer, 0xfe)).to be_nil
+      expect(jpeg.send(:read_jpeg_segment, buffer, jpeg.const_get(:FrameState).new, 0xfe)).to be_nil
     end
 
     it 'validates an 8 MiB marker fill run with bounded reads and few getbyte calls' do
@@ -1061,7 +1114,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
       expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-      expect(jpeg).to have_received(:read_jpeg_segment).at_most(8).times
+      expect(jpeg).to have_received(:read_jpeg_segment).with(anything, anything, 0x01).at_most(6).times
     end
 
     it 'rejects a TEM run after scan data without a complete end marker' do
