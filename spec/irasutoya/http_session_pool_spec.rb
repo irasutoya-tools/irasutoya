@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe 'HTTP session pool waiters' do
+RSpec.describe 'HTTP session pool' do
   let(:session_class) { Irasutoya.const_get(:HttpSession) }
   let(:pool_class) { Irasutoya.const_get(:HttpSessionPool) }
   let(:pool) { pool_class.new(max_connections: 1) }
@@ -20,6 +20,40 @@ RSpec.describe 'HTTP session pool waiters' do
   end
 
   after { workers.each { |worker| worker.kill.join } }
+
+  context 'with idle pinned sessions awaiting cleanup' do
+    let(:pool) { pool_class.new(max_connections: 2) }
+    let(:address) { '8.8.8.8' }
+    let(:key) { pool.send(:connection_key, uri, nil, address) }
+
+    before do
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC).and_return(10.0)
+    end
+
+    it 'checks out the unexpired connection even when an expired socket is open first' do
+      add_idle_session(9.0)
+      current = add_idle_session(14.0)
+
+      expect(pool.preferred_pinned_address(uri, [address])).to eq(address)
+      expect(pool.send(:available_session, key)).to equal(current)
+    end
+
+    it 'reclaims an expired slot without preferring its address or reusing its socket' do
+      expired = add_idle_session(10.0)
+
+      expect(pool.preferred_pinned_address(uri, [address])).to be_nil
+      expect(expired).to receive(:close)
+      expect(pool.send(:available_session, key)).to equal(expired)
+    end
+
+    def add_idle_session(expires_at)
+      session = instance_double(session_class, reusable_connection?: true)
+      (pool.instance_variable_get(:@sessions)[key] ||= []) << session
+      pool.instance_variable_get(:@idle_sessions)[session] = [key, expires_at]
+      session
+    end
+  end
 
   it 'waits for and reuses a session when only the hostname case differs' do
     _, held, release = start_request(direct_key)
