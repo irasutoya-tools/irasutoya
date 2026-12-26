@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require 'ffi'
 require 'rbconfig'
+require_relative 'decoder_library'
 
 module Irasutoya
   module WindowsDecoderLibrary
@@ -39,7 +39,7 @@ module Irasutoya
         address = get_proc_address(handle, symbol.to_s)
         return nil if address.null?
 
-        FFI::Function.new(result, arguments, address, blocking: true)
+        FFI::Function.new(result, arguments, address, blocking: DecoderLibrary::BLOCKING)
       end
     ensure
       free_library(handle) if handle && !handle.null? && !functions

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'ffi'
+require_relative 'decoder_library'
 
 module Irasutoya
   module JPEGDecoder
@@ -13,22 +13,17 @@ module Irasutoya
     STOP_ON_WARNING = 8192
     LIMIT_SCANS = 32_768
 
-    # @type var exports: WindowsDecoderLibrary::exports
-    exports = {
-      init_decompress: [:tjInitDecompress, [], :pointer],
-      read_header: [:tjDecompressHeader3, %i[pointer buffer_in ulong pointer pointer pointer pointer], :int],
-      decompress: [:tjDecompress2, %i[pointer buffer_in ulong pointer int int int int int], :int],
-      destroy: [:tjDestroy, [:pointer], :int]
-    }
-    if Gem.win_platform?
-      require_relative 'windows_decoder_library'
-      WindowsDecoderLibrary.bind(self, %w[turbojpeg.dll libturbojpeg.dll], exports)
-    else
-      ffi_lib %w[libturbojpeg.so.0 libturbojpeg.0.dylib turbojpeg]
-      exports.each do |method, (symbol, arguments, result)|
-        attach_function method, symbol, arguments, result, blocking: true
-      end
-    end
+    DecoderLibrary.bind(
+      self,
+      names: %w[libturbojpeg.so.0 libturbojpeg.0.dylib turbojpeg],
+      windows_names: %w[turbojpeg.dll libturbojpeg.dll],
+      exports: {
+        init_decompress: [:tjInitDecompress, [], :pointer],
+        read_header: [:tjDecompressHeader3, %i[pointer buffer_in ulong pointer pointer pointer pointer], :int],
+        decompress: [:tjDecompress2, %i[pointer buffer_in ulong pointer int int int int int], :int],
+        destroy: [:tjDestroy, [:pointer], :int]
+      }
+    )
 
     def self.valid?(data, scalable:)
       decoder = init_decompress
