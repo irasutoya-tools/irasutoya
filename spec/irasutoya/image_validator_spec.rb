@@ -1130,9 +1130,26 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(scan.read_scan).to eq([0xd9, false])
     end
 
+    let(:restart_cycle) { (0xd0..0xd7).map { |code| [0xff, code].pack('CC') }.join }
+
+    it 'wraps from RST7 to RST0 and resets to RST0 for each scan' do
+      scan = scan_header + "\x11".b + restart_cycle + "\xff\xd0\x22".b
+      bytes = frame + [0xffdd, 4, 1].pack('n3') + scan + scan + "\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    [0xd0, 0xd1, 0xd2].each do |code|
+      it "checks RST#{code - 0xd0} split across chunks after a buffered RST0" do
+        header = frame + [0xffdd, 4, 1].pack('n3') + scan_header
+        data = "a" * (16_383 - header.bytesize)
+        bytes = header + data + "\xff\xd0\xff".b + code.chr + "\x43\xff\xd9".b
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(code == 0xd1)
+      end
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
-      restarts = "\xff\xd0".b * ((8 * 1024) - 1)
-      scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
+      restarts = restart_cycle * 1024
+      scan = scan_buffer(StringIO.new(restarts.byteslice(0...-2) + "\xff\xff\x00\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
     end
@@ -1158,7 +1175,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     it 'skips a restart marker with fill bytes spanning the chunk boundary' do
-      scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
+      scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd0\x43\xff\xd1\x44\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
     end
@@ -1176,7 +1193,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     it 'reports no scan data for restart markers alone' do
-      scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
+      scan = scan_buffer(StringIO.new((restart_cycle * 2048) + "\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, false])
     end
 
