@@ -172,6 +172,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects an all-ones Huffman code and preserves the destination' do
+      jpeg[226, 2] = "\x02\x00"
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
     it 'rejects an undefined scan component and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xda".b) + 5, 255)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,

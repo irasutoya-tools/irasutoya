@@ -89,15 +89,18 @@ module Irasutoya
         end
 
         def read_huffman_counts
-          remaining = 16
+          available = 1
           symbols = 0
-          while (chunk = scan_chunk)
-            size = [remaining, chunk.bytesize - @offset].min.to_i
-            symbols += sum_bytes(@offset, @offset + size)
-            @offset += size
-            remaining -= size
-            return symbols if remaining.zero?
+          16.times do
+            count = getbyte
+            return unless count
+
+            available = (available * 2) - count
+            return unless available.positive? # JPEG reserves the all-ones code.
+
+            symbols += count
           end
+          symbols
         end
 
         def eof?
@@ -127,12 +130,6 @@ module Irasutoya
             return getbyte if code_offset
           end
           nil
-        end
-
-        def sum_bytes(index, limit)
-          sum = 0
-          index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
-          sum
         end
 
         def segment_marker?(marker)
