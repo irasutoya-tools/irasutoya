@@ -31,9 +31,10 @@ module Irasutoya
       end
 
       class FrameState
+        MAX_INTERLEAVED_BLOCKS: Integer
         LOSSLESS_MARKERS: Array[Integer]
 
-        @component_ids: Array[Integer]
+        @sampling_factors: Hash[Integer, Integer]
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
@@ -46,10 +47,10 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_component_ids?: (String segment, Integer components) -> bool
+        private def scan_components_valid?: (Array[Integer] selectors) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
-        private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?
+        private def frame_sampling_factors: (Integer marker, String segment) -> Hash[Integer, Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
         private def valid_sampling_factors?: (Integer sampling) -> bool
