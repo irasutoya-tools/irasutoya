@@ -1,0 +1,9 @@
+module Irasutoya
+  module DecoderLibrary
+    type exports = Hash[Symbol, [Symbol, Array[Symbol], Symbol]]
+
+    BLOCKING: bool
+
+    def self.bind: (Module & FFI::Library target, names: Array[String], windows_names: Array[String], exports: exports) -> void
+  end
+end
