@@ -17,6 +17,7 @@ module Irasutoya
         def getbyte: () -> Integer?
         def read_marker: () -> Integer?
         def read_scan: (?restart_interval: Integer) -> [Integer?, bool]
+        def read_uint16: () -> Integer?
         def segment_length: (Integer marker) -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
         def read_comments: (Integer size) -> String?
@@ -26,7 +27,6 @@ module Irasutoya
         private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
         private def sum_bytes: (Integer index, Integer limit) -> Integer
-        private def segment_marker?: (Integer marker) -> bool
         private def exhausted?: () -> bool
       end
 
@@ -58,8 +58,9 @@ module Irasutoya
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
-      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, (String | Integer) segment) -> Integer?
+      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> (String | Integer)?
+      private def self.read_jpeg_payload: (ScanBuffer buffer, Integer marker, Integer size) -> (String | Integer)?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?

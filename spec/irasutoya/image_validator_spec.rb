@@ -842,6 +842,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'validates repeated DRI segments without allocating a string per interval' do
+      bytes = jpeg.insert(2, [0xffdd, 4, 1].pack('nnn') * 50_000)
+      before = GC.stat(:total_allocated_objects)
+      expect(valid_image?(bytes)).to be(true)
+      expect(GC.stat(:total_allocated_objects) - before).to be < 10_000
+    end
+
+    it 'enables restarts when a later interval replaces zero' do
+      expect(valid_image?(restart_jpeg.insert(2, [0xffdd, 4, 0].pack('nnn')))).to be(true)
+    end
+
     it 'rejects a restart marker without a DRI segment' do
       expect(valid_image?(jpeg.insert(68, "\xff\xd0".b))).to be(false)
     end
@@ -1104,6 +1115,20 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
+    end
+
+    it 'reads a big-endian DRI interval split across chunks' do
+      prefix = "\xff".b * ((16 * 1024) - 5)
+      buffer = scan_buffer(StringIO.new(prefix + [0xffdd, 4, 0x1234].pack('nnn')))
+      expect(jpeg.send(:read_jpeg_segment, buffer, buffer.read_marker)).to eq(0x1234)
+      expect(buffer).to be_eof
+    end
+
+    [0, 1].each do |size|
+      it "rejects a DRI segment with only #{size} interval bytes" do
+        buffer = scan_buffer(StringIO.new([4].pack('n') + ("\x01" * size)))
+        expect(jpeg.send(:read_jpeg_segment, buffer, 0xdd)).to be_nil
+      end
     end
 
     it 'rejects a split restart marker without a DRI segment' do

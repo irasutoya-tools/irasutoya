@@ -54,14 +54,17 @@ module Irasutoya
           [nil, has_data]
         end
 
-        def segment_length(marker)
-          return unless segment_marker?(marker)
-
+        def read_uint16
           high = getbyte
           low = getbyte
-          return unless high && low
+          (high << 8) | low if high && low
+        end
 
-          length = (high << 8) | low
+        def segment_length(marker)
+          return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+
+          length = read_uint16
+          return unless length
           return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
 
           length if length >= 2
@@ -133,10 +136,6 @@ module Irasutoya
           sum = 0
           index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
           sum
-        end
-
-        def segment_marker?(marker)
-          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
         end
 
         def exhausted?
@@ -273,7 +272,11 @@ module Irasutoya
         end
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)
-          state.restart_interval = segment.unpack1('n').to_i if marker == 0xdd
+          if segment.is_a?(Integer)
+            state.restart_interval = segment
+            return buffer.read_marker
+          end
+
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
@@ -287,13 +290,16 @@ module Irasutoya
           return '' if marker == 0x01 # TEM is a standalone marker.
 
           length = buffer.segment_length(marker)
-          return unless length
+          read_jpeg_payload(buffer, marker, length - 2) if length
+        end
 
-          return read_quantization_tables(buffer, length - 2) if marker == 0xdb
-          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
-          return buffer.read_comments(length - 2) if marker == 0xfe
+        def read_jpeg_payload(buffer, marker, size)
+          return read_quantization_tables(buffer, size) if marker == 0xdb
+          return read_huffman_tables(buffer, size) if marker == 0xc4
+          return buffer.read_uint16 if marker == 0xdd
+          return buffer.read_comments(size) if marker == 0xfe
 
-          buffer.read(length - 2, capture: [0xda, 0xdd].include?(marker) || jpeg_frame_marker?(marker))
+          buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)
