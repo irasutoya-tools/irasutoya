@@ -150,6 +150,26 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   context 'when the JPEG decoder is unavailable' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
 
+    def jpeg_with_restart(marker)
+      jpeg[jpeg.index("\xff\xc0".b) + 7, 2] = [9].pack('n')
+      jpeg.insert(jpeg.index("\xff\xda".b), [0xffdd, 4, 1].pack('nnn'))
+      jpeg.insert(-3, [marker].pack('n') + jpeg.byteslice(-6, 4))
+    end
+
+    it 'saves a baseline JPEG with RST0 between the two MCUs' do
+      expect_successful_download(jpeg_with_restart(0xffd0)) do
+        expect(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
+    it 'rejects a baseline JPEG starting with RST5 and preserves the destination' do
+      body = jpeg_with_restart(0xffd5)
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
     it 'saves a structurally valid JPEG' do
       expect_successful_download(jpeg) do
         expect(jpeg_loader).to receive(:available?).and_return(false)
