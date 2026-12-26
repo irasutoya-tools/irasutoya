@@ -764,6 +764,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       [0xffc4, 2 + payload.bytesize].pack('nn') + payload
     end
 
+    context 'with a baseline JPEG without TurboJPEG' do
+      let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+
+      before { allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false) }
+
+      it 'rejects the all-ones code without changing the symbol count' do
+        jpeg[226, 2] = "\x02\x00"
+        expect(valid_image?(jpeg)).to be(false)
+      end
+
+      it 'rejects an oversubscribed second code length' do
+        counts = [1, 3].pack('CC') + ("\0" * 14)
+        jpeg.insert(dht, huffman_segment("\0" + counts + "\0\1\2\3"))
+        expect(valid_image?(jpeg)).to be(false)
+      end
+
+      it 'accepts incomplete trees grouped in one segment' do
+        tables = table.gsub(/\xff\xc4../n, '')
+        jpeg[dht...scan] = huffman_segment(tables)
+        expect(valid_image?(jpeg)).to be(true)
+      end
+    end
+
     it 'validates repeated DHT segments without allocating an object per table' do
       bytes = jpeg.insert(dht, huffman_segment(table) * 400_000)
       file = StringIO.new(bytes)

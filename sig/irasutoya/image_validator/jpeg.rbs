@@ -25,7 +25,6 @@ module Irasutoya
         private def consume_scan_bytes: (bool has_data, bool restarts) -> bool
         private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
-        private def sum_bytes: (Integer index, Integer limit) -> Integer
         private def segment_marker?: (Integer marker) -> bool
         private def exhausted?: () -> bool
       end
