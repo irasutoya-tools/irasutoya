@@ -34,6 +34,7 @@ module Irasutoya
         LOSSLESS_MARKERS: Array[Integer]
 
         @component_ids: Array[Integer]
+        @missing_component_ids: Array[Integer]
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
@@ -41,12 +42,12 @@ module Irasutoya
         attr_accessor restart_interval: Integer
 
         def initialize: () -> void
-        def scan_seen?: () -> bool
+        def complete?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_component_ids?: (String segment, Integer components) -> bool
+        private def scan_component_ids: (String segment, Integer components) -> Array[Integer]?
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
         private def frame_component_ids: (Integer marker, String segment) -> Array[Integer]?

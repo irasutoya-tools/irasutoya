@@ -153,14 +153,15 @@ module Irasutoya
         def initialize
           @restart_interval = 0
           @component_ids = []
+          @missing_component_ids = []
           @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
           @scan_seen = false
         end
 
-        def scan_seen?
-          @scan_seen
+        def complete?
+          @scan_seen && @missing_component_ids.empty?
         end
 
         def decodable?
@@ -172,13 +173,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
+          return false unless @component_ids.empty? || complete?
 
           ids = frame_component_ids(marker, segment)
           return false unless ids
 
           @component_ids = ids
+          @missing_component_ids = LOSSLESS_MARKERS.include?(marker) ? ids : []
           @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
@@ -190,17 +191,19 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          return false unless valid_component_ids?(segment, components)
+          selectors = scan_component_ids(segment, components)
+          return false unless selectors
           return false unless valid_scan_tables?(segment, components)
 
+          @missing_component_ids -= selectors unless @missing_component_ids.empty?
           @scan_seen = true
         end
 
         private
 
-        def valid_component_ids?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+        def scan_component_ids(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          selectors if selectors.intersection(@component_ids).size == components
         end
 
         def valid_scan_tables?(segment, components)
@@ -214,6 +217,8 @@ module Irasutoya
         end
 
         def frame_component_ids(marker, segment)
+          return unless jpeg_frame_valid?(marker, segment)
+
           (6...segment.bytesize).step(3).map do |offset|
             break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
@@ -269,7 +274,7 @@ module Irasutoya
 
             marker = jpeg_segment_following_marker(buffer, state, marker, segment)
           end
-          state.scan_seen? && marker == 0xd9 && buffer.eof?
+          state.complete? && marker == 0xd9 && buffer.eof?
         end
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)
