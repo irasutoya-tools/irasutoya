@@ -190,6 +190,7 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
+          return false unless valid_scan_parameters?(segment, components)
           return false unless valid_component_ids?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 
@@ -197,6 +198,30 @@ module Irasutoya
         end
 
         private
+
+        def valid_scan_parameters?(segment, components)
+          case @frame_marker
+          when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
+            segment.end_with?("\x00\x3f\x00".b)
+          when 0xc2, 0xc6, 0xca, 0xce
+            valid_progressive_band?(segment.getbyte(-3).to_i, segment.getbyte(-2).to_i, components) &&
+              valid_approximation?(segment.getbyte(-1).to_i)
+          else
+            true
+          end
+        end
+
+        def valid_progressive_band?(first, last, components)
+          return last.zero? if first.zero?
+
+          components == 1 && last.between?(first, 63)
+        end
+
+        def valid_approximation?(approximation)
+          high = approximation >> 4
+          low = approximation & 0x0f
+          high <= 13 && low <= 13 && (high.zero? || high == low + 1)
+        end
 
         def valid_component_ids?(segment, components)
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }

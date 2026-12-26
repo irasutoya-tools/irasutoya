@@ -860,6 +860,36 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'JPEG scan parameters without TurboJPEG' do
+    before { allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false) }
+
+    {
+      'a nonzero sequential start' => ['pixel.jpeg', 277, 1],
+      'a shortened sequential band' => ['pixel.jpeg', 278, 62],
+      'sequential approximation' => ['pixel.jpeg', 279, 1],
+      'a progressive DC band including AC coefficients' => ['large.jpeg', 133, 1],
+      'an excessive initial approximation' => ['large.jpeg', 134, 14],
+      'a reversed progressive AC band' => ['large.jpeg', 65_766, 6],
+      'an out-of-range progressive AC coefficient' => ['large.jpeg', 65_767, 64],
+      'an excessive refinement approximation' => ['large.jpeg', 65_926, 0xed],
+      'a skipped refinement bit' => ['large.jpeg', 65_926, 0x20]
+    }.each do |description, (filename, offset, value)|
+      it "rejects #{description}" do
+        bytes = File.binread("spec/files/images/#{filename}")
+        expect(valid_image?(bytes)).to be(true)
+        bytes.setbyte(offset, value)
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'rejects a progressive AC scan with multiple components' do
+      bytes = File.binread('spec/files/images/pixel.jpeg')
+      bytes.setbyte(bytes.index("\xff\xc0".b) + 1, 0xc2)
+      bytes.setbyte(277, 1)
+      expect(valid_image?(bytes)).to be(false)
+    end
+  end
+
   describe 'JPEG sample precision' do
     it 'accepts 12-bit extended sequential frames' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
@@ -890,6 +920,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
+
+    it 'uses the new frame type when switching from sequential to progressive scans' do
+      prefix = frame + scan_header + "\x11".b
+      progressive = frame.byteslice(2..)
+      progressive.setbyte(1, 0xc2)
+      suffix = "\x11\xff\xd9".b
+
+      expect(valid_jpeg_structure?(StringIO.new(prefix + progressive + scan_header + suffix))).to be(false)
+      scan_header.setbyte(-2, 0)
+      expect(valid_jpeg_structure?(StringIO.new(prefix + progressive + scan_header + suffix))).to be(true)
+    end
 
     it 'checks the quantization table selector of every frame component without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
