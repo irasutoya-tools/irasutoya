@@ -5,10 +5,16 @@ require 'rspec/core/rake_task'
 
 RSpec::Core::RakeTask.new(:spec)
 
-desc 'Lint the library, run Lint and Security checks across the repository, and verify the gemspec Ruby version'
+desc 'Lint the library, check gemspec attributes, and run Lint and Security checks across the repository'
 task :lint do
   sh 'rubocop', 'lib'
-  sh 'rubocop', '--only', 'Lint,Security,Gemspec/RequiredRubyVersion', '.', '.github/scripts'
+  checks = %w[
+    Lint Security
+    Gemspec/DeprecatedAttributeAssignment
+    Gemspec/DuplicatedAssignment
+    Gemspec/RequiredRubyVersion
+  ]
+  sh 'rubocop', '--only', checks.join(','), '.', '.github/scripts'
 end
 
 task default: :spec
