@@ -654,6 +654,26 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'avoids allocating batch slices for alternating clears and literals' do
+      pixels = 32_768
+      gif = clear_run_gif(2, ([4, 0] * pixels) + [5], pixels: pixels)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = valid_image?(gif)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 1_000
+    end
+
+    # The first 101-byte sub-block holds 269 three-bit codes and one bit of the next code.
+    [268, 269, 270, 272, 274].each do |count|
+      it "decodes a literal after #{count} clears near the sub-block boundary" do
+        codes = ([4] * count) + [0] + ([4] * 128) + [1, 5]
+        expect(valid_image?(clear_run_gif(2, codes, pixels: 2))).to be(true)
+      end
+    end
+
     it 'preserves a partial end code even when the following bytes match a clear batch' do
       codes = [4, 4, 5] + ([4] * 63) + [0, 5]
       expect(valid_image?(clear_run_gif(2, codes))).to be(false)
