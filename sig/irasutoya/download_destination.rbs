@@ -20,6 +20,5 @@ module Irasutoya
     private def verify_regular_file: (File file) -> File::Stat
     private def apply_creation_permissions: (File source) -> void
     private def preserve_ownership: (File source, File::Stat stat) -> void
-    private def open_at: (String entry, Integer flags, ?Integer mode) -> File
   end
 end
