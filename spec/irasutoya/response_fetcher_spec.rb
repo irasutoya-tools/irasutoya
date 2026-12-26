@@ -110,26 +110,30 @@ RSpec.describe Irasutoya::ResponseFetcher do
         "Content-Encoding: #{encoding}\r\nContent-Length: #{size}\r\nContent-Range: bytes 0-#{size - 1}/#{size}"
       end
 
-      it 'decodes a 200 response at the decoded byte limit' do
-        with_response(headers, compressed) do |url|
-          expect(described_class.get(url, max_bytes: body.bytesize)).to eq([body, nil])
-        end
-      end
+      ['200 OK', '203 Non-Authoritative Information'].each do |status|
+        context "with HTTP #{status}" do
+          it 'decodes a response at the decoded byte limit' do
+            with_response(headers, compressed, status: status) do |url|
+              expect(described_class.get(url, max_bytes: body.bytesize)).to eq([body, nil])
+            end
+          end
 
-      it 'rejects a 200 response over the decoded byte limit' do
-        with_response(headers, compressed) do |url|
-          expect { described_class.get(url, max_bytes: body.bytesize - 1) }
-            .to raise_error(Irasutoya::ResponseTooLargeError)
-        end
-      end
+          it 'rejects a response over the decoded byte limit' do
+            with_response(headers, compressed, status: status) do |url|
+              expect { described_class.get(url, max_bytes: body.bytesize - 1) }
+                .to raise_error(Irasutoya::ResponseTooLargeError)
+            end
+          end
 
-      context 'when the compressed body is larger than the decoded body' do
-        let(:body) { 'ok' }
+          context 'when the compressed body is larger than the decoded body' do
+            let(:body) { 'ok' }
 
-        it 'rejects a 200 response over the encoded byte limit' do
-          with_response(headers, compressed) do |url|
-            expect { described_class.get(url, max_bytes: compressed.bytesize - 1) }
-              .to raise_error(Irasutoya::ResponseTooLargeError)
+            it 'rejects a response over the encoded byte limit' do
+              with_response(headers, compressed, status: status) do |url|
+                expect { described_class.get(url, max_bytes: compressed.bytesize - 1) }
+                  .to raise_error(Irasutoya::ResponseTooLargeError)
+              end
+            end
           end
         end
       end

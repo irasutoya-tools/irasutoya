@@ -158,7 +158,7 @@ module Irasutoya
   module EncodedResponseBody
     def self.decoder_for(response)
       return unless response.decode_content
-      return if response.code != '200' && response['content-range']
+      return if response['content-range'] && !response.is_a?(Net::HTTPSuccess)
 
       case response['content-encoding']&.downcase
       when 'gzip', 'x-gzip' then GzipResponse
