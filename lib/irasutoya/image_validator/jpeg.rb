@@ -200,7 +200,7 @@ module Irasutoya
 
         def valid_component_ids?(segment, components)
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+          @component_ids.intersection(selectors) == selectors
         end
 
         def valid_scan_tables?(segment, components)

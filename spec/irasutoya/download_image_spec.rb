@@ -198,6 +198,16 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects scan components out of frame order and preserves the destination' do
+      scan = jpeg.index("\xff\xda".b)
+      jpeg.setbyte(scan + 7, 3)
+      jpeg.setbyte(scan + 9, 2)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
     it 'rejects a JPEG missing its end marker and preserves the destination' do
       body = jpeg.byteslice(0...-2)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
