@@ -2,13 +2,11 @@ module Irasutoya
   module WindowsDecoderLibrary
     extend FFI::Library
 
-    type exports = Hash[Symbol, [Symbol, Array[Symbol], Symbol]]
-
     SEARCH_FLAGS: Integer
 
-    def self.bind: (Module target, Array[String] names, exports) -> void
+    def self.bind: (Module target, Array[String] names, DecoderLibrary::exports) -> void
     private def self.decoder_directory: () -> String
-    private def self.load_functions: (String path, exports) -> Hash[Symbol, FFI::Function]?
+    private def self.load_functions: (String path, DecoderLibrary::exports) -> Hash[Symbol, FFI::Function]?
     private def self.load_library: (String path, nil, Integer flags) -> FFI::Pointer
     private def self.get_proc_address: (FFI::Pointer handle, String symbol) -> FFI::Pointer
     private def self.free_library: (FFI::Pointer handle) -> Integer
