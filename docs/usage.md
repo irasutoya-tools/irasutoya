@@ -54,7 +54,7 @@ does a label that decodes to invalid UTF-8 when no title is supplied.
 **Unreleased.** Pass an integer from 1 to 100 to `Irasuto.recent`. Other values raise `ArgumentError`.
 The method makes one summary feed request under the 10-second deadline and 1 MiB feed cap.
 It returns fewer links when the feed has fewer entries or entries lack a usable title or trusted post URL.
-An empty feed returns an empty array. Recent links have a `nil` thumbnail URL.
+Recent links have a `nil` thumbnail URL.
 
 ```ruby
 recent = Irasutoya::Irasuto.recent(limit: 5)
@@ -196,6 +196,11 @@ reserved characters in the username and password. For example, the password in
 
 ## Fetch behavior in the development version
 
+- `Irasuto.recent`, `Irasuto.each_published_between`, and `Irasuto.random` raise
+  `TypeError` if the parsed Blogger response lacks a top-level `feed` object.
+  For example, `{}` and `{"feed":null}` both raise this error. With a valid
+  `feed` object but a missing, empty, or non-array `entry` field, `recent`
+  returns an empty array and `each_published_between` stops at that page.
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
 - `Irasuto.random` caches the feed's positive post count for five minutes. If the first selection
