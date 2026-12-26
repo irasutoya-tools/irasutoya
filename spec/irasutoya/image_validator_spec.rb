@@ -888,6 +888,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:restart_cycle) { (0xffd0..0xffd7).to_a.pack('n*') }
+    let(:restart_frame) { frame + [0xffdd, 4, 1].pack('nnn') }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
@@ -1099,8 +1101,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(scan.read_scan).to eq([0xd9, false])
     end
 
+    it 'wraps to RST0 after RST7 and starts each scan at RST0' do
+      scan = scan_header + "\x11".b + restart_cycle + "\xff\xd0\x11".b
+      expect(valid_jpeg_structure?(StringIO.new(restart_frame + scan + scan + "\xff\xd9".b))).to be(true)
+    end
+
+    it 'rejects RST1 immediately after RST7' do
+      scan = scan_header + "\x11".b + restart_cycle + "\xff\xd1\x11\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(restart_frame + scan))).to be(false)
+    end
+
     it 'counts a stuffed byte split across chunks as scan data' do
-      restarts = "\xff\xd0".b * ((8 * 1024) - 1)
+      restarts = (restart_cycle * 1024).byteslice(0...-2)
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
@@ -1112,10 +1124,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
     end
 
-    it 'skips a restart marker with fill bytes spanning the chunk boundary' do
-      scan = scan_buffer(StringIO.new(padding + "\xff\xff\xd7\x43\xff\xd9".b))
-      expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
-      expect(scan).to be_eof
+    { 0xd1 => true, 0xd7 => false }.each do |marker, valid|
+      it "checks split RST#{marker - 0xd0} after buffered RST0 and before RST2" do
+        prefix = restart_frame + scan_header + "\x11\xff\xd0".b
+        data = "a" * (16_383 - prefix.bytesize + 2)
+        bytes = prefix + data + "\xff\xff".b + marker.chr + "\x43\xff\xd2\x43\xff\xd9".b
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(valid)
+      end
     end
 
     it 'leaves the stream after a split marker and before the next segment' do
@@ -1131,7 +1146,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     it 'reports no scan data for restart markers alone' do
-      scan = scan_buffer(StringIO.new(("\xff\xd0".b * (16 * 1024)) + "\xff\xd9".b))
+      scan = scan_buffer(StringIO.new((restart_cycle * 2048) + "\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, false])
     end
 
