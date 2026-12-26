@@ -11,8 +11,10 @@ module Irasutoya
       SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
+      CAPTURE_MARKERS = [0xda, 0xdd].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
+      private_constant :CAPTURE_MARKERS, :DECODER, :NON_FRAME_MARKERS
+      private_constant :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
       class ScanBuffer
         def initialize(file)
@@ -151,8 +153,9 @@ module Irasutoya
         attr_accessor :restart_interval
 
         def initialize
+          @horizontal_sampling = {}
           @restart_interval = 0
-          @component_ids = []
+          @lossless_width = nil
           @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
@@ -172,17 +175,18 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
+          return false unless @horizontal_sampling.empty? || @scan_seen
 
-          ids = frame_component_ids(marker, segment)
-          return false unless ids
+          width = valid_frame_width(marker, segment)
+          return false unless width
 
-          @component_ids = ids
-          @frame_marker = marker
+          sampling = frame_sampling(marker, segment)
+          return false unless sampling
+
+          @horizontal_sampling = sampling
+          @lossless_width = LOSSLESS_MARKERS.include?(marker) ? width : nil
           @scan_seen = false
-          @first_marker ||= marker
-          @first_precision ||= segment.getbyte(0).to_i
+          record_frame(marker, segment)
           true
         end
 
@@ -190,7 +194,9 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          return false unless valid_component_ids?(segment, components)
+          selectors = scan_selectors(segment, components)
+          return false unless selectors.intersection(@horizontal_sampling.keys).size == components
+          return false unless restart_aligned?(selectors)
           return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
@@ -198,9 +204,27 @@ module Irasutoya
 
         private
 
-        def valid_component_ids?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+        def record_frame(marker, segment)
+          @frame_marker = marker
+          return if @first_marker
+
+          @first_marker = marker
+          @first_precision = segment.getbyte(0).to_i
+        end
+
+        def scan_selectors(segment, components)
+          components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+        end
+
+        def restart_aligned?(selectors)
+          width = @lossless_width
+          return true unless width && @restart_interval.positive?
+
+          maximum = @horizontal_sampling.values.max.to_i
+          factor = selectors.one? ? @horizontal_sampling.fetch(selectors.fetch(0)) : 1
+
+          mcus_per_row = ((width * factor) + maximum - 1) / maximum
+          (@restart_interval % mcus_per_row).zero?
         end
 
         def valid_scan_tables?(segment, components)
@@ -213,21 +237,24 @@ module Irasutoya
           (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
         end
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
-            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
+        def frame_sampling(marker, segment)
+          (6...segment.bytesize).step(3).to_h do |offset|
+            sampling = segment.getbyte(offset + 1).to_i
+            break unless valid_sampling_factors?(sampling)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
-            segment.getbyte(offset).to_i
+            [segment.getbyte(offset).to_i, sampling >> 4]
           end
         end
 
-        def jpeg_frame_valid?(marker, segment)
-          return false if segment.bytesize < 6
+        def valid_frame_width(marker, segment)
+          return if segment.bytesize < 6
 
           precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
-          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
-            components.positive? && segment.bytesize == 6 + (3 * components)
+          return unless jpeg_precision_valid?(marker, precision)
+          return unless (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS)
+
+          width if components.positive? && segment.bytesize == 6 + (3 * components)
         end
 
         def valid_sampling_factors?(sampling)
@@ -293,7 +320,7 @@ module Irasutoya
           return read_huffman_tables(buffer, length - 2) if marker == 0xc4
           return buffer.read_comments(length - 2) if marker == 0xfe
 
-          buffer.read(length - 2, capture: [0xda, 0xdd].include?(marker) || jpeg_frame_marker?(marker))
+          buffer.read(length - 2, capture: CAPTURE_MARKERS.include?(marker) || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)
