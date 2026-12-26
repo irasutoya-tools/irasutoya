@@ -2,6 +2,7 @@
 
 require_relative 'decode_limits'
 require_relative 'native_decoder'
+require_relative 'lossless_scan'
 
 module Irasutoya
   module ImageValidator
@@ -15,8 +16,14 @@ module Irasutoya
       private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
       class ScanBuffer
+        attr_accessor :restart_interval
+        attr_reader :tables
+
         def initialize(file)
           @file = file
+          @restart_interval = 0
+          @tables = Array.new(4) { ''.b }
+          @ac_table = ''.b
           @chunk = ''.b
           @offset = 0
         end
@@ -39,7 +46,7 @@ module Irasutoya
           marker
         end
 
-        def read_scan(restart_interval: 0)
+        def read_scan(restart_interval: @restart_interval)
           has_data = false
           while scan_chunk
             has_data = consume_scan_bytes(has_data, restart_interval.positive?)
@@ -52,19 +59,6 @@ module Irasutoya
             has_data = true
           end
           [nil, has_data]
-        end
-
-        def segment_length(marker)
-          return unless segment_marker?(marker)
-
-          high = getbyte
-          low = getbyte
-          return unless high && low
-
-          length = (high << 8) | low
-          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
-
-          length if length >= 2
         end
 
         def read(length, capture: true)
@@ -80,6 +74,16 @@ module Irasutoya
           payload || ''
         end
 
+        def read_huffman_table(remaining)
+          table = huffman_table(getbyte)
+          return unless table && append_bytes?(table.clear, 16)
+
+          symbols = table.sum
+          return unless symbols.between?(1, 256) && symbols <= remaining - 17
+
+          17 + symbols if append_bytes?(table, symbols)
+        end
+
         def read_comments(size)
           return read(size, capture: false) if size.positive?
 
@@ -88,23 +92,27 @@ module Irasutoya
           ''
         end
 
-        def read_huffman_counts
-          remaining = 16
-          symbols = 0
-          while (chunk = scan_chunk)
-            size = [remaining, chunk.bytesize - @offset].min.to_i
-            symbols += sum_bytes(@offset, @offset + size)
-            @offset += size
-            remaining -= size
-            return symbols if remaining.zero?
-          end
-        end
-
         def eof?
           exhausted? && @file.eof?
         end
 
         private
+
+        def huffman_table(selector)
+          return @tables[selector] if selector && selector < 4
+
+          @ac_table if (0x10..0x13).cover?(selector)
+        end
+
+        def append_bytes?(table, length)
+          length.times do
+            byte = getbyte
+            return false unless byte
+
+            table << byte
+          end
+          true
+        end
 
         def consume_scan_bytes(has_data, restarts)
           start = @offset
@@ -129,16 +137,6 @@ module Irasutoya
           nil
         end
 
-        def sum_bytes(index, limit)
-          sum = 0
-          index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
-          sum
-        end
-
-        def segment_marker?(marker)
-          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
-        end
-
         def exhausted?
           @offset == @chunk.bytesize
         end
@@ -148,10 +146,9 @@ module Irasutoya
       class FrameState
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
-        attr_accessor :restart_interval
+        attr_reader :lossless_frame
 
         def initialize
-          @restart_interval = 0
           @component_ids = []
           @frame_marker = nil
           @first_marker = nil
@@ -159,8 +156,8 @@ module Irasutoya
           @scan_seen = false
         end
 
-        def scan_seen?
-          @scan_seen
+        def complete?
+          @scan_seen && (!@lossless_frame || @component_ids.empty?)
         end
 
         def decodable?
@@ -172,17 +169,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @component_ids.empty? || complete?
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(marker, segment)
+          ids = frame_component_ids(LOSSLESS_MARKERS.include?(marker), segment)
           return false unless ids
 
-          @component_ids = ids
-          @frame_marker = marker
-          @scan_seen = false
-          @first_marker ||= marker
-          @first_precision ||= segment.getbyte(0).to_i
+          record_frame(marker, segment, ids)
           true
         end
 
@@ -190,17 +183,27 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          return false unless valid_component_ids?(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
+          return false unless selectors.intersection(@component_ids).size == components
           return false unless valid_scan_tables?(segment, components)
 
+          @component_ids -= selectors if @lossless_frame
           @scan_seen = true
         end
 
         private
 
-        def valid_component_ids?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+        def record_frame(marker, segment, ids)
+          @lossless_frame = lossless_segment(marker, segment)
+          @frame_marker = marker
+          @scan_seen = false
+          @first_marker ||= marker
+          @first_precision ||= segment.getbyte(0).to_i
+          @component_ids = ids
+        end
+
+        def lossless_segment(marker, segment)
+          segment if LOSSLESS_MARKERS.include?(marker)
         end
 
         def valid_scan_tables?(segment, components)
@@ -213,17 +216,18 @@ module Irasutoya
           (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
         end
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
-            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
-            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+        def frame_component_ids(lossless, segment)
+          ids = (6...segment.bytesize).step(3).map do |offset|
+            return nil unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
+            return nil if segment.getbyte(offset + 2).to_i > 3 && !lossless
 
             segment.getbyte(offset).to_i
           end
+          ids unless lossless && ids != ids.uniq
         end
 
         def jpeg_frame_valid?(marker, segment)
-          return false if segment.bytesize < 6
+          return false if segment.bytesize < 6 || [0xcb, 0xcf].include?(marker) # Arithmetic lossless coding
 
           precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
           jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
@@ -269,31 +273,55 @@ module Irasutoya
 
             marker = jpeg_segment_following_marker(buffer, state, marker, segment)
           end
-          state.scan_seen? && marker == 0xd9 && buffer.eof?
+          state.complete? && marker == 0xd9 && buffer.eof?
         end
 
         def jpeg_segment_following_marker(buffer, state, marker, segment)
-          state.restart_interval = segment.unpack1('n').to_i if marker == 0xdd
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
           return unless state.accept_scan?(segment)
 
-          next_marker, has_data = buffer.read_scan(restart_interval: state.restart_interval)
+          frame = state.lossless_frame
+          return LosslessScan.new(buffer, frame).read(segment) if frame
+
+          next_marker, has_data = buffer.read_scan
           next_marker if has_data
         end
 
         def read_jpeg_segment(buffer, marker)
           return '' if marker == 0x01 # TEM is a standalone marker.
 
-          length = buffer.segment_length(marker)
-          return unless length
+          size = payload_size(buffer, marker)
+          return unless size
 
-          return read_quantization_tables(buffer, length - 2) if marker == 0xdb
-          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
-          return buffer.read_comments(length - 2) if marker == 0xfe
+          return read_quantization_tables(buffer, size) if marker == 0xdb
+          return read_huffman_tables(buffer, size) if marker == 0xc4
+          return read_restart_interval(buffer) if marker == 0xdd
+          return buffer.read_comments(size) if marker == 0xfe
 
-          buffer.read(length - 2, capture: [0xda, 0xdd].include?(marker) || jpeg_frame_marker?(marker))
+          buffer.read(size, capture: capture_segment?(marker))
+        end
+
+        def payload_size(buffer, marker)
+          return unless segment_marker?(marker)
+
+          high = buffer.getbyte
+          low = buffer.getbyte
+          return unless high && low
+
+          length = (high << 8) | low
+          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
+
+          length - 2 if length >= 2
+        end
+
+        def segment_marker?(marker)
+          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+        end
+
+        def capture_segment?(marker)
+          marker == 0xda || jpeg_frame_marker?(marker)
         end
 
         def read_quantization_tables(buffer, remaining)
@@ -318,21 +346,20 @@ module Irasutoya
 
         def read_huffman_tables(buffer, remaining)
           while remaining >= 17
-            symbols = huffman_symbol_count(buffer)
-            return unless symbols && symbols <= remaining - 17
-            return unless buffer.read(symbols, capture: false)
+            size = buffer.read_huffman_table(remaining)
+            return unless size
 
-            remaining -= 17 + symbols
+            remaining -= size
             return '' if remaining.zero?
           end
         end
 
-        def huffman_symbol_count(buffer)
-          selector = buffer.getbyte
-          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+        def read_restart_interval(buffer)
+          interval = buffer.read(2)
+          return unless interval
 
-          symbols = buffer.read_huffman_counts
-          symbols if symbols&.between?(1, 256)
+          buffer.restart_interval = interval.unpack1('n').to_i
+          ''
         end
 
         def jpeg_frame_marker?(marker)

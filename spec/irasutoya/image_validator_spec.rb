@@ -827,6 +827,84 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
+    it 'requires every difference bit even with an intact end marker' do
+      expect(valid_image?(jpeg)).to be(true)
+      (1..4).each do |length|
+        bytes = jpeg.dup
+        bytes.slice!(-2 - length, length)
+        expect(valid_image?(bytes)).to be(false)
+      end
+    end
+
+    it 'checks the declared sample count even when each difference takes just one bit' do
+      jpeg[35...56] = [20, 0, 1].pack('nCC') + ("\0" * 16)
+      jpeg[-7, 5] = "\x0f".b
+      expect(valid_image?(jpeg)).to be(true)
+      jpeg[27, 2] = [3].pack('n')
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    context 'with separate component scans' do
+      let(:first_scan) { jpeg.byteslice(56...-2) }
+      let(:partial) do
+        jpeg.dup.tap { |bytes| bytes[22...33] = [14, 8, 2, 2, 2, 1, 0x11, 0, 2, 0x11, 0].pack('nCnnC*') }
+      end
+
+      it 'requires every component before the end marker' do
+        expect(valid_image?(partial)).to be(false)
+        second_scan = first_scan.dup
+        second_scan.setbyte(5, 2)
+        expect(valid_image?(partial.insert(-3, second_scan))).to be(true)
+      end
+
+      it 'rejects duplicate component IDs in the frame header' do
+        partial.setbyte(33, 1)
+        expect(valid_image?(partial)).to be(false)
+      end
+
+      it 'rejects a repeated scan in place of the missing component' do
+        expect(valid_image?(partial.insert(-3, first_scan))).to be(false)
+      end
+
+      it 'rejects an incomplete frame followed by a complete frame' do
+        expect(valid_image?(partial.insert(-3, jpeg.byteslice(20...-2)))).to be(false)
+      end
+    end
+
+    it 'counts each interleaved component according to its sampling factors' do
+      jpeg[56...66] = [0xffda, 10, 2, 1, 0, 2, 0, 1, 0, 0].pack('nnC*')
+      jpeg[22...33] = [14, 8, 2, 2, 2, 1, 0x21, 0, 2, 0x11, 0].pack('nCnnC*')
+      jpeg[-7, 5] = "\0" * 6
+      expect(valid_image?(jpeg)).to be(true)
+      jpeg.slice!(-3)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'consumes stuffed bytes only as part of the encoded difference' do
+      jpeg.setbyte(54, 15)
+      jpeg[-7, 5] = "\x7f\xff\x00".b * 4
+      expect(valid_image?(jpeg)).to be(true)
+      jpeg.slice!(-4, 2)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects an undefined DC table' do
+      jpeg.setbyte(62, 0x10)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects arithmetic lossless frames whose samples cannot be verified' do
+      jpeg.setbyte(21, 0xcb)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'requires restart markers at the declared interval' do
+      jpeg.insert(56, [0xffdd, 4, 2].pack('nnn'))
+      expect(valid_image?(jpeg)).to be(false)
+      jpeg[-7, 5] = "\x00\x00\xff\xd0\x00\x00".b
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
@@ -935,6 +1013,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
       offset = bytes.index("\xff\xda".b) + 6
 
+      bytes.setbyte(bytes.index("\xff\xc4".b) + 4, 3)
       bytes.setbyte(offset, 0x30)
       expect(valid_image?(bytes)).to be(true)
       bytes.setbyte(offset, 0x40)
@@ -1104,6 +1183,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       scan = scan_buffer(StringIO.new(restarts + "\xff\xff\x00\xff\xd9".b))
       expect(scan.read_scan(restart_interval: 1)).to eq([0xd9, true])
       expect(scan).to be_eof
+    end
+
+    it 'uses the declared restart interval when scanning a baseline JPEG' do
+      dri = [0xffdd, 4, 1].pack('nnn')
+      frame[9, 2] = [16].pack('n')
+      bytes = frame + dri + scan_header + "\x11\xff\xd0\x43\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
     end
 
     it 'rejects a split restart marker without a DRI segment' do
