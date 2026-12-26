@@ -7,12 +7,10 @@ module Irasutoya
   module ImageValidator
     module Jpeg
       SCAN_MARKER = /\G(?:[^\xff]++|\xff++\x00)*+\K\xff++/n
-      # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
-      SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
-      RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      SEGMENT_MARKERS = [*(0xc0..0xcf), *(0xda..0xfe)].freeze
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
+      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SEGMENT_MARKERS
 
       class ScanBuffer
         def initialize(file)
@@ -41,21 +39,17 @@ module Irasutoya
 
         def read_scan(restart_interval: 0)
           has_data = false
-          while scan_chunk
-            has_data = consume_scan_bytes(has_data, restart_interval.positive?)
-            next if exhausted?
+          expected_restart = 0xd0
+          loop do
+            marker = read_scan_marker { has_data = true }
+            return [marker, has_data] unless restart_interval.positive? && marker == expected_restart
 
-            marker = read_marker
-            next if restart_interval.positive? && (0xd0..0xd7).cover?(marker)
-            return [marker, has_data] unless marker&.zero?
-
-            has_data = true
+            expected_restart = expected_restart == 0xd7 ? 0xd0 : expected_restart + 1
           end
-          [nil, has_data]
         end
 
         def segment_length(marker)
-          return unless segment_marker?(marker)
+          return unless SEGMENT_MARKERS.include?(marker)
 
           high = getbyte
           low = getbyte
@@ -106,10 +100,18 @@ module Irasutoya
 
         private
 
-        def consume_scan_bytes(has_data, restarts)
-          start = @offset
-          @offset = @chunk.byteindex(restarts ? SCAN_MARKER_WITH_RESTARTS : SCAN_MARKER, start) || @chunk.bytesize
-          has_data || !RESTART_MARKERS.match?(@chunk.byteslice(start...@offset).to_s)
+        def read_scan_marker
+          while scan_chunk
+            start = @offset
+            @offset = @chunk.byteindex(SCAN_MARKER, start) || @chunk.bytesize
+            yield if @offset > start
+            next if exhausted?
+
+            marker = read_marker
+            return marker unless marker&.zero?
+
+            yield
+          end
         end
 
         def scan_chunk
@@ -133,10 +135,6 @@ module Irasutoya
           sum = 0
           index.upto(limit - 1) { |position| sum += @chunk.getbyte(position).to_i }
           sum
-        end
-
-        def segment_marker?(marker)
-          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
         end
 
         def exhausted?
