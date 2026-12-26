@@ -860,6 +860,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'lossless JPEG point transforms' do
+    [8, 12, 16].each do |precision|
+      it "accepts the largest point transform for a #{precision}-bit frame" do
+        bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+        bytes.setbyte(24, precision)
+        bytes.setbyte(65, precision - 1)
+
+        expect(valid_image?(bytes)).to be(true)
+      end
+    end
+  end
+
   describe 'JPEG sample precision' do
     it 'accepts 12-bit extended sequential frames' do
       bytes = File.binread('spec/files/images/pixel.jpeg')

@@ -173,7 +173,6 @@ module Irasutoya
 
         def accept_frame?(marker, segment)
           return false unless @component_ids.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
 
           ids = frame_component_ids(marker, segment)
           return false unless ids
@@ -181,6 +180,7 @@ module Irasutoya
           @component_ids = ids
           @frame_marker = marker
           @scan_seen = false
+          @lossless_precision = marker == 0xc3 ? segment.getbyte(0) : nil
           @first_marker ||= marker
           @first_precision ||= segment.getbyte(0).to_i
           true
@@ -189,7 +189,7 @@ module Irasutoya
         def accept_scan?(segment)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
-
+          return false unless valid_scan_parameters?(segment)
           return false unless valid_component_ids?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 
@@ -197,6 +197,14 @@ module Irasutoya
         end
 
         private
+
+        def valid_scan_parameters?(segment)
+          precision = @lossless_precision
+          return true unless precision
+
+          approximation = segment.getbyte(-1).to_i
+          segment.getbyte(-2).to_i.zero? && (approximation >> 4).zero? && (approximation & 0x0f) < precision
+        end
 
         def valid_component_ids?(segment, components)
           selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
@@ -214,6 +222,8 @@ module Irasutoya
         end
 
         def frame_component_ids(marker, segment)
+          return unless jpeg_frame_valid?(marker, segment)
+
           (6...segment.bytesize).step(3).map do |offset|
             break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)

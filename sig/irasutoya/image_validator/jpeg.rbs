@@ -34,6 +34,7 @@ module Irasutoya
         LOSSLESS_MARKERS: Array[Integer]
 
         @component_ids: Array[Integer]
+        @lossless_precision: Integer?
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
@@ -46,6 +47,7 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def valid_scan_parameters?: (String segment) -> bool
         private def valid_component_ids?: (String segment, Integer components) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
