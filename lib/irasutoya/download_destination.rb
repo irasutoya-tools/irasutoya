@@ -83,7 +83,7 @@ module Irasutoya
     end
 
     def open_existing(flags)
-      open_at(name, flags)
+      PosixFilesystem.open_existing_at(fileno, name, flags)
     rescue Errno::ENOENT
       nil
     rescue Errno::ELOOP, Errno::ENXIO, Errno::EOPNOTSUPP
@@ -98,16 +98,10 @@ module Irasutoya
     end
 
     def apply_creation_permissions(source)
-      # @type var probe: File?
-      probe = nil
-      probe_name = ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}"
-      opened = Thread.handle_interrupt(Object => :never) do
-        probe = open_at(probe_name, File::WRONLY | File::CREAT | File::EXCL, 0o666)
+      name = ".irasuto-mode-#{Random.urandom(16).unpack1('H*')}"
+      PosixFilesystem.with_temporary_file(fileno, name, File::WRONLY, 0o666, 'open image destination entry') do |probe|
+        AccessACL.preserve(probe, source, probe.stat.mode & 0o777)
       end
-      AccessACL.preserve(opened, source, opened.stat.mode & 0o777)
-    ensure
-      probe&.close
-      PosixFilesystem.unlinkat(fileno, probe_name, 0) if probe
     end
 
     def preserve_ownership(source, stat)
@@ -115,13 +109,6 @@ module Irasutoya
       uid = stat.uid if PosixFilesystem::LINUX && replacement.uid != stat.uid
       gid = stat.gid if replacement.gid != stat.gid
       source.chown(uid, gid) if uid || gid
-    end
-
-    def open_at(entry, flags, mode = 0)
-      descriptor = PosixFilesystem.openat(fileno, entry, flags, :int, mode)
-      raise SystemCallError.new('open image destination entry', FFI.errno) if descriptor.negative?
-
-      File.new(descriptor, flags & File::WRONLY)
     end
   end
 

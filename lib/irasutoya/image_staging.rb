@@ -8,7 +8,6 @@ require_relative 'posix_filesystem'
 module Irasutoya
   module ImageStaging
     ENTRY = 'image'
-    OPEN_FLAGS = File::RDWR | File::CREAT | File::EXCL
     DIRECTORY_FLAGS = File::RDONLY | File::NOFOLLOW | File::NONBLOCK
 
     def self.publish(destination, &)
@@ -75,21 +74,8 @@ module Irasutoya
       end
     end
 
-    def self.with_staged_file(directory)
-      # Record ownership before a queued interrupt can run the cleanup.
-      # @type var descriptor: Integer?
-      # @type var file: File?
-      descriptor = file = nil
-      staged_file = Thread.handle_interrupt(Object => :never) do
-        opened = descriptor = PosixFilesystem.openat(directory, ENTRY, OPEN_FLAGS, :int, 0o600)
-        raise SystemCallError.new('create image staging file', FFI.errno) if opened.negative?
-
-        file = File.new(opened, 'r+b')
-      end
-      yield staged_file
-    ensure
-      file&.close
-      PosixFilesystem.unlinkat(directory, ENTRY, 0) if descriptor && descriptor >= 0
+    def self.with_staged_file(directory, &)
+      PosixFilesystem.with_temporary_file(directory, ENTRY, File::RDWR, 0o600, 'create image staging file', &)
     end
 
     def self.publish_entry(directory, target, file)
