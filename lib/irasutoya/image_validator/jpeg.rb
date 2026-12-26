@@ -190,6 +190,7 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
+          return false if @frame_marker == 0xc3 && !(1..7).cover?(segment.getbyte(-3))
           return false unless valid_component_ids?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 

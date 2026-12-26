@@ -891,6 +891,22 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
+    [*(0..8), 255].each do |predictor|
+      it "checks lossless JPEG predictor #{predictor} before native decoding" do
+        bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+        bytes.setbyte(63, predictor)
+        expect(jpeg.const_get(:DECODER)).not_to receive(:available?)
+        expect(described_class.valid?(StringIO.new(bytes), bytes.bytesize)).to be((1..7).cover?(predictor))
+      end
+    end
+
+    it 'checks the predictor against the most recent frame marker' do
+      lossless = frame.byteslice(2..)
+      lossless.setbyte(1, 0xc3)
+      bytes = frame + scan_header + "\x11".b + lossless + scan_header + "\x11\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(false)
+    end
+
     it 'checks the quantization table selector of every frame component without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
       last_selector = bytes.index("\xff\xc0".b) + 18
