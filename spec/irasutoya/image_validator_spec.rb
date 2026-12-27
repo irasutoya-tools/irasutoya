@@ -214,6 +214,45 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect_bounded_metadata_reads(png_chunk('zTXt', "Comment\0\0" + Zlib.deflate(text)))
     end
 
+    it 'accepts the same maximum-length zTXt keyword with default and 64-byte reads' do
+      chunk = png_chunk('zTXt', ('a' * 79) + "\0\0" + Zlib.deflate('test'))
+      image = image_with_metadata(chunk)
+
+      expect(valid_image?(image)).to be(true)
+      stub_const('Irasutoya::ImageValidator::Png::PNG_READ_SIZE', 64)
+      expect(valid_image?(image)).to be(true)
+    end
+
+    [
+      ['zTXt', "\0\0", true], ['iCCP', "\0\0", true],
+      ['iTXt', "\0\x01\0en\0Title\0", true], ['iTXt', "\0\0\0en\0Title\0", false]
+    ].each do |type, fields, compressed|
+      it "accepts #{compressed ? 'compressed' : 'uncompressed'} #{type} split at every header boundary" do
+        header = ('a' * 79) + fields
+        payload = header + (compressed ? Zlib.deflate('test') : 'test')
+
+        (1..header.bytesize).each do |split|
+          expect(valid_metadata?(type, payload.byteslice(0, split), payload.byteslice(split..))).to be(true)
+        end
+        expect(valid_metadata?(type, *payload.chars)).to be(true)
+      end
+    end
+
+    it 'rejects malformed metadata headers across reads' do
+      compressed = Zlib.deflate('test')
+      expect(valid_metadata?('zTXt', "\0", "\0" + compressed)).to be(false)
+      expect(valid_metadata?('zTXt', 'a' * 79, "b\0\0" + compressed)).to be(false)
+      expect(valid_metadata?('iCCP', "a\0", "\x01" + compressed)).to be(false)
+      expect(valid_metadata?('iTXt', "a\0", "\x02\0\0\0" + compressed)).to be(false)
+      expect(valid_metadata?('iTXt', "a\0\x01", "\x01\0\0" + compressed)).to be(false)
+      expect(valid_metadata?('iTXt', 'a', "\0\0")).to be(false)
+    end
+
+    def valid_metadata?(type, *slices)
+      metadata = described_class.const_get(:Png).const_get(:PngMetadata).new(32)
+      metadata.valid?(type) { |consume| slices.all?(&consume) }
+    end
+
     it 'accepts iCCP spanning multiple reads' do
       profile = Random.new(42).bytes(2 * metadata_slice_size)
       expect_bounded_metadata_reads(png_chunk('iCCP', "Profile\0\0" + Zlib.deflate(profile)))
