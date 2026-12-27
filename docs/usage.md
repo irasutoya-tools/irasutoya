@@ -129,12 +129,16 @@ It checks the byte signature, file boundaries, and image data structure before a
 If `path` is a symbolic link, the downloader preserves the link and writes to its target.
 It can also create a missing target when the target's parent directory exists.
 On POSIX systems, replacements preserve the existing file's read, write, and execute permissions
-and group. On Linux they also preserve the owner and any extended POSIX access ACL.
+and group. On Linux, the downloader also preserves the owner and any extended POSIX access control list (ACL).
+On macOS, the downloader copies the existing file's ACL, including explicit denials
+such as a rule that prevents a user from reading the image. If copying the ACL
+fails, the original file stays intact.
 The downloader opens an existing destination file for writing before replacing it.
 If the process lacks write access to that file, the download raises `Errno::EACCES`
 even if the parent directory is writable, and the existing file stays intact. New files use
 the permissions a regular file created with mode `0666` would receive in the destination directory,
-taking the process umask and, on Linux, any default POSIX ACL into account.
+taking the process umask into account. New files also inherit permissions from
+the directory's default POSIX ACL on Linux or its inheritable ACL entries on macOS.
 On native Windows, the destination volume must support access control lists, as NTFS does.
 Published images on Windows retain the private access permissions of the staging file.
 Static PNG downloads allow up to 41,943,040 pixels (width × height) and, independently,
