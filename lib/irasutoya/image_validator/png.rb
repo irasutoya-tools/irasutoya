@@ -449,13 +449,14 @@ module Irasutoya
         def initialize(type)
           @international = type == 'iTXt'
           @compressed = true
-          @separators = 0
-          @started = false
+          @separators = @international ? 2 : 0
+          @field = :keyword
+          @keyword_length = 0
           @invalid = false
         end
 
         def text_offset(buffer)
-          offset = @started ? 0 : start_header(buffer)
+          offset = @field == :text ? 0 : start_header(buffer)
           return unless offset
 
           while @separators.positive?
@@ -473,7 +474,7 @@ module Irasutoya
         end
 
         def complete?
-          @started && @separators.zero?
+          @field == :text && @separators.zero?
         end
 
         def invalid?
@@ -482,21 +483,36 @@ module Irasutoya
 
         private
 
-        # The keyword, flag, and method fit in the first read.
         def start_header(buffer)
-          @started = true
-          pattern = @international ? /\A[^\x00]{1,79}\x00(?:\x00.|\x01\x00)/mn : /\A[^\x00]{1,79}\x00\x00/n
-          offset = pattern.match(buffer)&.end(0)
-          @invalid = offset.nil?
-          return unless offset
-
-          start_international_text(buffer, offset) if @international
-          offset
+          buffer.each_byte.with_index do |byte, index|
+            consume_field(byte)
+            break if @invalid
+            return index + 1 if @field == :text
+          end
+          nil
         end
 
-        def start_international_text(buffer, offset)
-          @compressed = buffer.getbyte(offset - 2) == 1
-          @separators = 2
+        def consume_field(byte)
+          case @field
+          when :keyword then consume_keyword(byte)
+          when :flag
+            @invalid = byte > 1
+            @compressed = byte == 1
+            @field = :method
+          when :method
+            @invalid = @compressed && !byte.zero?
+            @field = :text unless @invalid
+          end
+        end
+
+        def consume_keyword(byte)
+          if byte.zero?
+            @invalid = @keyword_length.zero?
+            @field = @international ? :flag : :method
+          else
+            @keyword_length += 1
+            @invalid = @keyword_length > 79
+          end
         end
       end
       private_constant :PngMetadataHeader

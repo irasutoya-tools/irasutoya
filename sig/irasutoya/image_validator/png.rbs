@@ -96,7 +96,8 @@ module Irasutoya
         @international: bool
         @compressed: bool
         @separators: Integer
-        @started: bool
+        @field: Symbol
+        @keyword_length: Integer
         @invalid: bool
 
         def initialize: (String type) -> void
@@ -105,7 +106,8 @@ module Irasutoya
         def complete?: -> bool
         def invalid?: -> bool
         private def start_header: (String buffer) -> Integer?
-        private def start_international_text: (String buffer, Integer offset) -> void
+        private def consume_field: (Integer byte) -> void
+        private def consume_keyword: (Integer byte) -> void
       end
 
       class PngIndexedRows
