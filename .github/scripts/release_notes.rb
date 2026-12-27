@@ -18,6 +18,7 @@ HTML_TAG = %r{<([A-Za-z][A-Za-z0-9-]*)(?:#{HTML_ATTRIBUTE})*[ \t\r\n]*/?>|</[A-Z
 HTML_TAG_LINE = /\A(?:#{HTML_TAG})[ \t]*\z/
 HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
 HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
+HTML_PRE_END = %r{</pre>}i
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 EMPTY_ATX_HEADING = /
@@ -205,17 +206,21 @@ def html_block_end(line, continuing:)
   return />/ if opening.match?(/\A<![A-Za-z]/)
 
   tag = opening[/\A<(pre|script|style|textarea)(?=[ \t>]|\z)/i, 1]
+  return HTML_PRE_END if tag&.casecmp?('pre')
   return %r{</#{tag}>}i if tag
 
   HTML_BLOCK_BLANK_LINE if HTML_BLOCK_TAG.match?(opening) || (!continuing && HTML_TAG_LINE.match?(opening))
 end
 
-def remaining_html_block(terminator, line)
-  if terminator == HTML_BLOCK_BLANK_LINE
-    return if terminator.match?(line)
+def html_container?(terminator)
+  terminator == HTML_BLOCK_BLANK_LINE || terminator == HTML_PRE_END
+end
 
-    yield :html_container
-    return terminator
+def remaining_html_block(terminator, line)
+  if html_container?(terminator)
+    finished = terminator.match?(line)
+    yield :html_container unless finished && terminator == HTML_BLOCK_BLANK_LINE
+    return finished ? nil : terminator
   end
 
   return terminator.match?(line) ? nil : terminator unless terminator == :html_comment
@@ -311,7 +316,7 @@ def continue_nested_list(line, item, &mark_line)
 end
 
 def block_state(content, closing_block, continuing:, &mark_line)
-  mark_line.call(nil, text: content, starts_block: !continuing && closing_block != HTML_BLOCK_BLANK_LINE)
+  mark_line.call(nil, text: content, starts_block: !continuing && !html_container?(closing_block))
   return [false, remaining_fence(closing_block, content, &mark_line)] if closing_block.is_a?(String)
 
   closing_block ||= html_block_end(content, continuing: continuing)
@@ -349,7 +354,8 @@ end
 def release_notes?(parsed_lines)
   # Container markers have already been consumed by the block parser.
   blocks = parsed_lines.slice_when do |left, right|
-    right.starts_block || left.quote_depth != right.quote_depth || HTML_BLOCK_BLANK_LINE.match?(left.text) ||
+    right.starts_block || left.quote_depth != right.quote_depth ||
+      (left.kind != :html_container && HTML_BLOCK_BLANK_LINE.match?(left.text)) ||
       (left.kind == :html_container) != (right.kind == :html_container)
   end
   blocks.any? { |block| release_notes_in_block?(block) }
