@@ -919,6 +919,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { described_class.const_get(:Jpeg) }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:empty_apps) { (0xe0..0xef).map { |marker| [0xff, marker, 2].pack('CCn') }.join }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
@@ -1025,6 +1026,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       before = GC.stat(:total_allocated_objects)
       expect(described_class.valid?(file, bytes.bytesize)).to be(true)
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    (1..3).each do |split|
+      it "batches mixed empty APP segments split after byte #{split} at a chunk boundary" do
+        apps = ("\xff".b * (4 - split)) + (empty_apps * 320) + (("\xff".b + empty_apps) * 320)
+        bytes = frame.dup.insert(2, apps) + scan_header + "\x11\xff\xd9".b
+        allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, 0xe0..0xef).at_most(3).times
+      end
+    end
+
+    it 'respects APP payloads containing markers between runs of empty APP segments' do
+      payload = empty_apps + "\xff\xd9".b
+      app = "\xff\xe1".b + [payload.bytesize + 2].pack('n') + payload
+      bytes = frame + scan_header + "\x11".b + empty_apps + app + empty_apps + "\xff\xd9".b
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+    end
+
+    it 'rejects invalid lengths and truncated APP segments after empty APP segments' do
+      prefix = frame + scan_header + "\x11".b + empty_apps + "\xff\xef".b
+      ["".b, "\x00".b, "\x00\x00\xff\xd9".b, "\x00\x01\xff\xd9".b, "\x00\x05\xff\xd9".b].each do |suffix|
+        expect(valid_jpeg_structure?(StringIO.new(prefix + suffix))).to be(false)
+      end
     end
 
     (1..3).each do |split|
