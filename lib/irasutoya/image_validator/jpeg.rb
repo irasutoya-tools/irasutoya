@@ -83,11 +83,11 @@ module Irasutoya
           payload || ''
         end
 
-        def read_comments(size)
+        def read_metadata(size)
           return read(size, capture: false) if size.positive?
 
-          # Leave split comments and comments with payloads for the segment parser.
-          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          # Batch only complete, empty APP and COM segments in this chunk.
+          @offset = @chunk.byteindex(/\G(?:\xff++[\xe0-\xef\xfe]\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
           ''
         end
 
@@ -297,7 +297,7 @@ module Irasutoya
           return read_quantization_tables(buffer, size) if marker == 0xdb
           return read_huffman_tables(buffer, size) if marker == 0xc4
           return buffer.read_uint16 if marker == 0xdd
-          return buffer.read_comments(size) if marker == 0xfe
+          return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
           buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
