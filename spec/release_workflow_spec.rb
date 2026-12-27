@@ -345,6 +345,13 @@ RSpec.describe 'Release workflow' do
     'a heading with text between comments' => "### <!-- draft --> Fixes <!-- internal note -->\n",
     'a heading with a comment in inline code' => "### `<!-- TODO -->`\n",
     'a comment-only heading inside a fenced example' => "```markdown\n### <!-- TODO -->\n```\n",
+    'visible preformatted text with a heading after a blank line' => <<~MARKDOWN,
+      <PRE class="example">
+        A release note.
+
+      ## Example heading
+      </pre>
+    MARKDOWN
     'a literal thematic break inside an HTML container' => "<div>\n---\n</div>\n",
     'a literal reference definition inside an HTML container' => "<div>\n[project]: https://example.com\n</div>\n",
     'heading syntax inside a fenced example' => "```markdown\n###\n```\n",
@@ -693,6 +700,28 @@ RSpec.describe 'Release workflow' do
       > Hidden note.
       > --></p></div>
 
+    MARKDOWN
+    'an empty preformatted block' => "## [2.0.5] - 2026-12-01\n\n<pre></pre>\n",
+    'a blank multiline preformatted block' => "## [2.0.5] - 2026-12-01\n\n<pre>\n\n</pre>\n",
+    'a comment-only preformatted block' => "## [2.0.5] - 2026-12-01\n\n<pre><!-- TODO --></pre>\n",
+    'a preformatted block with only a multiline comment' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      <pre>
+      <!-- Draft
+
+      Hidden note.
+      -->
+      </pre>
+    MARKDOWN
+    'a quoted preformatted block with only a multiline comment' => <<~MARKDOWN,
+      ## [2.0.5] - 2026-12-01
+
+      > <pre>
+      > <!-- Draft
+      > Hidden note.
+      > -->
+      > </pre>
     MARKDOWN
     'an empty HTML container' => "## [2.0.5] - 2026-12-01\n\n<div></div>\n\n",
     'multiline comment followed by a comment on the closing line' =>
