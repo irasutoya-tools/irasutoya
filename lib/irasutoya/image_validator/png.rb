@@ -568,12 +568,32 @@ module Irasutoya
           filter = chunk.getbyte(position).to_i
           return start_row(filter) if filter > @max_direct_filter || @stride > 16 || position + @stride > chunk.bytesize
 
-          consume_short_rows(chunk, position)
+          limit = [chunk.bytesize, position + (@rows * @stride)].min
+          return consume_single_byte_rows(chunk, position, limit) if @stride == 2
+
+          consume_short_rows(chunk, position, limit)
         end
 
         # Stop at the pass boundary even if the next row also needs no reconstruction.
-        def consume_short_rows(chunk, position)
-          limit = [chunk.bytesize, position + (@rows * @stride)].min
+        def consume_single_byte_rows(chunk, position, limit)
+          chunk = chunk.byteslice(0, limit).to_s if limit < chunk.bytesize
+          cursor = single_byte_rows.match(chunk, position)&.end(0)
+          return unless cursor
+
+          consumed = cursor - position
+          @rows -= consumed / 2
+          @rows.zero? ? start_pass : @previous.clear << chunk.getbyte(cursor - 1).to_i
+          consumed
+        end
+
+        def single_byte_rows
+          @single_byte_rows ||= begin
+            bytes = @last_byte_table.each_index.select { |byte| @last_byte_table.fetch(byte) }.pack('C*')
+            /\G(?:[\x00\x01][#{Regexp.escape(bytes)}])++/n
+          end
+        end
+
+        def consume_short_rows(chunk, position, limit)
           cursor = position
           while cursor + @stride <= limit && chunk.getbyte(cursor).to_i <= @max_direct_filter
             return unless valid_short_row?(chunk, cursor + 1)
@@ -694,6 +714,7 @@ module Irasutoya
         def start_pass
           @stride, @rows, columns = @passes.shift || [0, 0, 0]
           # Sub predicts zero for the first sample byte, the only byte when the stride is two.
+          @single_byte_rows = nil
           @max_direct_filter = @stride == 2 ? 1 : 0
           trailing_samples = columns % @samples_per_byte
           @last_byte_table = trailing_samples.zero? ? @full_byte_table : @sample_tables.fetch(trailing_samples - 1)

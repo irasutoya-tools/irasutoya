@@ -1452,16 +1452,36 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 8, rows, interlace: 1))).to be(true)
     end
 
-    it 'preserves single-byte Sub padding for Up at every chunk split' do
+    it 'checks mixed None and Sub runs across inflater chunks without visiting each short row' do
+      rows = "\x00\x01\x01\x00".b * 10_000
       validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
-      [0xe1, 1].each do |residual|
-        rows = [0, 0, 1, 0x1f, 2, residual].pack('C*')
-        (1...rows.bytesize).each do |split|
-          indexed = validator.new([[2, 3, 1]], 4, 2)
-          valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
-          expect(valid).to eq(residual == 0xe1)
+      indexed = validator.new([[2, 20_000, 1]], 8, 2)
+      expect(indexed).not_to receive(:valid_short_row?)
+      expect(indexed.valid_chunk?(rows)).to be(true)
+      expect(valid_image?(indexed_png(1, 20_000, rows))).to be(true)
+      rows.setbyte(20_003, 2)
+      expect(valid_image?(indexed_png(1, 20_000, rows))).to be(false)
+    end
+
+    { 2 => 0x1f, 3 => 0x0f, 4 => 0x1f }.each do |filter, prediction|
+      it "preserves packed padding from mixed rows for filter #{filter} at every chunk split" do
+        validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
+        [0, 0x20].each do |decoded|
+          rows = [0, 0, 1, 0x1f, filter, decoded - prediction, 1, 0, 0, 0x1f].pack('C*')
+          (0..rows.bytesize).each do |split|
+            indexed = validator.new([[2, 5, 1]], 4, 2)
+            valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))
+            expect(valid).to eq(decoded.zero?)
+          end
         end
       end
+    end
+
+    it 'changes the packed sample mask between consecutive single-byte Adam7 passes' do
+      rows = [0, 0x1f, 1, 0x1f, 0, 0x1f, 1, 0x1f, 1, 0x11, 2, 0].pack('C*')
+      expect(valid_image?(indexed_png(2, 4, rows, depth: 4, interlace: 1))).to be(true)
+      rows.setbyte(-3, 0x1f)
+      expect(valid_image?(indexed_png(2, 4, rows, depth: 4, interlace: 1))).to be(false)
     end
 
     it 'resets prediction after single-byte Sub rows at Adam7 pass boundaries' do
