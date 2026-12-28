@@ -249,8 +249,9 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     def valid_metadata?(type, *slices)
-      metadata = described_class.const_get(:Png).const_get(:PngMetadata).new(32)
-      metadata.valid?(type) { |consume| slices.all?(&consume) }
+      described_class.const_get(:Png).const_get(:PngMetadata).open(32) do |metadata|
+        metadata.valid?(type) { |consume| slices.all?(&consume) }
+      end
     end
 
     it 'accepts iCCP spanning multiple reads' do
@@ -272,6 +273,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(Zlib::Inflate).to receive(:new).once.and_call_original
 
       expect_bounded_metadata_reads(short + split)
+    end
+
+    it 'reuses and closes one metadata inflater across consecutive streams and plain iTXt' do
+      text = png_chunk('zTXt', "a\0\0" + Zlib.deflate('b'))
+      plain = png_chunk('iTXt', "a\0\0\0\0\0plain")
+      international = png_chunk('iTXt', "a\0\x01\0\0\0" + Zlib.deflate('translated'))
+      metadata = Zlib::Inflate.new
+      idat_inflater = Zlib::Inflate.new
+      expect(Zlib::Inflate).to receive(:new).twice.and_return(metadata, idat_inflater)
+
+      expect(valid_image?(image_with_metadata((text * 3) + plain + international))).to be(true)
+      expect(metadata).to be_closed
+    end
+
+    it 'closes the reused inflater when a later compressed chunk fails its CRC' do
+      chunk = png_chunk('zTXt', "a\0\0" + Zlib.deflate('b'))
+      corrupt = chunk.dup
+      corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+      inflater = Zlib::Inflate.new
+      expect(Zlib::Inflate).to receive(:new).once.and_return(inflater)
+
+      expect(valid_image?(image_with_metadata(chunk + corrupt))).to be(false)
+      expect(inflater).to be_closed
     end
 
     it 'rejects uncompressed iTXt with an invalid CRC' do
