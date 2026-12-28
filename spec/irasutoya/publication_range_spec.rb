@@ -122,6 +122,25 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).once
   end
 
+  it 'stops on an empty page even when the feed advertises a next page' do
+    http = stub_page_http
+    feed = { 'entry' => [], 'link' => [{ 'rel' => 'next' }] }
+    stub_html(http, JSON.generate(feed: feed), content_type: 'application/json')
+
+    expect(described_class.each_published_between(**bounds, max_pages: 1).to_a).to be_empty
+    expect(http).to have_received(:request_get).once
+  end
+
+  it 'yields the final page when its links contain malformed entries and no next relation' do
+    http = stub_page_http
+    timestamp = '2020-01-15T00:00:00Z'
+    feed = { 'entry' => publication_entries([timestamp]), 'link' => [nil, {}, { 'rel' => 'previous' }] }
+    stub_html(http, JSON.generate(feed: feed), content_type: 'application/json')
+
+    expect(described_class.each_published_between(**bounds, max_pages: 1).map(&:title)).to eq([timestamp])
+    expect(http).to have_received(:request_get).once
+  end
+
   it 'expresses historical Julian bounds as Gregorian UTC timestamps' do
     query = '&published-min=1500-01-09T15%3A00%3A00%2B00%3A00' \
             '&published-max=1500-01-10T15%3A00%3A00%2B00%3A00&start-index=1'
