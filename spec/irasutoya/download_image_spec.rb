@@ -156,6 +156,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    { 'pixel.jpeg' => 277, 'large.jpeg' => 133 }.each do |filename, offset|
+      it "rejects invalid spectral selection in #{filename} and preserves the destination" do
+        body = File.binread("spec/files/images/#{filename}")
+        body.setbyte(offset, 1)
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          allow(jpeg_loader).to receive(:available?).and_return(false)
+        end
+      end
+    end
+
     it 'rejects a truncated 16-bit quantization table and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xdb".b) + 4, 0x10)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
