@@ -1921,6 +1921,54 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?(body)).to be(false)
   end
 
+  describe 'PNG backgrounds and histograms' do
+    let(:palette) { png_chunk('PLTE', "\0" * 6) }
+    let(:background) { png_chunk('bKGD', "\x01") }
+    let(:histogram) { png_chunk('hIST', [0, 1].pack('n*')) }
+    let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\x01")) }
+
+    def valid_chunks?(chunks, color: 3)
+      ihdr = png_chunk('IHDR', [1, 1, 8, color, 0, 0, 0].pack('NNCCCCC'))
+      valid_image?(png.byteslice(0, 8) + ihdr + chunks + png.byteslice(-12, 12))
+    end
+
+    it 'accepts the last palette index and one histogram entry per color in either order' do
+      expect(valid_chunks?(palette + background + histogram + idat)).to be(true)
+      expect(valid_chunks?(palette + histogram + background + idat)).to be(true)
+    end
+
+    %i[background histogram].each do |name|
+      it "requires a single #{name} after PLTE and before IDAT when present" do
+        chunk = public_send(name)
+        expect(valid_chunks?(chunk + idat)).to be(false)
+        expect(valid_chunks?(chunk + palette + idat)).to be(false)
+        expect(valid_chunks?(palette + chunk + chunk + idat)).to be(false)
+        expect(valid_chunks?(palette + idat + chunk)).to be(false)
+      end
+
+      it "checks the #{name} CRC" do
+        chunk = public_send(name).dup
+        chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+        expect(valid_chunks?(palette + chunk + idat)).to be(false)
+      end
+    end
+
+    it 'rejects malformed background and histogram sizes' do
+      expect(valid_chunks?(palette + png_chunk('bKGD', '') + idat)).to be(false)
+      expect(valid_chunks?(palette + png_chunk('bKGD', "\0\0") + idat)).to be(false)
+      expect(valid_chunks?(palette + png_chunk('hIST', "\0" * 6) + idat)).to be(false)
+    end
+
+    it 'allows truecolor backgrounds without a palette but requires one before a histogram' do
+      rgb = png_chunk('bKGD', "\0" * 6)
+      pixels = png_chunk('IDAT', Zlib.deflate("\0" * 4))
+      expect(valid_chunks?(rgb + pixels, color: 2)).to be(true)
+      expect(valid_chunks?(rgb + palette + pixels, color: 2)).to be(false)
+      expect(valid_chunks?(histogram + pixels, color: 2)).to be(false)
+      expect(valid_chunks?(palette + histogram + pixels, color: 2)).to be(true)
+    end
+  end
+
   def valid_with_prefix?(format, bytes, size)
     file = StringIO.new(bytes)
     described_class.const_get(format).valid?(file, file.read(size), bytes.bytesize)
