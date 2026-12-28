@@ -27,6 +27,7 @@ EMPTY_ATX_HEADING = /
   (?:[ \t]+\#+)?[ \t]*\r?\n?\z
 /x
 SETEXT_LEVEL_TWO_UNDERLINE = /\A {0,3}-+[ \t]*\r?\n?\z/
+CODE_INDENT = /\A(?: {4}| {0,3}\t)/
 OPENING_FENCE = /\A {0,3}(?:(`{3,})[^`\r\n]*|(~{3,}).*)\r?\n?\z/
 QUOTE_MARKER = / {0,3}>[ \t]?/
 QUOTE_PREFIX = /\A(?:#{QUOTE_MARKER})+/
@@ -240,7 +241,7 @@ end
 
 def paragraph_line?(line, continuing:)
   return false if line.strip.empty? || OPENING_FENCE.match?(line)
-  return continuing if line.match?(/\A(?: {4}| {0,3}\t)/)
+  return continuing if line.match?(CODE_INDENT)
   return false if continuing && line.match?(/\A {0,3}=+[ \t]*\r?\n?\z/)
 
   !line.match?(/\A {0,3}(?:>|\#{1,6}(?:[ \t]|\r?\n?\z))/) &&
@@ -366,17 +367,18 @@ def release_notes_in_block?(block)
   return visible_html?(markdown) if block.first.kind == :html_container
 
   offset = definition_end = 0
-  block.any? do |line|
+  content = block.filter_map do |line|
     line_start = offset
     offset += line.text.length
-    next true if line.kind == :code_content
-    next false if line.kind
-    next false if line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
+    return true if line.kind == :code_content
+    next if line.kind
+    next if line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
 
     definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
     definition_end = definition.end(0) if definition
-    !definition
-  end
+    line.text unless definition
+  end.join
+  content.match?(CODE_INDENT) || visible_html?(content)
 end
 
 def visible_html?(html)
