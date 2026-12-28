@@ -122,6 +122,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    it 'rejects a restart marker without a DRI segment and preserves the destination' do
+      body = jpeg.insert(68, "\xff\xd0".b)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a truncated Huffman symbol list and preserves the destination' do
       jpeg.setbyte(38, 3)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
@@ -147,6 +153,17 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it 'saves a structurally valid JPEG' do
       expect_successful_download(jpeg) do
         expect(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
+    { 'pixel.jpeg' => 277, 'large.jpeg' => 133 }.each do |filename, offset|
+      it "rejects invalid spectral selection in #{filename} and preserves the destination" do
+        body = File.binread("spec/files/images/#{filename}")
+        body.setbyte(offset, 1)
+        expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                               message: 'Image response body is not a supported image') do
+          allow(jpeg_loader).to receive(:available?).and_return(false)
+        end
       end
     end
 
