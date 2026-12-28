@@ -116,7 +116,11 @@ jobs:
           test -f "$build/libsharpyuv.so.0"
           echo "LD_LIBRARY_PATH=$build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
       - name: Verify image decoders load
-        run: bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -r irasutoya/webp_decoder -e ''
+        run: |
+          bundle exec ruby -Ilib -e '
+            require "irasutoya/jpeg_decoder"
+            require "irasutoya/webp_decoder"
+          '
       - name: Run test
         env:
           RAILS_ENV: test
@@ -126,7 +130,8 @@ jobs:
         run: bundle exec steep check --jobs=2
       - name: Report line coverage
         run: |
-          bundle exec ruby -rjson -e '
+          bundle exec ruby -e '
+            require "json"
             lines = JSON.parse(File.read("coverage/coverage.json")).fetch("total").fetch("lines")
             puts "### Line coverage"
             puts
@@ -174,7 +179,9 @@ jobs:
           }
       - name: Verify trusted native decoders load and validate images
         run: |
-          bundle exec ruby -Ilib -r irasutoya/jpeg_decoder -r irasutoya/webp_decoder -e '
+          bundle exec ruby -Ilib -e '
+            require "irasutoya/jpeg_decoder"
+            require "irasutoya/webp_decoder"
             jpeg = Irasutoya.const_get(:JPEGDecoder)
             webp = Irasutoya.const_get(:WebPDecoder)
             abort "JPEG decode failed" unless jpeg.valid?(File.binread("spec/files/images/pixel.jpeg"), scalable: true)
