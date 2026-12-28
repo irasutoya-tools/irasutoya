@@ -1,7 +1,6 @@
 module Irasutoya
   module ImageStaging
     ENTRY: String
-    OPEN_FLAGS: Integer
     DIRECTORY_FLAGS: Integer
 
     def self.publish: [Result] (String destination) { (File) -> Result } -> Result

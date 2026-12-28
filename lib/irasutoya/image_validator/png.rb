@@ -51,7 +51,8 @@ module Irasutoya
           ihdr = payload && PngHeader.parse(payload)
           return false unless ihdr
 
-          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), ihdr)
+          reader = PngChunkReader.new(file, end_offset)
+          PngMetadata.open(MAX_PNG_METADATA_BYTES) { |metadata| png_data_chunks_valid?(reader, ihdr, metadata) }
         end
 
         private
@@ -74,8 +75,7 @@ module Irasutoya
           1 + (((columns * bits_per_pixel) + 7) / 8)
         end
 
-        def png_data_chunks_valid?(file, ihdr)
-          metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
+        def png_data_chunks_valid?(file, ihdr, metadata)
           first_idat_length, palette_entries = read_png_first_idat(file, ihdr, metadata)
           return false unless first_idat_length && (!ihdr.indexed? || palette_entries)
 
@@ -400,29 +400,38 @@ module Irasutoya
       private_constant :PngChunkReader
 
       class PngMetadata
+        def self.open(limit)
+          metadata = new(limit)
+          yield metadata
+        ensure
+          metadata&.close
+        end
+
         def initialize(limit)
           @remaining = limit
         end
 
-        def valid?(type, &)
-          return false unless inflate_metadata?(type, &)
-
-          inflater = @inflater
-          @remaining -= inflater.total_out if inflater
-          true
+        def valid?(type)
+          header = PngMetadataHeader.new(type)
+          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || finish_stream?)
         rescue Zlib::Error
           false
-        ensure
+        end
+
+        def close
           @inflater&.close
-          @inflater = nil
         end
 
         private
 
-        def inflate_metadata?(type)
-          header = PngMetadataHeader.new(type)
-          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
-          yield(consume) && header.complete? && (!header.compressed? || @inflater&.finished? == true)
+        def finish_stream?
+          inflater = @inflater
+          return false unless inflater&.finished?
+
+          @remaining -= inflater.total_out
+          inflater.reset
+          true
         end
 
         def consume_metadata?(header, buffer)
@@ -449,13 +458,14 @@ module Irasutoya
         def initialize(type)
           @international = type == 'iTXt'
           @compressed = true
-          @separators = 0
-          @started = false
+          @separators = @international ? 2 : 0
+          @field = :keyword
+          @keyword_length = 0
           @invalid = false
         end
 
         def text_offset(buffer)
-          offset = @started ? 0 : start_header(buffer)
+          offset = @field == :text ? 0 : start_header(buffer)
           return unless offset
 
           while @separators.positive?
@@ -473,7 +483,7 @@ module Irasutoya
         end
 
         def complete?
-          @started && @separators.zero?
+          @field == :text && @separators.zero?
         end
 
         def invalid?
@@ -482,21 +492,36 @@ module Irasutoya
 
         private
 
-        # The keyword, flag, and method fit in the first read.
         def start_header(buffer)
-          @started = true
-          pattern = @international ? /\A[^\x00]{1,79}\x00(?:\x00.|\x01\x00)/mn : /\A[^\x00]{1,79}\x00\x00/n
-          offset = pattern.match(buffer)&.end(0)
-          @invalid = offset.nil?
-          return unless offset
-
-          start_international_text(buffer, offset) if @international
-          offset
+          buffer.each_byte.with_index do |byte, index|
+            consume_field(byte)
+            break if @invalid
+            return index + 1 if @field == :text
+          end
+          nil
         end
 
-        def start_international_text(buffer, offset)
-          @compressed = buffer.getbyte(offset - 2) == 1
-          @separators = 2
+        def consume_field(byte)
+          case @field
+          when :keyword then consume_keyword(byte)
+          when :flag
+            @invalid = byte > 1
+            @compressed = byte == 1
+            @field = :method
+          when :method
+            @invalid = @compressed && !byte.zero?
+            @field = :text unless @invalid
+          end
+        end
+
+        def consume_keyword(byte)
+          if byte.zero?
+            @invalid = @keyword_length.zero?
+            @field = @international ? :flag : :method
+          else
+            @keyword_length += 1
+            @invalid = @keyword_length > 79
+          end
         end
       end
       private_constant :PngMetadataHeader
@@ -552,12 +577,36 @@ module Irasutoya
           filter = chunk.getbyte(position).to_i
           return start_row(filter) if filter > @max_direct_filter || @stride > 16 || position + @stride > chunk.bytesize
 
-          consume_short_rows(chunk, position)
+          limit = [chunk.bytesize, position + (@rows * @stride)].min
+          return consume_single_byte_rows(chunk, position, limit) if batch_single_byte_rows?(chunk, position, limit)
+
+          consume_short_rows(chunk, position, limit)
+        end
+
+        def batch_single_byte_rows?(chunk, position, limit)
+          @stride == 2 && position + 4 <= limit && chunk.getbyte(position + 2).to_i <= @max_direct_filter
         end
 
         # Stop at the pass boundary even if the next row also needs no reconstruction.
-        def consume_short_rows(chunk, position)
-          limit = [chunk.bytesize, position + (@rows * @stride)].min
+        def consume_single_byte_rows(chunk, position, limit)
+          chunk = chunk.byteslice(0, limit).to_s if limit < chunk.bytesize
+          cursor = single_byte_rows.match(chunk, position)&.end(0)
+          return unless cursor
+
+          consumed = cursor - position
+          @rows -= consumed / 2
+          @rows.zero? ? start_pass : @previous.clear << chunk.getbyte(cursor - 1).to_i
+          consumed
+        end
+
+        def single_byte_rows
+          @single_byte_rows ||= begin
+            bytes = @last_byte_table.each_index.select { |byte| @last_byte_table.fetch(byte) }.pack('C*')
+            /\G(?:[\x00\x01][#{Regexp.escape(bytes)}])++/n
+          end
+        end
+
+        def consume_short_rows(chunk, position, limit)
           cursor = position
           while cursor + @stride <= limit && chunk.getbyte(cursor).to_i <= @max_direct_filter
             return unless valid_short_row?(chunk, cursor + 1)
@@ -678,6 +727,7 @@ module Irasutoya
         def start_pass
           @stride, @rows, columns = @passes.shift || [0, 0, 0]
           # Sub predicts zero for the first sample byte, the only byte when the stride is two.
+          @single_byte_rows = nil
           @max_direct_filter = @stride == 2 ? 1 : 0
           trailing_samples = columns % @samples_per_byte
           @last_byte_table = trailing_samples.zero? ? @full_byte_table : @sample_tables.fetch(trailing_samples - 1)
