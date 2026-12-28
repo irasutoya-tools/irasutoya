@@ -301,11 +301,9 @@ module Irasutoya
           return marker_after_restart_interval(buffer, state) if marker == 0xdd
 
           segment = read_jpeg_segment(buffer, marker)
-          return unless segment
-          return unless accept_header?(state, marker, segment)
-          return buffer.read_marker unless marker == 0xda
+          return unless segment && accept_header?(state, marker, segment)
 
-          marker_after_scan(buffer, state, segment)
+          marker == 0xda ? marker_after_scan(buffer, state, segment) : buffer.read_marker
         end
 
         def accept_header?(state, marker, segment)
