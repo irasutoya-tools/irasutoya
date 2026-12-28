@@ -173,6 +173,16 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       end
     end
 
+    it 'keeps credentials and query parameters out of malformed URL errors' do
+      expect(Net::HTTP).not_to receive(:new)
+      url = 'https://alice:dummy@www.irasutoya.com/invalid path?token=private-value'
+
+      expect { described_class.from_url(url) }.to raise_error(ArgumentError, 'Invalid Irasutoya page URL') do |error|
+        expect(error.cause).to be_nil
+        expect(error.full_message).not_to match(/alice|dummy|token=|private-value/)
+      end
+    end
+
     it 'preserves URI errors raised while fetching a valid URL' do
       http = stub_page_http
       allow(http).to receive(:request_get).and_raise(URI::InvalidURIError)

@@ -220,7 +220,7 @@ module Irasutoya
 
         raise ArgumentError, 'Untrusted Irasutoya page URL'
       rescue URI::Error
-        raise ArgumentError, 'Invalid Irasutoya page URL'
+        raise ArgumentError, 'Invalid Irasutoya page URL', cause: nil
       end
 
       def fetch_feed(index)
