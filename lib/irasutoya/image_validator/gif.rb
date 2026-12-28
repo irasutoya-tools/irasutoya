@@ -227,7 +227,12 @@ module Irasutoya
 
           batch = CLEAR_BATCHES.fetch(@width).fetch(@pending_count)
           size = batch.bytesize
-          offset += size while offset + size <= limit && buffer.byteslice(offset, size) == batch
+          first_byte = batch.getbyte(0)
+          while offset + size <= limit && buffer.getbyte(offset) == first_byte
+            break unless buffer.byteslice(offset, size) == batch
+
+            offset += size
+          end
           offset
         end
 

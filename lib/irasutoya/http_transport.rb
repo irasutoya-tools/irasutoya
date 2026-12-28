@@ -10,6 +10,10 @@ module Irasutoya
   class ResponseTooLargeError < StandardError; end
 
   module ResponseStatus
+    def self.complete_success?(response)
+      response.is_a?(Net::HTTPSuccess) && !unsolicited_partial?(response.code)
+    end
+
     def self.unsolicited_partial?(code)
       code == '206'
     end
@@ -131,7 +135,10 @@ module Irasutoya
     end
 
     def parse_proxy(uri, env)
-      uri.find_proxy(env)
+      proxy = uri.find_proxy(env)
+      raise URI::InvalidURIError if proxy && proxy.scheme == 'http' && proxy.hostname.to_s.empty?
+
+      proxy
     rescue URI::Error
       raise "Invalid #{uri.scheme}_proxy configuration", cause: nil
     end
@@ -158,7 +165,7 @@ module Irasutoya
   module EncodedResponseBody
     def self.decoder_for(response)
       return unless response.decode_content
-      return if response.code != '200' && response['content-range']
+      return if response['content-range'] && !ResponseStatus.complete_success?(response)
 
       case response['content-encoding']&.downcase
       when 'gzip', 'x-gzip' then GzipResponse

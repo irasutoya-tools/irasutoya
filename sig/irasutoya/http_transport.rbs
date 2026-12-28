@@ -8,6 +8,7 @@ module Irasutoya
   end
 
   module ResponseStatus
+    def self.complete_success?: (Net::HTTPResponse) -> bool
     def self.unsolicited_partial?: (String) -> bool
   end
 
