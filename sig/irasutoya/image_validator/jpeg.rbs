@@ -20,12 +20,13 @@ module Irasutoya
         def getbyte: () -> Integer?
         def read_marker: () -> Integer?
         def read_scan: (?restart_interval: Integer) -> [Integer?, bool]
+        def read_uint16: () -> Integer?
         def read: (Integer length, ?capture: bool) -> String?
         def read_huffman_table: (Integer remaining) -> Integer?
-        def read_comments: (Integer size) -> String?
+        def read_metadata: (Integer size) -> String?
         def eof?: () -> bool
         private def huffman_table: (Integer? selector) -> String?
-        private def append_bytes?: (String table, Integer length) -> bool
+        private def append_bytes?: (String table, Integer length, ?limit: Integer) -> bool
         private def consume_scan_bytes: (bool has_data, bool restarts) -> bool
         private def scan_chunk: () -> String?
         private def code_after_fill: () -> Integer?
@@ -49,7 +50,10 @@ module Irasutoya
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
         private def record_frame: (Integer marker, String segment, Array[Integer] ids) -> void
-        private def lossless_segment: (Integer marker, String segment) -> String?
+        private def valid_scan_size?: (String segment, Integer components) -> bool
+        private def valid_scan_parameters?: (String segment, Integer components) -> bool
+        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
+        private def valid_approximation?: (Integer approximation) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
         private def frame_component_ids: (bool lossless, String segment) -> Array[Integer]?
@@ -61,15 +65,14 @@ module Irasutoya
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, String segment) -> Integer?
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker) -> Integer?
+      private def self.marker_after_scan: (ScanBuffer buffer, FrameState state, String segment) -> Integer?
+      private def self.marker_after_restart_interval: (ScanBuffer buffer) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
-      private def self.payload_size: (ScanBuffer buffer, Integer marker) -> Integer?
-      private def self.segment_marker?: (Integer marker) -> bool
-      private def self.capture_segment?: (Integer marker) -> bool
+      private def self.read_jpeg_payload: (ScanBuffer buffer, Integer marker, Integer size) -> String?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
-      private def self.read_restart_interval: (ScanBuffer buffer) -> String?
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
     end
   end
