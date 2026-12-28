@@ -569,9 +569,13 @@ module Irasutoya
           return start_row(filter) if filter > @max_direct_filter || @stride > 16 || position + @stride > chunk.bytesize
 
           limit = [chunk.bytesize, position + (@rows * @stride)].min
-          return consume_single_byte_rows(chunk, position, limit) if @stride == 2
+          return consume_single_byte_rows(chunk, position, limit) if batch_single_byte_rows?(chunk, position, limit)
 
           consume_short_rows(chunk, position, limit)
+        end
+
+        def batch_single_byte_rows?(chunk, position, limit)
+          @stride == 2 && position + 4 <= limit && chunk.getbyte(position + 2).to_i <= @max_direct_filter
         end
 
         # Stop at the pass boundary even if the next row also needs no reconstruction.
