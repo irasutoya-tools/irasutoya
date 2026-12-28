@@ -1080,6 +1080,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       scan = jpeg.index("\xff\xda".b)
       jpeg.setbyte(scan + 8, 0x10)
       jpeg.setbyte(scan + 10, 0x10)
+      jpeg.setbyte(scan + 11, 1)
       expect(valid_image?(jpeg)).to be(true)
     end
 
