@@ -442,6 +442,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  %w[gAMA sRGB pHYs sBIT cHRM].each do |type|
+    it "rejects an empty #{type} chunk and preserves the destination" do
+      expect_invalid_png_download(png.dup.insert(33, png_chunk(type, '')))
+    end
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 
