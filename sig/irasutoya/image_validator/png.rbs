@@ -19,7 +19,7 @@ module Irasutoya
       private def self.png_scanline_layout: (PngHeader ihdr) -> Array[[Integer, Integer, Integer]]
       private def self.png_adam7_layout: (Integer width, Integer height, Integer bits_per_pixel) -> Array[[Integer, Integer, Integer]]
       private def self.png_scanline_stride: (Integer columns, Integer bits_per_pixel) -> Integer
-      private def self.png_data_chunks_valid?: (PngChunkReader file, PngHeader ihdr) -> bool
+      private def self.png_data_chunks_valid?: (PngChunkReader file, PngHeader ihdr, PngMetadata metadata) -> bool
       private def self.png_inflate_valid?: (PngChunkReader file, Integer first_idat_length, Integer size, PngMetadata metadata) { (String, Integer) -> bool } -> bool
       private def self.png_scanline_chunk_valid?: (String chunk, Integer total_out, Array[[Integer, Integer, Integer]] passes, PngIndexedRows? indexed_rows) -> bool
       private def self.png_indexed_rows: (PngHeader ihdr, Array[[Integer, Integer, Integer]] passes, Integer? palette_entries) -> PngIndexedRows?
@@ -85,9 +85,11 @@ module Irasutoya
         @remaining: Integer
         @inflater: Zlib::Inflate?
 
+        def self.open: (Integer limit) { (PngMetadata) -> bool } -> bool
         def initialize: (Integer limit) -> void
         def valid?: (String type) { (^(String) -> bool) -> bool } -> bool
-        private def inflate_metadata?: (String type) { (^(String) -> bool) -> bool } -> bool
+        def close: () -> void
+        private def finish_stream?: () -> bool
         private def consume_metadata?: (PngMetadataHeader header, String buffer) -> bool
         private def inflate_slice?: (Zlib::Inflate inflater, String data) -> bool
       end
