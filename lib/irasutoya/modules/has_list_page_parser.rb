@@ -52,7 +52,7 @@ module Irasutoya
 
           def thumbnail_url_from(box:)
             script = box.at_css('.boxim a script')
-            thumbnail_call = %r{\bdocument\.write\(\s*bp_thumbnail_resize\(\s*(["'])(https?://[^"'\s\\]+)\1\s*,}
+            thumbnail_call = %r{\bdocument\.write\(\s*bp_thumbnail_resize\(\s*(["'])((?i:https?)://[^"'\s\\]+)\1\s*,}
             url = script&.text&.[](thumbnail_call, 2)
             url if url && ImageUrlValidator.usable?(URI.parse(url))
           rescue URI::InvalidURIError

@@ -354,21 +354,29 @@ module Irasutoya
 
         def read_huffman_tables(buffer, remaining)
           while remaining >= 17
-            symbols = huffman_symbol_count(buffer)
-            return unless symbols && symbols <= remaining - 17
-            return unless buffer.read(symbols, capture: false)
+            symbols = read_huffman_table(buffer, remaining - 17)
+            return unless symbols
 
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
         end
 
-        def huffman_symbol_count(buffer)
+        def read_huffman_table(buffer, available)
           selector = buffer.getbyte
-          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+          dc = (0x00..0x03).cover?(selector)
+          return unless dc || (0x10..0x13).cover?(selector)
 
           symbols = buffer.read_huffman_counts
-          symbols if symbols&.between?(1, 256)
+          return unless symbols&.between?(1, [available, 256].min)
+
+          valid = dc ? valid_dc_symbols?(buffer, symbols) : buffer.read(symbols, capture: false)
+          symbols if valid
+        end
+
+        def valid_dc_symbols?(buffer, count)
+          count.times { return false unless (0..16).cover?(buffer.getbyte) }
+          true
         end
 
         def jpeg_frame_marker?(marker)

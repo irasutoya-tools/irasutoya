@@ -134,6 +134,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    it 'rejects an invalid DC Huffman symbol and preserves the destination' do
+      jpeg.setbyte(54, 255)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a truncated Huffman symbol list and preserves the destination' do
       jpeg.setbyte(38, 3)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
@@ -427,6 +433,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     it "rejects an indexed PNG with #{problem} and preserves the destination" do
       body = png.dup
       chunks.each { |offset, size| body.insert(offset, png_chunk('tRNS', "\0" * size)) }
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
+  { 'bKGD' => "\x02", 'hIST' => [1].pack('n') }.each do |type, payload|
+    it "rejects #{type} inconsistent with a two-entry palette and preserves the destination" do
+      palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)
+      body = png.byteslice(0, 33) + palette + png_chunk(type, payload) + png.byteslice(48..)
       expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
                              message: 'Image response body is not a supported image')
     end
@@ -861,6 +876,7 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   truncated_vp8l = vp8l_chunk.byteslice(8...-2)
   truncated_vp8l_chunk = 'VP8L' + [truncated_vp8l.bytesize].pack('V') + truncated_vp8l
   animation_header = 'VP8X' + [10].pack('V') + "\x02" + ("\0" * 9) + 'ANIM' + [6].pack('V') + ("\0" * 6)
+  profile_chunk = 'ICCP' + [1].pack('V') + "x\0"
   lossless_frame = 'ANMF' + [16 + vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + vp8l_chunk
 
   [false, true].each do |animated|
@@ -1134,6 +1150,9 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       'ANMF' + [16 + truncated_vp8l_chunk.bytesize].pack('V') + ("\0" * 16) + truncated_vp8l_chunk,
     'an invalid VP8L signature' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(8, 0) },
     'an invalid VP8L version' => vp8l_chunk.dup.tap { |chunk| chunk.setbyte(12, 0x20) },
+    'a color profile after still image data' => still_header.dup.tap { |header| header.setbyte(8, 0x20) } +
+      vp8l_chunk + profile_chunk,
+    'a color profile after an animation frame' => animation_header.sub("\x02", "\x22") + lossless_frame + profile_chunk,
     'an extended header without image data' => still_header,
     'a duplicate extended header before a still image' => still_header + still_header + vp8l_chunk,
     'an animation header before a still image' => animation_header.sub("\x02", "\x00") + vp8l_chunk,

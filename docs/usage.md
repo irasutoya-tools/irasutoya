@@ -54,7 +54,7 @@ does a label that decodes to invalid UTF-8 when no title is supplied.
 **Unreleased.** Pass an integer from 1 to 100 to `Irasuto.recent`. Other values raise `ArgumentError`.
 The method makes one summary feed request under the 10-second deadline and 1 MiB feed cap.
 It returns fewer links when the feed has fewer entries or entries lack a usable title or trusted post URL.
-An empty feed returns an empty array. Recent links have a `nil` thumbnail URL.
+Recent links have a `nil` thumbnail URL.
 
 ```ruby
 recent = Irasutoya::Irasuto.recent(limit: 5)
@@ -90,7 +90,14 @@ start_date = japan_local_timestamp.to_date #=> Date.new(2020, 1, 1)
 The method accepts a block or returns an Enumerator. It fetches summary pages
 only as needed, with a separate 10-second deadline and 1 MiB cap on each page.
 It yields `IrasutoLink` objects without fetching their details. A window with
-no matching entries yields nothing. Supply a positive integer for `max_pages:`.
+no matching entries yields nothing.
+
+Each request asks for up to 100 entries. The next page starts after all entries
+received, including those skipped because of invalid timestamps or unusable links.
+Even a page that yields no matches can lead to another request. Traversal stops
+when a page has no entries or the feed has no `rel="next"` link.
+
+Supply a positive integer for `max_pages:` to limit feed requests.
 If traversal needs another page after that limit, it raises
 `Irasutoya::PageLimitExceededError`.
 
@@ -196,6 +203,11 @@ reserved characters in the username and password. For example, the password in
 
 ## Fetch behavior in the development version
 
+- `Irasuto.recent`, `Irasuto.each_published_between`, and `Irasuto.random` raise
+  `TypeError` if the parsed Blogger response lacks a top-level `feed` object.
+  For example, `{}` and `{"feed":null}` both raise this error. With a valid
+  `feed` object but a missing, empty, or non-array `entry` field, `recent`
+  returns an empty array and `each_published_between` stops at that page.
 - `from_url` accepts absolute HTTP and HTTPS URLs on `www.irasutoya.com` with the default port and no embedded credentials. The request uses HTTPS. A relative URL, an untrusted origin, or a successfully loaded page without a title or image URL raises `ArgumentError`.
 - Fetches raise `Timeout::Error` when they exceed the 10-second limit. A call to `Irasuto.search` shares one deadline across its page requests. Lazy enumeration gives each listing page its own deadline. A random lookup shares one deadline across its feed and detail requests.
 - `Irasuto.random` caches the feed's positive post count for five minutes. If the first selection
@@ -207,10 +219,11 @@ reserved characters in the username and password. For example, the password in
   validation, the call raises `ArgumentError`.
   Other HTTP errors from the first detail request and any HTTP error from the second detail request
   propagate to the caller.
-- Each lazy traversal fetches up to `max_pages` listing pages, including pages with no usable results. Pass a positive
+- Each lazy traversal fetches up to `max_pages` listing or feed pages, including pages with no usable results. Pass a positive
   integer to override the default of 100. An invalid value raises `ArgumentError` when traversal starts.
-- Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
-  would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
+- `each_search_result` and `each_irasuto_link` stop when there is no usable older-results link or when
+  pagination revisits a listing page. For feed pagination, see [Browse by publication date](#browse-by-publication-date).
+- Requesting another page after reaching the limit raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
 - Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
 - Chunked responses have a separate 10 MiB budget for HTTP chunk framing. Chunk size lines
