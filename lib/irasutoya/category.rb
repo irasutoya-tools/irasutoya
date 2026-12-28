@@ -43,6 +43,7 @@ module Irasutoya
 
       def normalize_href(href)
         return unless href.valid_encoding?
+        return if href.include?("\0")
 
         href = href.strip
         href unless href.empty?
