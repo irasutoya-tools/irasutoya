@@ -63,8 +63,12 @@ gem build --strict irasutoya.gemspec
 ```
 
 `bundle exec rake lint` runs all configured RuboCop checks on `lib` and the Lint and Security cops across the repository, including `.github/scripts`.
+It rejects duplicate gem and group declarations in the Gemfile, deprecated source shortcuts such as
+`source :rubygems`, and `source 'http://rubygems.org'`.
 It also rejects duplicate or deprecated gemspec attribute assignments and checks that the minimum
 Ruby version in `irasutoya.gemspec` matches `TargetRubyVersion` in `.rubocop.yml`.
+It rejects `RUBY_VERSION` and `Ruby::VERSION` in the gemspec because they reflect the Ruby version
+used to build the gem and can change which dependencies are published.
 Run `bundle exec rubocop --fix-layout . .github/scripts` to apply Ruby formatting corrections.
 
 `bundle exec steep check --jobs=2` also fails on Ruby syntax errors and unexpected errors during type checking.

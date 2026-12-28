@@ -24,10 +24,10 @@ module Irasutoya
       def read: (Integer length) -> String
       def seek: (Integer offset) -> Integer
       def rewind: () -> Integer
-      def read_chunk: (Integer end_offset, ?reconstruction: bool) -> (Chunk | :metadata)?
+      def read_chunk: (Integer end_offset, ?allow_profile: bool) -> (Chunk | :metadata)?
 
       private def payload_boundary: (String? type, Integer length, Integer end_offset) -> (Chunk | :metadata)?
-      private def chunk_type: (Integer index, bool reconstruction) -> String?
+      private def chunk_type: (Integer index, bool allow_profile) -> String?
       private def zero_padding?: (Integer payload_end) -> bool
       private def buffer_index: (Integer offset, Integer length) -> Integer
 
