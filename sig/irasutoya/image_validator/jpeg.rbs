@@ -46,6 +46,9 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def valid_scan_parameters?: (String segment, Integer components) -> bool
+        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
+        private def valid_approximation?: (Integer approximation) -> bool
         private def valid_component_ids?: (String segment, Integer components) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
