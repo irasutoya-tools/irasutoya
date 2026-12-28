@@ -131,7 +131,10 @@ module Irasutoya
     end
 
     def parse_proxy(uri, env)
-      uri.find_proxy(env)
+      proxy = uri.find_proxy(env)
+      raise URI::InvalidURIError if proxy && proxy.scheme == 'http' && proxy.hostname.to_s.empty?
+
+      proxy
     rescue URI::Error
       raise "Invalid #{uri.scheme}_proxy configuration", cause: nil
     end
