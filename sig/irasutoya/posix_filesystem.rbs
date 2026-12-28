@@ -7,6 +7,12 @@ module Irasutoya
     LINUX_AT_EMPTY_PATH: Integer
     DIRECTORY_SEARCH_FLAGS: Hash[Regexp, Integer]
 
+    def self.open_existing_at: (Integer directory, String entry, Integer flags) -> File
+    def self.with_temporary_file: [Result] (Integer directory, String entry, Integer access, Integer mode, String error) { (File) -> Result } -> Result
+    private def self.open_descriptor: (Integer directory, String entry, Integer flags, Integer mode, String error) -> Integer
+    private def self.wrap_descriptor: (Integer descriptor, Integer | String access) -> File
+    private def self.close_descriptor: (Integer descriptor) -> Integer
+
     def self.openat: (Integer directory, String path, Integer flags, Symbol mode_type, Integer mode) -> Integer
     def self.renameat: (Integer source_directory, String source, Integer destination_directory, String destination) -> Integer
     def self.unlinkat: (Integer directory, String path, Integer flags) -> Integer
