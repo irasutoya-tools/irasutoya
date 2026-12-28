@@ -4,6 +4,9 @@ AllCops:
   NewCops: enable
   TargetRubyVersion: 3.3
 
+Bundler/InsecureProtocolSource:
+  AllowHttpProtocol: false
+
 Style/Documentation:
   Enabled: false
 

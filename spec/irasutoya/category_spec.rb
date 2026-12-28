@@ -11,6 +11,18 @@ RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
     it 'returns nil for a label that decodes to invalid UTF-8' do
       expect(described_class.from_href(page_url, '/search/label/%FF')).to be_nil
     end
+
+    ["\0/search/label/cat", "/search/label/cat\0", "/search/label/c\0at"].each do |href|
+      it "rejects a raw NUL byte in #{href.inspect}" do
+        expect(described_class.from_href(page_url, href)).to be_nil
+      end
+    end
+
+    it 'trims surrounding whitespace before resolving the category link' do
+      category = described_class.from_href(page_url, " \t/search/label/cat\r\n")
+
+      expect(category).to have_attributes(title: 'cat', list_url: 'https://www.irasutoya.com/search/label/cat')
+    end
   end
 
   describe '#all' do # rubocop:disable Metrics/BlockLength
