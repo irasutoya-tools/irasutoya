@@ -221,6 +221,15 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   %w[https_proxy http_proxy].each do |proxy_setting|
+    it "rejects a hostless #{proxy_setting} before acquiring a session" do
+      ENV[proxy_setting] = 'http:/proxy-user:proxy-password@proxy.example:8080'
+      expect(Irasutoya.const_get(:HTTP_TRANSPORT)).not_to receive(:acquire_session)
+
+      expect { fetch_feed }.to raise_error(RuntimeError, "Invalid #{proxy_setting} configuration") do |error|
+        expect(error.cause).to be_nil
+      end
+    end
+
     it "redacts a malformed #{proxy_setting} URL and discards its cause" do
       ENV[proxy_setting] = 'http://proxy-user:proxy-password@[proxy.example:8080'
 
@@ -494,6 +503,23 @@ RSpec.describe 'Illustration HTTP connections' do
   ensure
     writer&.close
     Process.wait(child) if child
+  end
+
+  it 'fetches a detail in a child while the parent holds the only connection slot' do
+    skip 'fork is unavailable' unless Process.respond_to?(:_fork)
+
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_total_connections: 1)
+    stub_const('Irasutoya::HTTP_TRANSPORT', pool)
+    parent_fetch = Thread.new { fetch_detail('/slow/body') }
+    withheld_bodies.pop
+
+    child = fork { exit!(fetch_detail('/child').title == '/child') }
+    expect(Process.detach(child).value).to be_success
+
+    release_body << true
+    expect(parent_fetch.value.title).to eq('/slow/body')
+  ensure
+    parent_fetch&.kill&.join
   end
 
   it 'follows an explicitly empty gzip-labeled relative redirect on the same connection' do
