@@ -882,6 +882,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'accepts lossless DC categories from 0 through 16' do
+      jpeg.setbyte(scan - 2, 0)
+      jpeg.setbyte(scan - 1, 16)
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
+    it 'rejects an invalid first DC symbol' do
+      jpeg.setbyte(scan - 2, 255)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects a later DC symbol above category 16' do
+      jpeg.setbyte(scan - 1, 17)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'allows AC run-length symbols above 16 in the same segment' do
+      ac_table = table.dup
+      ac_table.setbyte(0, 0x10)
+      ac_table.setbyte(-1, 0xf0)
+      jpeg[dht...scan] = huffman_segment(table + ac_table)
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
     it 'rejects a table without symbols' do
       jpeg[dht...scan] = huffman_segment("\0" * 17)
       expect(valid_image?(jpeg)).to be(false)
