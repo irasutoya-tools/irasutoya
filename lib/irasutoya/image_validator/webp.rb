@@ -65,27 +65,25 @@ module Irasutoya
 
           return webp_animation_valid?(file, bytes, canvas) if animated
 
-          webp_chunks_valid?(file, bytes, dimensions: canvas)
+          webp_chunks_valid?(file, bytes, dimensions: canvas, allow_profile: true)
         end
 
-        def webp_chunks_valid?(file, end_offset, dimensions: nil)
+        def webp_chunks_valid?(file, end_offset, dimensions: nil, allow_profile: false)
           has_image = false
           while file.pos < end_offset
-            image = webp_chunk_result(file, end_offset, dimensions, has_image: has_image)
-            return false if image == false
+            chunk = file.read_chunk(end_offset, allow_profile: allow_profile && !has_image)
+            return false unless chunk
+            next if chunk.is_a?(Symbol)
+            return false if has_image
 
-            has_image ||= image == true
+            return false unless webp_image_chunk_valid?(file, chunk, end_offset, dimensions)
+
+            has_image = true
           end
           has_image
         end
 
-        def webp_chunk_result(file, end_offset, dimensions, has_image:)
-          chunk = file.read_chunk(end_offset)
-          return false unless chunk
-          return if chunk.is_a?(Symbol)
-
-          return false if has_image
-
+        def webp_image_chunk_valid?(file, chunk, end_offset, dimensions)
           return webp_alpha_frame_valid?(file, chunk, end_offset, dimensions) if chunk.type == 'ALPH'
           return webp_frame_valid?(file, chunk, dimensions) if ['VP8 ', 'VP8L'].include?(chunk.type)
 
@@ -120,7 +118,7 @@ module Irasutoya
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
-          while (chunk = file.read_chunk(end_offset, reconstruction: true))
+          while (chunk = file.read_chunk(end_offset))
             return chunk if chunk.is_a?(WebpChunkReader::Chunk)
           end
           nil
@@ -212,7 +210,7 @@ module Irasutoya
         end
 
         def webp_animation_chunk(file, end_offset, canvas, has_control, budget)
-          chunk = file.read_chunk(end_offset)
+          chunk = file.read_chunk(end_offset, allow_profile: !has_control)
           return unless chunk
           return :metadata if chunk.is_a?(Symbol)
 

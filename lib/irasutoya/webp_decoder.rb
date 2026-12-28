@@ -1,20 +1,19 @@
 # frozen_string_literal: true
 
-require 'ffi'
+require_relative 'decoder_library'
 
 module Irasutoya
   module WebPDecoder
     extend FFI::Library
 
-    arguments = %i[buffer_in size_t pointer size_t int]
-    if Gem.win_platform?
-      require_relative 'windows_decoder_library'
-      WindowsDecoderLibrary.bind(self, %w[libwebp-7.dll libwebp.dll webp.dll],
-                                 { decode_rgba_into: [:WebPDecodeRGBAInto, arguments, :pointer] })
-    else
-      ffi_lib %w[libwebp.so.7 libwebp.7.dylib webp]
-      attach_function :decode_rgba_into, :WebPDecodeRGBAInto, arguments, :pointer, blocking: true
-    end
+    DecoderLibrary.bind(
+      self,
+      names: %w[libwebp.so.7 libwebp.7.dylib webp],
+      windows_names: %w[libwebp-7.dll libwebp.dll webp.dll],
+      exports: {
+        decode_rgba_into: [:WebPDecodeRGBAInto, %i[buffer_in size_t pointer size_t int], :pointer]
+      }
+    )
 
     def self.valid?(data, width, height)
       stride = width * 4

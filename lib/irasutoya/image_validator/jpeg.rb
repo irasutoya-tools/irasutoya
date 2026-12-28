@@ -54,17 +54,17 @@ module Irasutoya
           [nil, has_data]
         end
 
-        def segment_length(marker)
-          return unless segment_marker?(marker)
-
+        def read_uint16
           high = getbyte
           low = getbyte
-          return unless high && low
+          (high << 8) | low if high && low
+        end
 
-          length = (high << 8) | low
-          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
+        def segment_length(marker)
+          return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
-          length if length >= 2
+          length = read_uint16
+          length if length && length >= 2
         end
 
         def read(length, capture: true)
@@ -80,11 +80,11 @@ module Irasutoya
           payload || ''
         end
 
-        def read_comments(size)
+        def read_metadata(size)
           return read(size, capture: false) if size.positive?
 
-          # Leave split comments and comments with payloads for the segment parser.
-          @offset = @chunk.byteindex(/\G(?:\xff++\xfe\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          # Batch only complete, empty APP and COM segments in this chunk.
+          @offset = @chunk.byteindex(/\G(?:\xff++[\xe0-\xef\xfe]\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
           ''
         end
 
@@ -135,10 +135,6 @@ module Irasutoya
           sum
         end
 
-        def segment_marker?(marker)
-          (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
-        end
-
         def exhausted?
           @offset == @chunk.bytesize
         end
@@ -153,7 +149,7 @@ module Irasutoya
 
         def initialize
           @restart_interval = 0
-          @sampling_factors = {}
+          @block_counts = {}
           @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
@@ -173,13 +169,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @sampling_factors.empty? || @scan_seen
+          return false unless @block_counts.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          factors = frame_sampling_factors(marker, segment)
-          return false unless factors
+          counts = frame_block_counts(marker, segment)
+          return false unless counts
 
-          @sampling_factors = factors
+          @block_counts = counts
           @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
@@ -191,8 +187,8 @@ module Irasutoya
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
-          return false unless scan_components_valid?(selectors)
+          return false unless valid_scan_parameters?(segment, components)
+          return false unless scan_components_valid?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
@@ -200,15 +196,36 @@ module Irasutoya
 
         private
 
-        def scan_components_valid?(selectors)
-          return false unless selectors.intersection(@sampling_factors.keys).size == selectors.size
+        def valid_scan_parameters?(segment, components)
+          case @frame_marker
+          when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
+            segment.end_with?("\x00\x3f\x00".b)
+          when 0xc2, 0xc6, 0xca, 0xce
+            valid_progressive_band?(segment.getbyte(-3).to_i, segment.getbyte(-2).to_i, components) &&
+              valid_approximation?(segment.getbyte(-1).to_i)
+          else
+            true
+          end
+        end
+
+        def valid_progressive_band?(first, last, components)
+          return last.zero? if first.zero?
+
+          components == 1 && last.between?(first, 63)
+        end
+
+        def valid_approximation?(approximation)
+          high = approximation >> 4
+          low = approximation & 0x0f
+          high <= 13 && low <= 13 && (high.zero? || high == low + 1)
+        end
+
+        def scan_components_valid?(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          return false unless selectors.intersection(@block_counts.keys).size == selectors.size
           return true if LOSSLESS_MARKERS.include?(@frame_marker) || selectors.size == 1
 
-          blocks = selectors.sum do |id|
-            factors = @sampling_factors.fetch(id)
-            (factors >> 4) * (factors & 0x0f)
-          end
-          blocks <= MAX_INTERLEAVED_BLOCKS
+          selectors.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
         end
 
         def valid_scan_tables?(segment, components)
@@ -221,16 +238,16 @@ module Irasutoya
           (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
         end
 
-        def frame_sampling_factors(marker, segment)
-          factors = {} # : Hash[Integer, Integer]
+        def frame_block_counts(marker, segment)
+          counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
-            sampling = segment.getbyte(offset + 1).to_i
+            id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
             return nil unless valid_sampling_factors?(sampling)
-            return nil if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+            return nil if table > 3 && !LOSSLESS_MARKERS.include?(marker)
 
-            factors[segment.getbyte(offset).to_i] = sampling
+            counts[id] = (sampling >> 4) * (sampling & 0x0f)
           end
-          factors
+          counts
         end
 
         def jpeg_frame_valid?(marker, segment)
@@ -274,37 +291,51 @@ module Irasutoya
         def jpeg_structure_valid?(buffer, state)
           # @type var marker: Integer?
           marker = buffer.read_marker
-          while marker && marker != 0xd9
-            segment = read_jpeg_segment(buffer, marker)
-            return false unless segment
-
-            marker = jpeg_segment_following_marker(buffer, state, marker, segment)
-          end
+          marker = jpeg_segment_following_marker(buffer, state, marker) while marker && marker != 0xd9
           state.scan_seen? && marker == 0xd9 && buffer.eof?
         end
 
-        def jpeg_segment_following_marker(buffer, state, marker, segment)
-          state.restart_interval = segment.unpack1('n').to_i if marker == 0xdd
+        def jpeg_segment_following_marker(buffer, state, marker)
+          return marker_after_restart_interval(buffer, state) if marker == 0xdd
+
+          segment = read_jpeg_segment(buffer, marker)
+          return unless segment
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
+          marker_after_scan(buffer, state, segment)
+        end
+
+        def marker_after_scan(buffer, state, segment)
           return unless state.accept_scan?(segment)
 
           next_marker, has_data = buffer.read_scan(restart_interval: state.restart_interval)
           next_marker if has_data
         end
 
+        def marker_after_restart_interval(buffer, state)
+          return unless buffer.read_uint16 == 4
+
+          interval = buffer.read_uint16
+          return unless interval
+
+          state.restart_interval = interval
+          buffer.read_marker
+        end
+
         def read_jpeg_segment(buffer, marker)
           return '' if marker == 0x01 # TEM is a standalone marker.
 
           length = buffer.segment_length(marker)
-          return unless length
+          read_jpeg_payload(buffer, marker, length - 2) if length
+        end
 
-          return read_quantization_tables(buffer, length - 2) if marker == 0xdb
-          return read_huffman_tables(buffer, length - 2) if marker == 0xc4
-          return buffer.read_comments(length - 2) if marker == 0xfe
+        def read_jpeg_payload(buffer, marker, size)
+          return read_quantization_tables(buffer, size) if marker == 0xdb
+          return read_huffman_tables(buffer, size) if marker == 0xc4
+          return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
-          buffer.read(length - 2, capture: [0xda, 0xdd].include?(marker) || jpeg_frame_marker?(marker))
+          buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)
@@ -329,21 +360,29 @@ module Irasutoya
 
         def read_huffman_tables(buffer, remaining)
           while remaining >= 17
-            symbols = huffman_symbol_count(buffer)
-            return unless symbols && symbols <= remaining - 17
-            return unless buffer.read(symbols, capture: false)
+            symbols = read_huffman_table(buffer, remaining - 17)
+            return unless symbols
 
             remaining -= 17 + symbols
             return '' if remaining.zero?
           end
         end
 
-        def huffman_symbol_count(buffer)
+        def read_huffman_table(buffer, available)
           selector = buffer.getbyte
-          return unless (0x00..0x03).cover?(selector) || (0x10..0x13).cover?(selector)
+          dc = (0x00..0x03).cover?(selector)
+          return unless dc || (0x10..0x13).cover?(selector)
 
           symbols = buffer.read_huffman_counts
-          symbols if symbols&.between?(1, 256)
+          return unless symbols&.between?(1, [available, 256].min)
+
+          valid = dc ? valid_dc_symbols?(buffer, symbols) : buffer.read(symbols, capture: false)
+          symbols if valid
+        end
+
+        def valid_dc_symbols?(buffer, count)
+          count.times { return false unless (0..16).cover?(buffer.getbyte) }
+          true
         end
 
         def jpeg_frame_marker?(marker)
