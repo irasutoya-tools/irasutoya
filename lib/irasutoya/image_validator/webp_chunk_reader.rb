@@ -33,13 +33,13 @@ module Irasutoya
         seek(0)
       end
 
-      def read_chunk(end_offset, reconstruction: false)
+      def read_chunk(end_offset, allow_profile: false)
         return if end_offset - @pos < 8
 
         index = buffer_index(@pos, 8)
         return if index + 8 > @buffer.bytesize
 
-        type = chunk_type(index, reconstruction)
+        type = chunk_type(index, allow_profile)
         length = @buffer.unpack1('V', offset: index + 4).to_i
 
         @pos += 8
@@ -59,9 +59,9 @@ module Irasutoya
         :metadata
       end
 
-      def chunk_type(index, reconstruction)
+      def chunk_type(index, allow_profile)
         type = CHUNK_TYPES[@buffer.unpack1('V', offset: index).to_i]
-        type unless type == 'ICCP' && !reconstruction
+        type unless type == 'ICCP' && allow_profile
       end
 
       def zero_padding?(payload_end)
