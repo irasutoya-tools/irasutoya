@@ -221,6 +221,15 @@ RSpec.describe 'Illustration HTTP connections' do
   end
 
   %w[https_proxy http_proxy].each do |proxy_setting|
+    it "rejects a hostless #{proxy_setting} before acquiring a session" do
+      ENV[proxy_setting] = 'http:/proxy-user:proxy-password@proxy.example:8080'
+      expect(Irasutoya.const_get(:HTTP_TRANSPORT)).not_to receive(:acquire_session)
+
+      expect { fetch_feed }.to raise_error(RuntimeError, "Invalid #{proxy_setting} configuration") do |error|
+        expect(error.cause).to be_nil
+      end
+    end
+
     it "redacts a malformed #{proxy_setting} URL and discards its cause" do
       ENV[proxy_setting] = 'http://proxy-user:proxy-password@[proxy.example:8080'
 

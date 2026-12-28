@@ -14,7 +14,8 @@ module Irasutoya
         def read: (ScanBuffer buffer, Integer remaining) -> String?
         def available?: (Integer frame, String scan, Integer components) -> bool
         private def defined_for?: (Integer frame, String scan, Integer selector) -> bool
-        private def huffman_symbol_count: (ScanBuffer buffer, Integer selector) -> Integer?
+        private def read_huffman_table: (ScanBuffer buffer, Integer selector, Integer available) -> Integer?
+        private def valid_dc_symbols?: (ScanBuffer buffer, Integer count) -> bool
       end
 
       class ScanBuffer
