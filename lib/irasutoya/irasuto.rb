@@ -220,7 +220,7 @@ module Irasutoya
 
         raise ArgumentError, 'Untrusted Irasutoya page URL'
       rescue URI::Error
-        raise ArgumentError, 'Invalid Irasutoya page URL'
+        raise ArgumentError, 'Invalid Irasutoya page URL', cause: nil
       end
 
       def fetch_feed(index)
@@ -281,8 +281,12 @@ module Irasutoya
 
       def fetch_feed_count
         feed = fetch_feed(1)
-        count = Integer(feed.dig('openSearch$totalResults', '$t'), 10)
-        [count, feed]
+        value = feed.dig('openSearch$totalResults', '$t')
+        unless value.is_a?(String) && /\A[0-9]+\z/.match?(value)
+          raise ArgumentError, "invalid value for Integer(): #{value.inspect}"
+        end
+
+        [Integer(value, 10), feed]
       end
     end
 

@@ -9,8 +9,8 @@ module Irasutoya
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_READ_SIZE = 16 * 1024
-      PNG_COLOR_CHUNKS = %w[PLTE tRNS].freeze
-      PNG_FORBIDDEN_TRAILING_CHUNKS = %w[PLTE tRNS IDAT].freeze
+      PNG_COLOR_CHUNKS = %w[PLTE tRNS bKGD hIST].freeze
+      PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_COLOR_CHUNKS + ['IDAT']).freeze
       PNG_ANIMATION_CHUNKS = %w[acTL fcTL fdAT].freeze
       PNG_COMPRESSED_METADATA_CHUNKS = %w[zTXt iTXt iCCP].freeze
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
@@ -51,7 +51,8 @@ module Irasutoya
           ihdr = payload && PngHeader.parse(payload)
           return false unless ihdr
 
-          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), ihdr)
+          reader = PngChunkReader.new(file, end_offset)
+          PngMetadata.open(MAX_PNG_METADATA_BYTES, ihdr.color) { |meta| png_data_chunks_valid?(reader, ihdr, meta) }
         end
 
         private
@@ -74,8 +75,7 @@ module Irasutoya
           1 + (((columns * bits_per_pixel) + 7) / 8)
         end
 
-        def png_data_chunks_valid?(file, ihdr)
-          metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES, ihdr.color)
+        def png_data_chunks_valid?(file, ihdr, metadata)
           first_idat_length, palette_entries = read_png_first_idat(file, ihdr, metadata)
           return false unless first_idat_length && (!ihdr.indexed? || palette_entries)
 
@@ -151,19 +151,36 @@ module Irasutoya
             type, length = chunk
             return [length, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
             next unless PNG_COLOR_CHUNKS.include?(type)
-            return unless png_color_chunk_valid?(type, length, ihdr, chunk_sizes)
+            return unless png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
 
             chunk_sizes[type] = length
           end
         end
 
-        def png_color_chunk_valid?(type, size, ihdr, chunk_sizes)
-          return false if chunk_sizes.key?(type)
+        def png_color_chunk_valid?(file, type, size, ihdr, chunk_sizes)
+          out_of_order = type == 'PLTE' ? !chunk_sizes.empty? : chunk_sizes.key?(type)
+          return false if out_of_order
 
-          if type == 'PLTE'
-            !chunk_sizes.key?('tRNS') && png_palette_size_valid?(size, ihdr)
-          else
-            png_transparency_size_valid?(size, ihdr, chunk_sizes['PLTE']&.div(3))
+          entries = chunk_sizes['PLTE']&.div(3)
+          return false unless png_color_size_valid?(type, size, ihdr, entries)
+          return png_chunk_crc_valid?(file, size, type) unless type == 'bKGD' && ihdr.indexed?
+
+          png_background_index_valid?(file, entries)
+        end
+
+        def png_background_index_valid?(file, entries)
+          return false unless entries
+
+          png_chunk_crc_valid?(file, 1, 'bKGD') { |data| return false if data.getbyte(0).to_i >= entries }
+        end
+
+        def png_color_size_valid?(type, size, ihdr, entries)
+          case type
+          when 'PLTE' then png_palette_size_valid?(size, ihdr)
+          when 'tRNS' then png_transparency_size_valid?(size, ihdr, entries)
+          when 'hIST' then !entries.nil? && size == entries * 2
+          when 'bKGD' then size == ihdr.background_size
+          else false
           end
         end
 
@@ -219,7 +236,7 @@ module Irasutoya
           end
         end
 
-        # Leave IDAT payloads unread so they can be streamed into the inflater.
+        # Color chunks and IDAT are consumed by their respective validators.
         def read_png_data_chunk(file, metadata)
           header = file.read_header
           return unless header
@@ -228,7 +245,9 @@ module Irasutoya
           return unless type.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
           return if PNG_ANIMATION_CHUNKS.include?(type)
 
-          header if type == 'IDAT' || png_ancillary_chunk_valid?(file, length, type, metadata)
+          return header if PNG_FORBIDDEN_TRAILING_CHUNKS.include?(type)
+
+          header if png_ancillary_chunk_valid?(file, length, type, metadata)
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
@@ -289,6 +308,12 @@ module Irasutoya
 
         def interlaced?
           @interlace == 1
+        end
+
+        def background_size
+          return 1 if indexed?
+
+          [0, 4].include?(color) ? 2 : 6
         end
 
         def bits_per_pixel
@@ -401,6 +426,13 @@ module Irasutoya
       private_constant :PngChunkReader
 
       class PngMetadata
+        def self.open(limit, color)
+          metadata = new(limit, color)
+          yield metadata
+        ensure
+          metadata&.close
+        end
+
         def initialize(limit, color)
           @remaining = limit
           sbit_length = color == 3 ? 3 : PNG_CHANNELS.fetch(color)
@@ -411,25 +443,27 @@ module Irasutoya
           @lengths.fetch(type, length) == length
         end
 
-        def valid?(type, &)
-          return false unless inflate_metadata?(type, &)
-
-          inflater = @inflater
-          @remaining -= inflater.total_out if inflater
-          true
+        def valid?(type)
+          header = PngMetadataHeader.new(type)
+          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || finish_stream?)
         rescue Zlib::Error
           false
-        ensure
+        end
+
+        def close
           @inflater&.close
-          @inflater = nil
         end
 
         private
 
-        def inflate_metadata?(type)
-          header = PngMetadataHeader.new(type)
-          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
-          yield(consume) && header.complete? && (!header.compressed? || @inflater&.finished? == true)
+        def finish_stream?
+          inflater = @inflater
+          return false unless inflater&.finished?
+
+          @remaining -= inflater.total_out
+          inflater.reset
+          true
         end
 
         def consume_metadata?(header, buffer)
@@ -576,9 +610,13 @@ module Irasutoya
           return start_row(filter) if filter > @max_direct_filter || @stride > 16 || position + @stride > chunk.bytesize
 
           limit = [chunk.bytesize, position + (@rows * @stride)].min
-          return consume_single_byte_rows(chunk, position, limit) if @stride == 2
+          return consume_single_byte_rows(chunk, position, limit) if batch_single_byte_rows?(chunk, position, limit)
 
           consume_short_rows(chunk, position, limit)
+        end
+
+        def batch_single_byte_rows?(chunk, position, limit)
+          @stride == 2 && position + 4 <= limit && chunk.getbyte(position + 2).to_i <= @max_direct_filter
         end
 
         # Stop at the pass boundary even if the next row also needs no reconstruction.

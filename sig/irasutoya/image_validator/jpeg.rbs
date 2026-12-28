@@ -46,6 +46,9 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
+        private def valid_scan_parameters?: (String segment, Integer components) -> bool
+        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
+        private def valid_approximation?: (Integer approximation) -> bool
         private def valid_component_ids?: (String segment, Integer components) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
@@ -58,13 +61,16 @@ module Irasutoya
       def self.matches?: (String header) -> bool
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
-      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker, (String | Integer) segment) -> Integer?
-      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> (String | Integer)?
-      private def self.read_jpeg_payload: (ScanBuffer buffer, Integer marker, Integer size) -> (String | Integer)?
+      private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker) -> Integer?
+      private def self.marker_after_scan: (ScanBuffer buffer, FrameState state, String segment) -> Integer?
+      private def self.marker_after_restart_interval: (ScanBuffer buffer, FrameState state) -> Integer?
+      private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
+      private def self.read_jpeg_payload: (ScanBuffer buffer, Integer marker, Integer size) -> String?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
       private def self.read_huffman_tables: (ScanBuffer buffer, Integer remaining) -> String?
-      private def self.huffman_symbol_count: (ScanBuffer buffer) -> Integer?
+      private def self.read_huffman_table: (ScanBuffer buffer, Integer available) -> Integer?
+      private def self.valid_dc_symbols?: (ScanBuffer buffer, Integer count) -> bool
       private def self.jpeg_frame_marker?: (Integer marker) -> bool
     end
   end
