@@ -122,6 +122,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    it 'rejects truncated entropy data before an intact end marker and preserves the destination' do
+      jpeg.slice!(67, 4)
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a restart marker without a DRI segment and preserves the destination' do
       body = jpeg.insert(68, "\xff\xd0".b)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,

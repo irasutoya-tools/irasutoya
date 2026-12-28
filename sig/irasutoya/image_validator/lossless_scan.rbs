@@ -1,0 +1,27 @@
+module Irasutoya
+  module ImageValidator
+    module Jpeg
+      class LosslessScan
+        type table = Hash[Integer, Integer]
+        @buffer: ScanBuffer
+        @height: Integer
+        @width: Integer
+        @sampling: Hash[Integer, [Integer, Integer]]
+        @bits: Integer
+        @available: Integer
+
+        def initialize: (ScanBuffer buffer, String frame) -> void
+        def read: (String scan) -> Integer?
+        private def complete?: (Integer units, Array[table] tables) -> bool
+        private def unit_count: (String scan, Integer count) -> Integer
+        private def factors: (String scan, Integer index) -> [Integer, Integer]
+        private def sample_tables: (String scan, Integer count) -> Array[table]?
+        private def huffman_codes: (String data) -> table?
+        private def restart?: (Integer index, Integer interval) -> bool
+        private def read_difference?: (table table) -> bool
+        private def skip_bits?: (Integer size) -> bool
+        private def refill?: () -> bool
+      end
+    end
+  end
+end
