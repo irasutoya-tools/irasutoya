@@ -142,16 +142,14 @@ module Irasutoya
       private_constant :ScanBuffer
 
       class FrameState
+        MAX_INTERLEAVED_BLOCKS = 10
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         attr_accessor :restart_interval
 
         def initialize
           @restart_interval = 0
-          @available_component_ids = []
-          @frame_marker = nil
-          @first_marker = nil
-          @first_precision = nil
+          @block_counts = {}
           @scan_seen = false
         end
 
@@ -168,13 +166,13 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @available_component_ids.empty? || @scan_seen
+          return false unless @block_counts.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(marker, segment)
-          return false unless ids
+          counts = frame_block_counts(marker, segment)
+          return false unless counts
 
-          @available_component_ids = ids
+          @block_counts = counts
           @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
@@ -185,13 +183,14 @@ module Irasutoya
         def accept_scan?(segment)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
+
           return false unless valid_scan_parameters?(segment, components)
 
           selectors = scan_component_ids(segment, components)
-          return false unless selectors.intersection(@available_component_ids).size == components
+          return false unless scan_components_valid?(selectors)
           return false unless valid_scan_tables?(segment, components)
 
-          @available_component_ids -= selectors if LOSSLESS_MARKERS.include?(@frame_marker)
+          @block_counts = @block_counts.except(*selectors) if LOSSLESS_MARKERS.include?(@frame_marker)
           @scan_seen = true
         end
 
@@ -225,6 +224,13 @@ module Irasutoya
           components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
         end
 
+        def scan_components_valid?(selectors)
+          return false unless selectors.intersection(@block_counts.keys).size == selectors.size
+          return true if LOSSLESS_MARKERS.include?(@frame_marker) || selectors.size == 1
+
+          selectors.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
+        end
+
         def valid_scan_tables?(segment, components)
           components.times.all? { |index| valid_table_selectors?(segment.getbyte(2 + (2 * index)).to_i) }
         end
@@ -235,13 +241,16 @@ module Irasutoya
           (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
         end
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
-            break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
-            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
+        def frame_block_counts(marker, segment)
+          counts = {} # : Hash[Integer, Integer]
+          (6...segment.bytesize).step(3) do |offset|
+            id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
+            return nil unless valid_sampling_factors?(sampling)
+            return nil if table > 3 && !LOSSLESS_MARKERS.include?(marker)
 
-            segment.getbyte(offset).to_i
+            counts[id] = (sampling >> 4) * (sampling & 0x0f)
           end
+          counts
         end
 
         def jpeg_frame_valid?(marker, segment)
