@@ -51,7 +51,8 @@ module Irasutoya
           ihdr = payload && PngHeader.parse(payload)
           return false unless ihdr
 
-          png_data_chunks_valid?(PngChunkReader.new(file, end_offset), ihdr)
+          reader = PngChunkReader.new(file, end_offset)
+          PngMetadata.open(MAX_PNG_METADATA_BYTES) { |metadata| png_data_chunks_valid?(reader, ihdr, metadata) }
         end
 
         private
@@ -74,8 +75,7 @@ module Irasutoya
           1 + (((columns * bits_per_pixel) + 7) / 8)
         end
 
-        def png_data_chunks_valid?(file, ihdr)
-          metadata = PngMetadata.new(MAX_PNG_METADATA_BYTES)
+        def png_data_chunks_valid?(file, ihdr, metadata)
           first_idat_length, palette_entries = read_png_first_idat(file, ihdr, metadata)
           return false unless first_idat_length && (!ihdr.indexed? || palette_entries)
 
@@ -400,29 +400,38 @@ module Irasutoya
       private_constant :PngChunkReader
 
       class PngMetadata
+        def self.open(limit)
+          metadata = new(limit)
+          yield metadata
+        ensure
+          metadata&.close
+        end
+
         def initialize(limit)
           @remaining = limit
         end
 
-        def valid?(type, &)
-          return false unless inflate_metadata?(type, &)
-
-          inflater = @inflater
-          @remaining -= inflater.total_out if inflater
-          true
+        def valid?(type)
+          header = PngMetadataHeader.new(type)
+          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
+          yield(consume) && header.complete? && (!header.compressed? || finish_stream?)
         rescue Zlib::Error
           false
-        ensure
+        end
+
+        def close
           @inflater&.close
-          @inflater = nil
         end
 
         private
 
-        def inflate_metadata?(type)
-          header = PngMetadataHeader.new(type)
-          consume = ->(buffer) { consume_metadata?(header, buffer) } # : ^(String) -> bool
-          yield(consume) && header.complete? && (!header.compressed? || @inflater&.finished? == true)
+        def finish_stream?
+          inflater = @inflater
+          return false unless inflater&.finished?
+
+          @remaining -= inflater.total_out
+          inflater.reset
+          true
         end
 
         def consume_metadata?(header, buffer)
