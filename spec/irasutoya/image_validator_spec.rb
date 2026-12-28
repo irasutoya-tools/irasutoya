@@ -113,18 +113,44 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects prohibited chunk types split across two reads' do
       prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 10))
 
-      ['VP8X', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].each do |type|
+      ['VP8X', 'ICCP', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].each do |type|
         expect(valid_image?(webp_image(prefix + webp_chunk(type, 'x')))).to be(false)
       end
     end
 
-    it 'skips ICCP metadata except between alpha and its frame' do
+    it 'requires ICCP before still image data and allows trailing EXIF' do
+      header = webp_chunk('VP8X', "\x28" + ("\0" * 9))
+      profile = webp_chunk('ICCP', 'x')
+      exif = webp_chunk('EXIF', 'x')
+
+      expect(valid_image?(webp_image(header + profile + lossless_chunk + exif))).to be(true)
+      expect(valid_image?(webp_image(header + lossless_chunk + profile + exif))).to be(false)
+    end
+
+    it 'requires ICCP before animation control and frames' do
+      header = webp_chunk('VP8X', "\x22" + ("\0" * 9))
+      profile = webp_chunk('ICCP', 'x')
+      control = webp_chunk('ANIM', "\0" * 6)
+      frame = webp_chunk('ANMF', ("\0" * 16) + lossless_chunk)
+
+      expect(valid_image?(webp_image(header + profile + control + frame + odd_chunk))).to be(true)
+      expect(valid_image?(webp_image(header + control + profile + frame))).to be(false)
+      expect(valid_image?(webp_image(header + control + frame + profile + frame))).to be(false)
+    end
+
+    it 'rejects ICCP inside an animation frame' do
+      header = webp_chunk('VP8X', "\x22" + ("\0" * 9)) + webp_chunk('ANIM', "\0" * 6)
+      frame = ("\0" * 16) + webp_chunk('ICCP', 'x') + lossless_chunk
+
+      expect(valid_image?(webp_image(header + webp_chunk('ANMF', frame)))).to be(false)
+    end
+
+    it 'rejects ICCP between alpha and its frame' do
       profile = webp_chunk('ICCP', 'x')
       alpha = webp_chunk('ALPH', "\0x")
       frame = File.binread('spec/files/images/pixel.webp').byteslice(12..)
       header = webp_chunk('VP8X', "\x10" + ("\0" * 9))
 
-      expect(valid_image?(webp_image(extended_chunks + profile))).to be(true)
       expect(valid_image?(webp_image(header + alpha + profile + frame))).to be(false)
     end
 
