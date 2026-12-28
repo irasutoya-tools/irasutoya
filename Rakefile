@@ -16,6 +16,7 @@ task :lint do
     Gemspec/DeprecatedAttributeAssignment
     Gemspec/DuplicatedAssignment
     Gemspec/RequiredRubyVersion
+    Gemspec/RubyVersionGlobalsUsage
   ]
   sh 'rubocop', '--only', checks.join(','), '.', '.github/scripts'
 end
