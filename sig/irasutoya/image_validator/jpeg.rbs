@@ -31,6 +31,9 @@ module Irasutoya
       end
 
       module ScanParameters
+        MAX_INTERLEAVED_BLOCKS: Integer
+
+        private def valid_block_count?: (Hash[Integer, Integer] sampling, Array[Integer] selectors) -> bool
         private def valid_scan_parameters?: (Integer? marker, String segment, Integer components) -> bool
         private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
         private def valid_approximation?: (Integer approximation) -> bool
@@ -41,7 +44,7 @@ module Irasutoya
 
         LOSSLESS_MARKERS: Array[Integer]
 
-        @horizontal_sampling: Hash[Integer, Integer]
+        @sampling: Hash[Integer, Integer]
         @lossless_width: Integer?
         @frame_marker: Integer?
         @first_marker: Integer?
@@ -55,7 +58,7 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def restart_aligned?: (Array[Integer] selectors) -> bool
+        private def valid_scan_geometry?: (Array[Integer] selectors) -> bool
         private def frame_sampling: (Integer marker, String segment) -> Hash[Integer, Integer]?
         private def record_frame: (Integer marker, String segment) -> void
         private def scan_selectors: (String segment, Integer components) -> Array[Integer]

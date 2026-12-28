@@ -142,7 +142,18 @@ module Irasutoya
       private_constant :ScanBuffer
 
       module ScanParameters
+        MAX_INTERLEAVED_BLOCKS = 10
+
         private
+
+        def valid_block_count?(sampling, selectors)
+          return true if selectors.one?
+
+          selectors.sum do |id|
+            factors = sampling.fetch(id)
+            (factors >> 4) * (factors & 0x0f)
+          end <= MAX_INTERLEAVED_BLOCKS
+        end
 
         def valid_scan_parameters?(marker, segment, components)
           case marker
@@ -178,7 +189,7 @@ module Irasutoya
         attr_accessor :restart_interval
 
         def initialize
-          @horizontal_sampling = {}
+          @sampling = {}
           @restart_interval = 0
           @lossless_width = nil
           @frame_marker = nil
@@ -200,7 +211,7 @@ module Irasutoya
         end
 
         def accept_frame?(marker, segment)
-          return false unless @horizontal_sampling.empty? || @scan_seen
+          return false unless @sampling.empty? || @scan_seen
 
           width = valid_frame_width(marker, segment)
           return false unless width
@@ -208,7 +219,7 @@ module Irasutoya
           sampling = frame_sampling(marker, segment)
           return false unless sampling
 
-          @horizontal_sampling = sampling
+          @sampling = sampling
           @lossless_width = LOSSLESS_MARKERS.include?(marker) ? width : nil
           @scan_seen = false
           record_frame(marker, segment)
@@ -222,8 +233,8 @@ module Irasutoya
           return false unless valid_scan_parameters?(@frame_marker, segment, components)
 
           selectors = scan_selectors(segment, components)
-          return false unless selectors.intersection(@horizontal_sampling.keys).size == components
-          return false unless restart_aligned?(selectors)
+          return false unless selectors.intersection(@sampling.keys).size == components
+          return false unless valid_scan_geometry?(selectors)
           return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
@@ -243,12 +254,13 @@ module Irasutoya
           components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
         end
 
-        def restart_aligned?(selectors)
+        def valid_scan_geometry?(selectors)
           width = @lossless_width
-          return true unless width && @restart_interval.positive?
+          return valid_block_count?(@sampling, selectors) unless width
+          return true if @restart_interval.zero?
 
-          maximum = @horizontal_sampling.values.max.to_i
-          factor = selectors.one? ? @horizontal_sampling.fetch(selectors.fetch(0)) : 1
+          maximum = @sampling.values.max.to_i >> 4
+          factor = selectors.one? ? @sampling.fetch(selectors.fetch(0)) >> 4 : 1
 
           mcus_per_row = ((width * factor) + maximum - 1) / maximum
           (@restart_interval % mcus_per_row).zero?
@@ -270,7 +282,7 @@ module Irasutoya
             break unless valid_sampling_factors?(sampling)
             break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
-            [segment.getbyte(offset).to_i, sampling >> 4]
+            [segment.getbyte(offset).to_i, sampling]
           end
         end
 

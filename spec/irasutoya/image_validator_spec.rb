@@ -986,7 +986,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     it 'checks the active interval against each scan and honors a replacement DRI' do
-      frame = [0xffc3, 17, 8, 1, 5, 3, 1, 0x31, 0, 2, 0x21, 0, 3, 0x11, 0].pack('nnCnnC*')
+      frame = [0xffc3, 17, 8, 1, 5, 3, 1, 0x34, 0, 2, 0x21, 0, 3, 0x11, 0].pack('nnCnnC*')
       interleaved = [0xffda, 10, 2, 1, 0, 3, 0, 1, 0, 0, 0x7f].pack('nnC*')
       single = [0xffda, 8, 1, 2, 0, 1, 0, 0, 0x7f, 0xff, 0xd9].pack('nnC*')
       # The interleaved row has ceil(5 / 3) MCUs, component 2 has ceil(5 * 2 / 3).
@@ -1075,6 +1075,42 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         bytes.setbyte(bytes.index("\xff\xc3".b) + 4, precision)
         expect(valid_image?(bytes)).to be(valid)
       end
+    end
+  end
+
+  describe 'JPEG scan block counts without TurboJPEG' do
+    let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
+    let(:frame) { jpeg.index("\xff\xc0".b) }
+
+    before do
+      allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false)
+    end
+
+    it 'accepts ten blocks and rejects eleven in an interleaved DCT scan' do
+      jpeg.setbyte(frame + 11, 0x42)
+      expect(valid_image?(jpeg)).to be(true)
+
+      jpeg.setbyte(frame + 17, 0x12)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'does not apply the DCT block limit to lossless frames' do
+      jpeg.setbyte(frame + 1, 0xc3)
+      jpeg.setbyte(frame + 11, 0x44)
+      scan = jpeg.index("\xff\xda".b)
+      jpeg.setbyte(scan + 8, 0x10)
+      jpeg.setbyte(scan + 10, 0x10)
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
+    it 'counts only selected components and exempts single-component scans' do
+      jpeg.setbyte(frame + 11, 0x44)
+      expect(valid_image?(jpeg)).to be(false)
+
+      scan = jpeg.index("\xff\xda".b)
+      jpeg[scan, 14] = "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00\x11".b +
+                       "\xff\xda\x00\x0a\x02\x02\x11\x03\x11\x00\x3f\x00".b
+      expect(valid_image?(jpeg)).to be(true)
     end
   end
 
