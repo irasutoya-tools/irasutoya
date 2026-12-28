@@ -64,10 +64,7 @@ module Irasutoya
           return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
 
           length = read_uint16
-          return unless length
-          return if marker == 0xdd && length != 4 # DRI contains exactly one two-byte interval.
-
-          length if length >= 2
+          length if length && length >= 2
         end
 
         def read(length, capture: true)
@@ -262,28 +259,36 @@ module Irasutoya
         def jpeg_structure_valid?(buffer, state)
           # @type var marker: Integer?
           marker = buffer.read_marker
-          while marker && marker != 0xd9
-            segment = read_jpeg_segment(buffer, marker)
-            return false unless segment
-
-            marker = jpeg_segment_following_marker(buffer, state, marker, segment)
-          end
+          marker = jpeg_segment_following_marker(buffer, state, marker) while marker && marker != 0xd9
           state.scan_seen? && marker == 0xd9 && buffer.eof?
         end
 
-        def jpeg_segment_following_marker(buffer, state, marker, segment)
-          if segment.is_a?(Integer)
-            state.restart_interval = segment
-            return buffer.read_marker
-          end
+        def jpeg_segment_following_marker(buffer, state, marker)
+          return marker_after_restart_interval(buffer, state) if marker == 0xdd
 
+          segment = read_jpeg_segment(buffer, marker)
+          return unless segment
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
+          marker_after_scan(buffer, state, segment)
+        end
+
+        def marker_after_scan(buffer, state, segment)
           return unless state.accept_scan?(segment)
 
           next_marker, has_data = buffer.read_scan(restart_interval: state.restart_interval)
           next_marker if has_data
+        end
+
+        def marker_after_restart_interval(buffer, state)
+          return unless buffer.read_uint16 == 4
+
+          interval = buffer.read_uint16
+          return unless interval
+
+          state.restart_interval = interval
+          buffer.read_marker
         end
 
         def read_jpeg_segment(buffer, marker)
@@ -296,7 +301,6 @@ module Irasutoya
         def read_jpeg_payload(buffer, marker, size)
           return read_quantization_tables(buffer, size) if marker == 0xdb
           return read_huffman_tables(buffer, size) if marker == 0xc4
-          return buffer.read_uint16 if marker == 0xdd
           return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
           buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
