@@ -1463,6 +1463,19 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(indexed_png(1, 8, rows, interlace: 1))).to be(true)
     end
 
+    it 'validates isolated None and Sub rows across inflater chunks without allocating per match' do
+      rows = [0, 1, 2, 0, 1, 1, 3, 1, 0, 1, 4, 0].pack('C*') * 4_000
+      image = indexed_png(1, 24_000, rows)
+      before = GC.stat(:total_allocated_objects)
+      valid = valid_image?(image)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 5_000
+      rows.setbyte(-3, 2)
+      expect(valid_image?(indexed_png(1, 24_000, rows))).to be(false)
+    end
+
     it 'checks mixed None and Sub runs across inflater chunks without visiting each short row' do
       rows = "\x00\x01\x01\x00".b * 10_000
       validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
@@ -1475,10 +1488,10 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     { 2 => 0x1f, 3 => 0x0f, 4 => 0x1f }.each do |filter, prediction|
-      it "preserves packed padding from mixed rows for filter #{filter} at every chunk split" do
+      it "preserves packed padding from batched and isolated Sub rows for filter #{filter} at every chunk split" do
         validator = described_class.const_get(:Png).const_get(:PngIndexedRows)
-        [0, 0x20].each do |decoded|
-          rows = [0, 0, 1, 0x1f, filter, decoded - prediction, 1, 0, 0, 0x1f].pack('C*')
+        [0, 2].product([0, 0x20]).each do |first_filter, decoded|
+          rows = [first_filter, 0, 1, 0x1f, filter, decoded - prediction, 1, 0, 0, 0x1f].pack('C*')
           (0..rows.bytesize).each do |split|
             indexed = validator.new([[2, 5, 1]], 4, 2)
             valid = indexed.valid_chunk?(rows.byteslice(0, split)) && indexed.valid_chunk?(rows.byteslice(split..))

@@ -324,6 +324,10 @@ RSpec.describe 'Release workflow' do
     'reference-like text with trailing content' => "[project]: /project trailing text\n",
     'a visible note after an incomplete reference title' => "[project]: /project\n\"Draft\n\nA visible note.\"\n",
     'a comment and a visible note' => "<!-- Draft placeholder -->\n- A visible release note.\n",
+    'visible text in a span' => "<span><!-- TODO -->Fixed search.</span>\n",
+    'visible emphasized text' => "<em>Fixed search.<!-- TODO --></em>\n",
+    'inline HTML inside a fenced example' => "```html\n<span><!-- TODO --></span>\n```\n",
+    'inline HTML inside an indented example' => "    <em><!-- TODO --></em>\n",
     'a blockquote with text' => "  >\n  > > **A quoted release note.**\n",
     'quoted release note text following a reference definition' => <<~MARKDOWN,
       > [docs]: /docs
@@ -664,6 +668,10 @@ RSpec.describe 'Release workflow' do
     'thematic break only' => "## [2.0.5] - 2026-12-01\n\n---\n  \n",
     'spaced thematic breaks only' => "## [2.0.5] - 2026-12-01\n\n  * * *\n\n_ _ _\n",
     'single-line comments only' => "## [2.0.5] - 2026-12-01\n\n<!-- Draft placeholder --> <!-- Another comment -->\n",
+    'a comment-only span' => "## [2.0.5] - 2026-12-01\n\n<span><!-- TODO --></span>\n",
+    'a comment-only emphasis element' => "## [2.0.5] - 2026-12-01\n\n<em><!-- TODO --></em>\n",
+    'empty nested inline HTML' => "## [2.0.5] - 2026-12-01\n\n<span><em> </em></span>\n",
+    'a multiline comment inside inline HTML' => "## [2.0.5] - 2026-12-01\n\n<span><!--\nTODO\n--></span>\n",
     'an HTML container with a comment only' => <<~MARKDOWN,
       ## [2.0.5] - 2026-12-01
 
