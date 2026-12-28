@@ -6,6 +6,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   let(:frame) { [8, 1, 1, 1, 7, 17, 0].pack('CnnC*') }
   let(:scan) { [1, 7, 0, 0, 63, 0].pack('C*') }
 
+  before { state.record_quantization_table(0) }
+
   it 'records a scan only after its selectors match an accepted frame' do
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_frame?(0xc0, frame)).to be(true)
@@ -14,6 +16,17 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.scan_seen?).to be(false)
     expect(state.accept_scan?(scan)).to be(true)
     expect(state.scan_seen?).to be(true)
+  end
+
+  it 'requires a table only when its component is scanned' do
+    frame = [8, 1, 1, 2, 7, 17, 0, 8, 17, 3].pack('CnnC*')
+    second_scan = [1, 8, 0, 0, 63, 0].pack('C*')
+
+    expect(state.accept_frame?(0xc1, frame)).to be(true)
+    expect(state.accept_scan?(scan)).to be(true)
+    expect(state.accept_scan?(second_scan)).to be(false)
+    state.record_quantization_table(3)
+    expect(state.accept_scan?(second_scan)).to be(true)
   end
 
   it 'applies the latest frame limits before recording a scan' do

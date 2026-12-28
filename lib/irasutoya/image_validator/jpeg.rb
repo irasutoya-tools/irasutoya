@@ -148,7 +148,8 @@ module Irasutoya
 
         def initialize
           @restart_interval = 0
-          @component_ids = []
+          @quantization_tables = []
+          @component_tables = {}
           @frame_marker = nil
           @first_marker = nil
           @first_precision = nil
@@ -167,14 +168,18 @@ module Irasutoya
           [0xc0, 0xc1, 0xc2].include?(@first_marker)
         end
 
+        def record_quantization_table(id)
+          @quantization_tables << id unless @quantization_tables.include?(id)
+        end
+
         def accept_frame?(marker, segment)
-          return false unless @component_ids.empty? || @scan_seen
+          return false unless @component_tables.empty? || @scan_seen
           return false unless jpeg_frame_valid?(marker, segment)
 
-          ids = frame_component_ids(marker, segment)
-          return false unless ids
+          tables = frame_component_tables(marker, segment)
+          return false unless tables
 
-          @component_ids = ids
+          @component_tables = tables
           @frame_marker = marker
           @scan_seen = false
           @first_marker ||= marker
@@ -185,9 +190,8 @@ module Irasutoya
         def accept_scan?(segment)
           components = segment.getbyte(0).to_i
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
-
           return false unless valid_scan_parameters?(segment, components)
-          return false unless valid_component_ids?(segment, components)
+          return false unless scan_components_valid?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 
           @scan_seen = true
@@ -219,9 +223,11 @@ module Irasutoya
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
-        def valid_component_ids?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)) }
-          selectors.intersection(@component_ids).size == components
+        def scan_components_valid?(segment, components)
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          return false unless selectors.intersection(@component_tables.keys).size == selectors.size
+
+          (@component_tables.values_at(*selectors).compact - @quantization_tables).empty?
         end
 
         def valid_scan_tables?(segment, components)
@@ -234,12 +240,15 @@ module Irasutoya
           (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
         end
 
-        def frame_component_ids(marker, segment)
-          (6...segment.bytesize).step(3).map do |offset|
+        def frame_component_tables(marker, segment)
+          lossless = LOSSLESS_MARKERS.include?(marker)
+          (6...segment.bytesize).step(3).to_h do |offset|
             break unless valid_sampling_factors?(segment.getbyte(offset + 1).to_i)
-            break if segment.getbyte(offset + 2).to_i > 3 && !LOSSLESS_MARKERS.include?(marker)
 
-            segment.getbyte(offset).to_i
+            table = segment.getbyte(offset + 2).to_i unless lossless
+            break if table && table > 3
+
+            [segment.getbyte(offset).to_i, table]
           end
         end
 
@@ -291,7 +300,7 @@ module Irasutoya
         def jpeg_segment_following_marker(buffer, state, marker)
           return marker_after_restart_interval(buffer, state) if marker == 0xdd
 
-          segment = read_jpeg_segment(buffer, marker)
+          segment = read_jpeg_segment(buffer, marker, state)
           return unless segment
           return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
@@ -316,33 +325,34 @@ module Irasutoya
           buffer.read_marker
         end
 
-        def read_jpeg_segment(buffer, marker)
+        def read_jpeg_segment(buffer, marker, state)
           return '' if marker == 0x01 # TEM is a standalone marker.
 
           length = buffer.segment_length(marker)
-          read_jpeg_payload(buffer, marker, length - 2) if length
+          read_jpeg_payload(buffer, marker, length - 2, state) if length
         end
 
-        def read_jpeg_payload(buffer, marker, size)
-          return read_quantization_tables(buffer, size) if marker == 0xdb
+        def read_jpeg_payload(buffer, marker, size, state)
+          return read_quantization_tables(buffer, size, state) if marker == 0xdb
           return read_huffman_tables(buffer, size) if marker == 0xc4
           return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
           buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
         end
 
-        def read_quantization_tables(buffer, remaining)
-          return if remaining.zero?
-
+        def read_quantization_tables(buffer, remaining, state)
           while remaining.positive?
-            size = quantization_table_size(buffer.getbyte)
+            header = buffer.getbyte
+            size = quantization_table_size(header)
             return unless size
 
             remaining -= 1 + size
             return if remaining.negative?
             return unless buffer.read(size, capture: false)
+
+            state.record_quantization_table(header.to_i & 0x0f)
+            return '' if remaining.zero?
           end
-          ''
         end
 
         def quantization_table_size(header)
