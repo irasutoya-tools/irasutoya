@@ -90,7 +90,14 @@ start_date = japan_local_timestamp.to_date #=> Date.new(2020, 1, 1)
 The method accepts a block or returns an Enumerator. It fetches summary pages
 only as needed, with a separate 10-second deadline and 1 MiB cap on each page.
 It yields `IrasutoLink` objects without fetching their details. A window with
-no matching entries yields nothing. Supply a positive integer for `max_pages:`.
+no matching entries yields nothing.
+
+Each request asks for up to 100 entries. The next page starts after all entries
+received, including those skipped because of invalid timestamps or unusable links.
+Even a page that yields no matches can lead to another request. Traversal stops
+when a page has no entries or the feed has no `rel="next"` link.
+
+Supply a positive integer for `max_pages:` to limit feed requests.
 If traversal needs another page after that limit, it raises
 `Irasutoya::PageLimitExceededError`.
 
@@ -207,10 +214,11 @@ reserved characters in the username and password. For example, the password in
   validation, the call raises `ArgumentError`.
   Other HTTP errors from the first detail request and any HTTP error from the second detail request
   propagate to the caller.
-- Each lazy traversal fetches up to `max_pages` listing pages, including pages with no usable results. Pass a positive
+- Each lazy traversal fetches up to `max_pages` listing or feed pages, including pages with no usable results. Pass a positive
   integer to override the default of 100. An invalid value raises `ArgumentError` when traversal starts.
-- Lazy enumeration stops at the end of the results or when pagination revisits a listing page. If enumeration
-  would fetch another page after reaching the limit, it raises `Irasutoya::PageLimitExceededError`.
+- `each_search_result` and `each_irasuto_link` stop when there is no usable older-results link or when
+  pagination revisits a listing page. For feed pagination, see [Browse by publication date](#browse-by-publication-date).
+- Requesting another page after reaching the limit raises `Irasutoya::PageLimitExceededError`.
   Results on the last allowed page are yielded in order, and `take` or `find` can stop before the next fetch is needed.
 - Successful HTML responses are capped at 4 MiB, feed responses at 1 MiB, and image downloads at 10 MiB. The limits apply to decoded bodies and separately to compressed gzip and deflate bodies. Exceeding either raises `Irasutoya::ResponseTooLargeError`.
 - Chunked responses have a separate 10 MiB budget for HTTP chunk framing. Chunk size lines
