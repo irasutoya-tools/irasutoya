@@ -980,6 +980,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'JPEG scan boundaries' do
     let(:jpeg) { described_class.const_get(:Jpeg) }
+    let(:state) { jpeg.const_get(:FrameState).new }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
     let(:empty_apps) { (0xe0..0xef).map { |marker| [0xff, marker, 2].pack('CCn') }.join }
@@ -1228,15 +1229,25 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'reads a big-endian DRI interval split across chunks' do
       prefix = "\xff".b * ((16 * 1024) - 5)
-      buffer = scan_buffer(StringIO.new(prefix + [0xffdd, 4, 0x1234].pack('nnn')))
-      expect(jpeg.send(:read_jpeg_segment, buffer, buffer.read_marker)).to eq(0x1234)
+      buffer = scan_buffer(StringIO.new(prefix + [0xffdd, 4, 0x1234, 0xffd9].pack('nnnn')))
+      expect(jpeg.send(:jpeg_segment_following_marker, buffer, state, buffer.read_marker)).to eq(0xd9)
+      expect(state.restart_interval).to eq(0x1234)
       expect(buffer).to be_eof
+    end
+
+    it 'preserves the restart interval across a two-byte comment' do
+      state.restart_interval = 3
+      buffer = scan_buffer(StringIO.new([4, 7, 0xffd9].pack('nnn')))
+      expect(jpeg.send(:jpeg_segment_following_marker, buffer, state, 0xfe)).to eq(0xd9)
+      expect(state.restart_interval).to eq(3)
     end
 
     [0, 1].each do |size|
       it "rejects a DRI segment with only #{size} interval bytes" do
         buffer = scan_buffer(StringIO.new([4].pack('n') + ("\x01" * size)))
-        expect(jpeg.send(:read_jpeg_segment, buffer, 0xdd)).to be_nil
+        state.restart_interval = 3
+        expect(jpeg.send(:jpeg_segment_following_marker, buffer, state, 0xdd)).to be_nil
+        expect(state.restart_interval).to eq(3)
       end
     end
 
