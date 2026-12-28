@@ -113,18 +113,44 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects prohibited chunk types split across two reads' do
       prefix = extended_chunks + webp_chunk('JUNK', 'x' * ((16 * 1024) - extended_chunks.bytesize - 10))
 
-      ['VP8X', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].each do |type|
+      ['VP8X', 'ICCP', 'ANIM', 'ANMF', 'ALPH', 'VP8 ', 'VP8L'].each do |type|
         expect(valid_image?(webp_image(prefix + webp_chunk(type, 'x')))).to be(false)
       end
     end
 
-    it 'skips ICCP metadata except between alpha and its frame' do
+    it 'requires ICCP before still image data and allows trailing EXIF' do
+      header = webp_chunk('VP8X', "\x28" + ("\0" * 9))
+      profile = webp_chunk('ICCP', 'x')
+      exif = webp_chunk('EXIF', 'x')
+
+      expect(valid_image?(webp_image(header + profile + lossless_chunk + exif))).to be(true)
+      expect(valid_image?(webp_image(header + lossless_chunk + profile + exif))).to be(false)
+    end
+
+    it 'requires ICCP before animation control and frames' do
+      header = webp_chunk('VP8X', "\x22" + ("\0" * 9))
+      profile = webp_chunk('ICCP', 'x')
+      control = webp_chunk('ANIM', "\0" * 6)
+      frame = webp_chunk('ANMF', ("\0" * 16) + lossless_chunk)
+
+      expect(valid_image?(webp_image(header + profile + control + frame + odd_chunk))).to be(true)
+      expect(valid_image?(webp_image(header + control + profile + frame))).to be(false)
+      expect(valid_image?(webp_image(header + control + frame + profile + frame))).to be(false)
+    end
+
+    it 'rejects ICCP inside an animation frame' do
+      header = webp_chunk('VP8X', "\x22" + ("\0" * 9)) + webp_chunk('ANIM', "\0" * 6)
+      frame = ("\0" * 16) + webp_chunk('ICCP', 'x') + lossless_chunk
+
+      expect(valid_image?(webp_image(header + webp_chunk('ANMF', frame)))).to be(false)
+    end
+
+    it 'rejects ICCP between alpha and its frame' do
       profile = webp_chunk('ICCP', 'x')
       alpha = webp_chunk('ALPH', "\0x")
       frame = File.binread('spec/files/images/pixel.webp').byteslice(12..)
       header = webp_chunk('VP8X', "\x10" + ("\0" * 9))
 
-      expect(valid_image?(webp_image(extended_chunks + profile))).to be(true)
       expect(valid_image?(webp_image(header + alpha + profile + frame))).to be(false)
     end
 
@@ -880,6 +906,30 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         jpeg.setbyte(dht + 4, selector)
         expect(valid_image?(jpeg)).to be(false)
       end
+    end
+
+    it 'accepts lossless DC categories from 0 through 16' do
+      jpeg.setbyte(scan - 2, 0)
+      jpeg.setbyte(scan - 1, 16)
+      expect(valid_image?(jpeg)).to be(true)
+    end
+
+    it 'rejects an invalid first DC symbol' do
+      jpeg.setbyte(scan - 2, 255)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'rejects a later DC symbol above category 16' do
+      jpeg.setbyte(scan - 1, 17)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    it 'allows AC run-length symbols above 16 in the same segment' do
+      ac_table = table.dup
+      ac_table.setbyte(0, 0x10)
+      ac_table.setbyte(-1, 0xf0)
+      jpeg[dht...scan] = huffman_segment(table + ac_table)
+      expect(valid_image?(jpeg)).to be(true)
     end
 
     it 'rejects a table without symbols' do
@@ -1914,6 +1964,54 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     idat = png_chunk('IDAT', Zlib.deflate("\0" * 4))
     body = png.byteslice(0, 8) + ihdr + transparency + palette + idat + png.byteslice(-12, 12)
     expect(valid_image?(body)).to be(false)
+  end
+
+  describe 'PNG backgrounds and histograms' do
+    let(:palette) { png_chunk('PLTE', "\0" * 6) }
+    let(:background) { png_chunk('bKGD', "\x01") }
+    let(:histogram) { png_chunk('hIST', [0, 1].pack('n*')) }
+    let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\x01")) }
+
+    def valid_chunks?(chunks, color: 3)
+      ihdr = png_chunk('IHDR', [1, 1, 8, color, 0, 0, 0].pack('NNCCCCC'))
+      valid_image?(png.byteslice(0, 8) + ihdr + chunks + png.byteslice(-12, 12))
+    end
+
+    it 'accepts the last palette index and one histogram entry per color in either order' do
+      expect(valid_chunks?(palette + background + histogram + idat)).to be(true)
+      expect(valid_chunks?(palette + histogram + background + idat)).to be(true)
+    end
+
+    %i[background histogram].each do |name|
+      it "requires a single #{name} after PLTE and before IDAT when present" do
+        chunk = public_send(name)
+        expect(valid_chunks?(chunk + idat)).to be(false)
+        expect(valid_chunks?(chunk + palette + idat)).to be(false)
+        expect(valid_chunks?(palette + chunk + chunk + idat)).to be(false)
+        expect(valid_chunks?(palette + idat + chunk)).to be(false)
+      end
+
+      it "checks the #{name} CRC" do
+        chunk = public_send(name).dup
+        chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+        expect(valid_chunks?(palette + chunk + idat)).to be(false)
+      end
+    end
+
+    it 'rejects malformed background and histogram sizes' do
+      expect(valid_chunks?(palette + png_chunk('bKGD', '') + idat)).to be(false)
+      expect(valid_chunks?(palette + png_chunk('bKGD', "\0\0") + idat)).to be(false)
+      expect(valid_chunks?(palette + png_chunk('hIST', "\0" * 6) + idat)).to be(false)
+    end
+
+    it 'allows truecolor backgrounds without a palette but requires one before a histogram' do
+      rgb = png_chunk('bKGD', "\0" * 6)
+      pixels = png_chunk('IDAT', Zlib.deflate("\0" * 4))
+      expect(valid_chunks?(rgb + pixels, color: 2)).to be(true)
+      expect(valid_chunks?(rgb + palette + pixels, color: 2)).to be(false)
+      expect(valid_chunks?(histogram + pixels, color: 2)).to be(false)
+      expect(valid_chunks?(palette + histogram + pixels, color: 2)).to be(true)
+    end
   end
 
   def valid_with_prefix?(format, bytes, size)
