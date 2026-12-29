@@ -145,16 +145,21 @@ module Irasutoya
         def read_png_first_idat(file, ihdr, metadata)
           chunk_sizes = {} # : Hash[String, Integer]
           until file.at_end?
-            chunk = read_png_data_chunk(file, metadata)
+            chunk = read_png_chunk_header(file)
             return unless chunk
 
-            type, length = chunk
-            return [length, chunk_sizes['PLTE']&.div(3)] if type == 'IDAT'
-            next unless PNG_COLOR_CHUNKS.include?(type)
-            return unless png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
-
-            chunk_sizes[type] = length
+            return [chunk.last, chunk_sizes['PLTE']&.div(3)] if chunk.first == 'IDAT'
+            return unless consume_png_pre_idat_chunk?(file, chunk, ihdr, chunk_sizes, metadata)
           end
+        end
+
+        def consume_png_pre_idat_chunk?(file, chunk, ihdr, chunk_sizes, metadata)
+          type, length = chunk
+          return png_ancillary_chunk_valid?(file, length, type, metadata) unless PNG_COLOR_CHUNKS.include?(type)
+          return false unless png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
+
+          chunk_sizes[type] = length
+          true
         end
 
         def png_color_chunk_valid?(file, type, size, ihdr, chunk_sizes)
@@ -215,8 +220,12 @@ module Irasutoya
 
         def png_trailing_chunks_valid?(file, metadata)
           until file.at_end?
-            chunk = read_png_data_chunk(file, metadata)
-            return false unless chunk && !PNG_FORBIDDEN_TRAILING_CHUNKS.include?(chunk.first)
+            chunk = read_png_chunk_header(file)
+            return false unless chunk
+
+            type, length = chunk
+            return false if PNG_FORBIDDEN_TRAILING_CHUNKS.include?(type)
+            return false unless png_ancillary_chunk_valid?(file, length, type, metadata)
           end
           true
         end
@@ -236,18 +245,15 @@ module Irasutoya
           end
         end
 
-        # Color chunks and IDAT are consumed by their respective validators.
-        def read_png_data_chunk(file, metadata)
+        def read_png_chunk_header(file)
           header = file.read_header
           return unless header
 
-          type, length = header
+          type = header.first
           return unless type.match?(/\A(?:[a-z][A-Za-z]{3}|PLTE|IDAT)\z/n)
           return if PNG_ANIMATION_CHUNKS.include?(type)
 
-          return header if PNG_FORBIDDEN_TRAILING_CHUNKS.include?(type)
-
-          header if png_ancillary_chunk_valid?(file, length, type, metadata)
+          header
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
