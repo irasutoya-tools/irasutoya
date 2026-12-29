@@ -30,11 +30,22 @@ module Irasutoya
         private def exhausted?: () -> bool
       end
 
-      class FrameState
+      module ScanParameters
         MAX_INTERLEAVED_BLOCKS: Integer
+
+        private def valid_block_count?: (Hash[Integer, Integer] sampling, Array[Integer] selectors) -> bool
+        private def valid_scan_parameters?: (Integer? marker, String segment, Integer components) -> bool
+        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
+        private def valid_approximation?: (Integer approximation) -> bool
+      end
+
+      class FrameState
+        include ScanParameters
+
         LOSSLESS_MARKERS: Array[Integer]
 
-        @block_counts: Hash[Integer, Integer]
+        @sampling: Hash[Integer, Integer]
+        @lossless_width: Integer?
         @frame_marker: Integer?
         @first_marker: Integer?
         @first_precision: Integer?
@@ -47,14 +58,13 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_scan_parameters?: (String segment, Integer components) -> bool
-        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
-        private def valid_approximation?: (Integer approximation) -> bool
-        private def scan_components_valid?: (String segment, Integer components) -> bool
+        private def valid_scan_geometry?: (Array[Integer] selectors) -> bool
+        private def frame_sampling: (Integer marker, String segment) -> Hash[Integer, Integer]?
+        private def record_frame: (Integer marker, String segment) -> void
+        private def scan_selectors: (String segment, Integer components) -> Array[Integer]
+        private def valid_frame_width: (Integer marker, String segment) -> Integer?
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
-        private def frame_block_counts: (Integer marker, String segment) -> Hash[Integer, Integer]?
-        private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
         private def valid_sampling_factors?: (Integer sampling) -> bool
       end
