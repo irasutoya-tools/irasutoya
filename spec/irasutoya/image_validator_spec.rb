@@ -958,14 +958,32 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
+    let(:hierarchy) { "\xff\xde".b + jpeg.byteslice(22, 11) }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
 
+    it 'rejects a second complete frame after the first scan' do
+      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20...-2)))).to be(false)
+    end
+
+    it 'rejects an empty or repeated hierarchy declaration' do
+      expect(valid_image?(jpeg.dup.insert(20, "\xff\xde\x00\x02".b))).to be(false)
+      expect(valid_image?(jpeg.insert(20, hierarchy * 2))).to be(false)
+    end
+
+    it 'allows a differential frame only when the hierarchy is declared before the first frame' do
+      differential = "\xff\xc7".b + jpeg.byteslice(22...-2)
+
+      expect(valid_image?(jpeg.dup.insert(-3, hierarchy + differential))).to be(false)
+      expect(valid_image?(jpeg.insert(-3, differential).insert(20, hierarchy))).to be(true)
+    end
+
     it 'requires a scan in the final frame even after an earlier scan' do
-      expect(valid_image?(jpeg.insert(-3, jpeg.byteslice(20, 13)))).to be(false)
+      header = jpeg.byteslice(20, 13)
+      expect(valid_image?(jpeg.insert(20, hierarchy).insert(-3, header))).to be(false)
     end
 
     [2, 3, 5].each do |length|
@@ -1099,12 +1117,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:state) { jpeg.const_get(:FrameState).new }
     let(:padding) { "\x7f".b * ((16 * 1024) - 1) }
     let(:frame) { "\xff\xd8\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00".b }
+    let(:hierarchical_frame) { frame.dup.insert(2, "\xff\xde".b + frame.byteslice(4..)) }
     let(:empty_apps) { (0xe0..0xef).map { |marker| [0xff, marker, 2].pack('CCn') }.join }
     let(:empty_comment) { "\xff\xfe\x00\x02".b }
     let(:scan_header) { "\xff\xda\x00\x08\x01\x01\x00\x00\x3f\x00".b }
 
     it 'uses the new frame type when switching from sequential to progressive scans' do
-      prefix = frame + scan_header + "\x11".b
+      prefix = hierarchical_frame + scan_header + "\x11".b
       progressive = frame.byteslice(2..)
       progressive.setbyte(1, 0xc2)
       suffix = "\x11\xff\xd9".b
@@ -1195,7 +1214,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'rejects invalid precision in a later baseline frame' do
       later_frame = frame.byteslice(2..)
       later_frame.setbyte(4, 12)
-      bytes = frame + scan_header + "\x11".b + later_frame + scan_header + "\x11\xff\xd9".b
+      bytes = hierarchical_frame + scan_header + "\x11".b + later_frame + scan_header + "\x11\xff\xd9".b
       expect(jpeg.const_get(:DECODER)).not_to receive(:available?)
       expect(valid_image?(bytes)).to be(false)
     end

@@ -122,6 +122,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
                              message: 'Image response body is not a supported image')
     end
 
+    it 'rejects a second complete frame after the first scan and preserves the destination' do
+      body = jpeg.insert(-3, jpeg.byteslice(20...-2))
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a restart marker without a DRI segment and preserves the destination' do
       body = jpeg.insert(68, "\xff\xd0".b)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,

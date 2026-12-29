@@ -10,9 +10,10 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      DHP = 0xde
       NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
+      private_constant :DECODER, :DHP, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
       class ScanBuffer
         def initialize(file)
@@ -148,11 +149,9 @@ module Irasutoya
         attr_accessor :restart_interval
 
         def initialize
+          @hierarchical = false
           @restart_interval = 0
           @block_counts = {}
-          @frame_marker = nil
-          @first_marker = nil
-          @first_precision = nil
           @scan_seen = false
         end
 
@@ -168,9 +167,14 @@ module Irasutoya
           [0xc0, 0xc1, 0xc2].include?(@first_marker)
         end
 
+        def accept_hierarchy?(segment)
+          return false if @first_marker || @hierarchical
+
+          @hierarchical = jpeg_frame_valid?(DHP, segment)
+        end
+
         def accept_frame?(marker, segment)
-          return false unless @block_counts.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
+          return false unless @block_counts.empty? || (@hierarchical && @scan_seen)
 
           counts = frame_block_counts(marker, segment)
           return false unless counts
@@ -188,8 +192,7 @@ module Irasutoya
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
           return false unless valid_scan_parameters?(segment, components)
-          return false unless scan_components_valid?(segment, components)
-          return false unless valid_scan_tables?(segment, components)
+          return false unless scan_components_valid?(segment, components) && valid_scan_tables?(segment, components)
 
           @scan_seen = true
         end
@@ -239,6 +242,8 @@ module Irasutoya
         end
 
         def frame_block_counts(marker, segment)
+          return unless jpeg_frame_valid?(marker, segment)
+
           counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
             id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
@@ -264,7 +269,7 @@ module Irasutoya
 
         def jpeg_precision_valid?(marker, precision)
           return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if LOSSLESS_MARKERS.include?(marker)
+          return precision.between?(2, 16) if marker == DHP || LOSSLESS_MARKERS.include?(marker)
 
           [8, 12].include?(precision)
         end
@@ -299,11 +304,15 @@ module Irasutoya
           return marker_after_restart_interval(buffer, state) if marker == 0xdd
 
           segment = read_jpeg_segment(buffer, marker)
-          return unless segment
-          return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
-          return buffer.read_marker unless marker == 0xda
+          return unless segment && accept_header?(state, marker, segment)
 
-          marker_after_scan(buffer, state, segment)
+          marker == 0xda ? marker_after_scan(buffer, state, segment) : buffer.read_marker
+        end
+
+        def accept_header?(state, marker, segment)
+          return state.accept_hierarchy?(segment) if marker == DHP
+
+          !jpeg_frame_marker?(marker) || state.accept_frame?(marker, segment)
         end
 
         def marker_after_scan(buffer, state, segment)
@@ -335,7 +344,7 @@ module Irasutoya
           return read_huffman_tables(buffer, size) if marker == 0xc4
           return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
-          buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
+          buffer.read(size, capture: [DHP, 0xda].include?(marker) || jpeg_frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)

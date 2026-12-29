@@ -4,6 +4,7 @@ module Irasutoya
       SCAN_MARKER: Regexp
       SCAN_MARKER_WITH_RESTARTS: Regexp
       RESTART_MARKERS: Regexp
+      DHP: Integer
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
@@ -34,6 +35,7 @@ module Irasutoya
         MAX_INTERLEAVED_BLOCKS: Integer
         LOSSLESS_MARKERS: Array[Integer]
 
+        @hierarchical: bool
         @block_counts: Hash[Integer, Integer]
         @frame_marker: Integer?
         @first_marker: Integer?
@@ -45,6 +47,7 @@ module Irasutoya
         def scan_seen?: () -> bool
         def decodable?: () -> bool
         def scalable?: () -> bool
+        def accept_hierarchy?: (String segment) -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
         private def valid_scan_parameters?: (String segment, Integer components) -> bool
@@ -63,6 +66,7 @@ module Irasutoya
       def self.valid?: (image_io file) -> bool
       private def self.jpeg_structure_valid?: (ScanBuffer buffer, FrameState state) -> bool
       private def self.jpeg_segment_following_marker: (ScanBuffer buffer, FrameState state, Integer marker) -> Integer?
+      private def self.accept_header?: (FrameState state, Integer marker, String segment) -> bool
       private def self.marker_after_scan: (ScanBuffer buffer, FrameState state, String segment) -> Integer?
       private def self.marker_after_restart_interval: (ScanBuffer buffer, FrameState state) -> Integer?
       private def self.read_jpeg_segment: (ScanBuffer buffer, Integer marker) -> String?
