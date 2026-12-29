@@ -116,6 +116,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects duplicate frame component identifiers and preserves the destination' do
+      body = File.binread('spec/files/images/pixel-lossless-duplicate-frame-id.jpeg')
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'rejects a second frame header before the first scan and preserves the destination' do
       body = jpeg.insert(33, jpeg.byteslice(20, 13))
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,

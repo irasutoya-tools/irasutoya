@@ -972,6 +972,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
+    it 'accepts distinct frame component identifiers with matching scan selectors' do
+      expect(valid_image?(File.binread('spec/files/images/pixel-lossless-three-components.jpeg'))).to be(true)
+    end
+
+    it 'rejects duplicate frame component identifiers even with distinct scan selectors' do
+      expect(valid_image?(File.binread('spec/files/images/pixel-lossless-duplicate-frame-id.jpeg'))).to be(false)
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end

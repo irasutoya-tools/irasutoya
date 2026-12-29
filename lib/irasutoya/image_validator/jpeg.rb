@@ -242,6 +242,7 @@ module Irasutoya
           counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
             id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
+            return nil if counts.key?(id)
             return nil unless valid_sampling_factors?(sampling)
             return nil if table > 3 && !LOSSLESS_MARKERS.include?(marker)
 
