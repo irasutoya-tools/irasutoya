@@ -38,7 +38,7 @@ module Irasutoya
 
     TTL: Float
     MAX_ENTRIES: Integer
-    PROXY_SETTING: Regexp
+    PROXY_SETTINGS: Array[String]
     @lock: Mutex
     @entries: Hash[destination, decision]
 
