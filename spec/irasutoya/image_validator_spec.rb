@@ -1329,7 +1329,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         allow(jpeg).to receive(:read_jpeg_segment).and_call_original
 
         expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
-        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, a_value_between(0xe0, 0xfe)).twice
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, anything, a_value_between(0xe0, 0xfe)).twice
       end
     end
 
