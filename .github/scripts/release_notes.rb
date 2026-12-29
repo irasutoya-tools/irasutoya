@@ -17,6 +17,7 @@ HTML_ATTRIBUTE = /
 HTML_TAG = %r{<([A-Za-z][A-Za-z0-9-]*)(?:#{HTML_ATTRIBUTE})*[ \t\r\n]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>}
 HTML_TAG_LINE = /\A(?:#{HTML_TAG})[ \t]*\z/
 HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
+EMPHASIZED_COMMENTS = /(\*{1,3}|_{1,3})(?><!--.*?-->)(?:[[:space:]]*(?><!--.*?-->))*\1/m
 HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_PRE_END = %r{</pre>}i
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
@@ -378,7 +379,7 @@ def release_notes_in_block?(block)
     definition_end = definition.end(0) if definition
     line.text unless definition
   end.join
-  content.match?(CODE_INDENT) || visible_html?(content)
+  content.match?(CODE_INDENT) || visible_html?(content.gsub(EMPHASIZED_COMMENTS, ''))
 end
 
 def visible_html?(html)
