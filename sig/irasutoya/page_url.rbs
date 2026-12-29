@@ -1,0 +1,7 @@
+module Irasutoya
+  module PageUrl
+    def self.trusted_origin?: (URI::Generic) -> bool
+    def self.request_url: (String) -> String?
+    def self.request_uri!: (URI::Generic) -> URI::HTTPS
+  end
+end

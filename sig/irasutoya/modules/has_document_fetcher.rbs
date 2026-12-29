@@ -7,10 +7,6 @@ module Irasutoya
 
       def self.missing_post_status?: (String) -> bool
 
-      def self.trusted_page_origin?: (URI::Generic) -> bool
-
-      def self.trusted_request_url: (String) -> String?
-
       module Methods
         def fetch_page_and_parse: (String, ?uri: URI::Generic?) -> untyped
       end
@@ -34,7 +30,6 @@ module Irasutoya
         def diagnostic_body: (untyped, untyped) -> String?
 
         def empty_diagnostic_body: (Net::HTTPResponse) -> String?
-        def trusted_page_uri: (untyped) -> untyped
         def redirect: (untyped, untyped, untyped) -> untyped
         def response_document: (untyped, untyped, String) -> untyped
       end

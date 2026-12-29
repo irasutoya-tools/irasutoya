@@ -3,6 +3,7 @@
 require 'date'
 require 'irasutoya/image_url_validator'
 require 'irasutoya/modules/dual_level'
+require 'irasutoya/page_url'
 
 module Irasutoya
   module Modules
@@ -61,7 +62,7 @@ module Irasutoya
             categories = post.css('.category a[rel~="tag"][href]').filter_map do |anchor|
               category_from(anchor.text.strip, anchor['href'].strip, url)
             end
-            categories.uniq { |category| HasDocumentFetcher.trusted_request_url(category.list_url) }
+            categories.uniq { |category| PageUrl.request_url(category.list_url) }
           end
 
           def image_urls_from(post:, url:)

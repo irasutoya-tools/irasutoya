@@ -4,6 +4,7 @@ require 'stringio'
 require 'timeout'
 require 'irasutoya/fetch_deadline'
 require 'irasutoya/modules/dual_level'
+require 'irasutoya/page_url'
 
 module Irasutoya
   module Modules
@@ -14,20 +15,6 @@ module Irasutoya
 
       def self.missing_post_status?(code)
         %w[404 410].include?(code)
-      end
-
-      def self.trusted_page_origin?(uri)
-        uri.is_a?(URI::HTTP) && uri.host&.casecmp?(SITE_ORIGIN.host) == true &&
-          uri.port == uri.default_port && uri.userinfo.nil?
-      end
-
-      def self.trusted_request_url(url)
-        uri = URI.parse(url)
-        return unless uri.is_a?(URI::HTTP) && trusted_page_origin?(uri)
-
-        "#{SITE_ORIGIN}#{uri.request_uri}"
-      rescue URI::Error
-        nil
       end
 
       module Methods
@@ -50,7 +37,7 @@ module Irasutoya
 
         def open(uri, &)
           RedirectFollower.follow(
-            trusted_page_uri(uri), MAX_REDIRECTS,
+            PageUrl.request_uri!(uri), MAX_REDIRECTS,
             too_many_redirects_message: 'Too many Irasutoya page redirects',
             cycle_message: 'Irasutoya page redirect cycle detected'
           ) do |current|
@@ -68,7 +55,7 @@ module Irasutoya
 
           target = redirect(uri, response, document)
           document.close
-          RedirectFollower::Redirect.new(trusted_page_uri(target))
+          RedirectFollower::Redirect.new(PageUrl.request_uri!(target))
         end
 
         def request(uri)
@@ -121,12 +108,6 @@ module Irasutoya
         def empty_diagnostic_body(response)
           HTTP_TRANSPORT.complete_empty_response(response) { return nil }
           ''.b
-        end
-
-        def trusted_page_uri(uri)
-          raise ArgumentError, 'Untrusted Irasutoya page URL' unless HasDocumentFetcher.trusted_page_origin?(uri)
-
-          URI::HTTPS.build(host: SITE_ORIGIN.host, path: uri.path, query: uri.query)
         end
 
         def redirect(uri, response, document)

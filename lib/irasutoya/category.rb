@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative 'page_url'
 require_relative 'traversal_limit'
 
 module Irasutoya
@@ -20,7 +21,7 @@ module Irasutoya
         document = PageLoader.fetch_document(homepage_url, fetch: ->(page_url) { fetch_page_and_parse(page_url) })
         page_url = PageLoader.effective_url(document, homepage_url)
         categories = category_hrefs(document).filter_map { |href| from_href(page_url, href) }
-        categories.uniq { |category| Modules::HasDocumentFetcher.trusted_request_url(category.list_url) }
+        categories.uniq { |category| PageUrl.request_url(category.list_url) }
       end
 
       def from_href(page_url, href, title: nil)
@@ -28,7 +29,7 @@ module Irasutoya
         return unless href
 
         url = URI.join(page_url.to_s, href)
-        return unless Modules::HasDocumentFetcher.trusted_page_origin?(url)
+        return unless PageUrl.trusted_origin?(url)
 
         label = url.path.to_s[%r{\A/search/label/([^/]+)\z}, 1]
         return unless label

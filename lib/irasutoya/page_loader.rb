@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'fetch_deadline'
+require_relative 'page_url'
 require_relative 'title_validator'
 require_relative 'traversal_limit'
 
@@ -98,7 +99,7 @@ module Irasutoya
     private_class_method :each_list_page
 
     def self.request_key(url)
-      Modules::HasDocumentFetcher.trusted_request_url(url) || url
+      PageUrl.request_url(url) || url
     end
     private_class_method :request_key
 
@@ -119,7 +120,7 @@ module Irasutoya
       return if href.empty? || href.start_with?('#')
 
       uri = URI.join(page_url, href)
-      uri.to_s if Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+      uri.to_s if PageUrl.trusted_origin?(uri)
     rescue URI::Error
       nil
     end

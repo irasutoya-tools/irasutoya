@@ -17,8 +17,3 @@ require 'json'
 require 'open-uri'
 require 'net/http'
 require 'nokogiri'
-
-module Irasutoya
-  SITE_ORIGIN = URI::HTTPS.build(host: 'www.irasutoya.com').freeze
-  private_constant :SITE_ORIGIN
-end
