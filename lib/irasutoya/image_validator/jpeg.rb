@@ -239,11 +239,12 @@ module Irasutoya
         end
 
         def frame_block_counts(marker, segment)
+          table_limit = LOSSLESS_MARKERS.include?(marker) ? 0 : 3
           counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
             id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
             return nil unless valid_sampling_factors?(sampling)
-            return nil if table > 3 && !LOSSLESS_MARKERS.include?(marker)
+            return nil if table > table_limit
 
             counts[id] = (sampling >> 4) * (sampling & 0x0f)
           end
