@@ -137,10 +137,12 @@ module Irasutoya
         end
 
         def read_metadata(size)
-          return read(size, capture: false) if size.positive?
+          return unless read(size, capture: false)
 
-          # Batch only complete, empty APP and COM segments in this chunk.
-          @offset = @chunk.byteindex(/\G(?:\xff++[\xe0-\xef\xfe]\x00\x02)*+\K/n, @offset) || @offset if scan_chunk
+          # Batch complete APP and COM segments with zero or one payload byte in this chunk.
+          if size <= 1 && scan_chunk
+            @offset = @chunk.byteindex(/\G(?:\xff++[\xe0-\xef\xfe]\x00(?:\x02|\x03.))*+\K/mn, @offset) || @offset
+          end
           ''
         end
 
