@@ -37,6 +37,18 @@ RSpec.describe 'Release workflow' do
     end
   end
 
+  it 'requires the checked-out lockfile before Bundler can generate one' do
+    [ci.dig('jobs', 'lint', 'steps'), workflow.dig('jobs', 'push', 'steps')].each do |steps|
+      check = steps.find { |step| step['name'] == 'Require Gemfile.lock before Bundler setup' }
+      setup = steps.find { |step| step['uses']&.start_with?('ruby/setup-ruby@') }
+      expect(steps.index(check)).to be < steps.index(setup)
+      expect(run_step(check, project).last).to be_success
+      Dir.mktmpdir do |directory|
+        expect(run_step(check, directory).last).not_to be_success
+      end
+    end
+  end
+
   it 'checks the locked gem version in CI and before publishing' do
     steps = workflow.dig('jobs', 'push', 'steps')
     publish = steps.find { |step| step['uses']&.start_with?('rubygems/release-gem@') }
