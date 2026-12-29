@@ -960,6 +960,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
+    [1, 4, 255].each do |selector|
+      it "rejects quantization table selector #{selector} before checking TurboJPEG availability" do
+        expect(described_class.const_get(:Jpeg).const_get(:DECODER)).not_to receive(:available?)
+        jpeg.setbyte(jpeg.index("\xff\xc3".b) + 12, selector)
+        expect(valid_image?(jpeg)).to be(false)
+      end
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
@@ -1077,6 +1085,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     it 'does not apply the DCT block limit to lossless frames' do
       jpeg.setbyte(frame + 1, 0xc3)
       jpeg.setbyte(frame + 11, 0x44)
+      jpeg.setbyte(frame + 15, 0)
+      jpeg.setbyte(frame + 18, 0)
       scan = jpeg.index("\xff\xda".b)
       jpeg.setbyte(scan + 8, 0x10)
       jpeg.setbyte(scan + 10, 0x10)
@@ -1114,13 +1124,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_jpeg_structure?(StringIO.new(prefix + progressive + scan_header + suffix))).to be(true)
     end
 
-    it 'checks the quantization table selector of every frame component without TurboJPEG' do
+    it 'allows DCT quantization table selectors through 3 on the last component without TurboJPEG' do
       bytes = File.binread('spec/files/images/pixel.jpeg')
       last_selector = bytes.index("\xff\xc0".b) + 18
       allow(jpeg.const_get(:DECODER)).to receive(:available?).and_return(false)
 
-      bytes.setbyte(last_selector, 3)
-      expect(valid_image?(bytes)).to be(true)
+      (0..3).each do |selector|
+        bytes.setbyte(last_selector, selector)
+        expect(valid_image?(bytes)).to be(true)
+      end
       bytes.setbyte(last_selector, 4)
       expect(valid_image?(bytes)).to be(false)
     end
