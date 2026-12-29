@@ -30,6 +30,11 @@ module Irasutoya
         private def exhausted?: () -> bool
       end
 
+      module ArithmeticConditioning
+        def self.read: (ScanBuffer buffer, Integer remaining) -> String?
+        private def self.valid_table?: (Integer? selector, Integer? value) -> bool
+      end
+
       class FrameState
         MAX_INTERLEAVED_BLOCKS: Integer
         LOSSLESS_MARKERS: Array[Integer]

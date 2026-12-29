@@ -141,6 +141,26 @@ module Irasutoya
       end
       private_constant :ScanBuffer
 
+      module ArithmeticConditioning
+        def self.read(buffer, remaining)
+          return if remaining.zero? || remaining.odd?
+
+          (remaining / 2).times do
+            return unless valid_table?(buffer.getbyte, buffer.getbyte)
+          end
+          ''
+        end
+
+        def self.valid_table?(selector, value)
+          return false unless value
+          return (value & 0x0f) <= (value >> 4) if (0x00..0x03).cover?(selector)
+
+          (0x10..0x13).cover?(selector) && value.between?(1, 63)
+        end
+        private_class_method :valid_table?
+      end
+      private_constant :ArithmeticConditioning
+
       class FrameState
         MAX_INTERLEAVED_BLOCKS = 10
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
@@ -332,6 +352,7 @@ module Irasutoya
 
         def read_jpeg_payload(buffer, marker, size)
           return read_quantization_tables(buffer, size) if marker == 0xdb
+          return ArithmeticConditioning.read(buffer, size) if marker == 0xcc
           return read_huffman_tables(buffer, size) if marker == 0xc4
           return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
