@@ -20,6 +20,7 @@ HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
 HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_PRE_END = %r{</pre>}i
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
+EMPHASIZED_COMMENTS = /(\*{1,3}|_{1,3})(?><!--.*?-->)(?:\s*(?><!--.*?-->))*\1/m
 THEMATIC_BREAK = /\A {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?\z/
 EMPTY_ATX_HEADING = /
   \A[ ]{0,3}\#{1,6}(?=[ \t]|\r?\n?\z)
@@ -378,7 +379,7 @@ def release_notes_in_block?(block)
     definition_end = definition.end(0) if definition
     line.text unless definition
   end.join
-  content.match?(CODE_INDENT) || visible_html?(content)
+  content.match?(CODE_INDENT) || visible_html?(content.gsub(EMPHASIZED_COMMENTS, ''))
 end
 
 def visible_html?(html)
