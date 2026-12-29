@@ -154,9 +154,9 @@ module Irasutoya
         end
 
         def block_marker
-          return getbyte unless @buffer.getbyte(@offset + 1) == 0xfe && @buffer.getbyte(@offset + 2)&.zero?
+          return getbyte unless @buffer.getbyte(@offset + 1) == 0xfe
 
-          run = /\G(?:\x21\xfe\x00)+/n.match(@buffer, @offset)
+          run = /\G(?:\x21\xfe(?:\x00|\x01.\x00))+/mn.match(@buffer, @offset)
           @offset = run&.end(0) || @offset
           getbyte
         end

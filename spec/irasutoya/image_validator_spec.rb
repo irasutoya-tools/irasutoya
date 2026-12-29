@@ -608,7 +608,34 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:read_size) { 16 * 1024 }
 
     let(:empty_comments) { "\x21\xfe\x00".b * 12_000 }
+    let(:short_comments) { (0..255).map { |byte| "\x21\xfe\x01".b + byte.chr + "\x00" }.join }
     let(:control) { "\x21\xf9\x04\x00\x00\x00\x00\x00".b }
+
+    it 'batches every one-byte payload across read boundaries between a control and its image' do
+      gif = described_class.const_get(:Gif)
+      comments = short_comments * 80
+      boundaries = comments.bytesize / read_size
+      allow(gif).to receive(:gif_extension_valid?).and_call_original
+
+      expect(valid_image?(header + control + comments + frame)).to be(true)
+      expect(gif).to have_received(:gif_extension_valid?).with(anything, 0xfe, true, anything).at_most(boundaries).times
+    end
+
+    it 'preserves a pending control across mixed empty and one-byte comments' do
+      comments = short_comments + empty_comments + short_comments
+      expect(valid_image?(header + control + comments + control + frame)).to be(false)
+    end
+
+    it 'resumes parsing at a comment with multiple sub-blocks' do
+      blocks = "\x21\xfe\x01a\x02bc\x00".b
+      expect(valid_image?(header + short_comments + blocks + short_comments + frame)).to be(true)
+    end
+
+    it 'rejects a missing payload or terminator after one-byte comments' do
+      prefix = header + frame.chop + short_comments + "\x21\xfe\x01".b
+      expect(valid_image?(prefix)).to be(false)
+      expect(valid_image?(prefix + 'x;')).to be(false)
+    end
 
     it 'accepts empty comments spanning multiple reads between a control and its image' do
       expect(valid_image?(header + control + empty_comments + frame)).to be(true)
