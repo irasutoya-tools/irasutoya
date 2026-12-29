@@ -26,6 +26,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.accept_frame?(0xc1, frame)).to be(false)
   end
 
+  it 'consumes a lossless component only after its scan tables pass validation' do
+    expect(state.accept_frame?(0xc3, frame)).to be(true)
+    scan.setbyte(2, 0x01)
+    expect(state.accept_scan?(scan)).to be(false)
+    scan.setbyte(2, 0)
+    expect(state.accept_scan?(scan)).to be(true)
+    expect(state.accept_scan?(scan)).to be(false)
+  end
+
   it 'checks frame size and component count before accepting selectors' do
     expect(state.accept_frame?(0xc0, frame.chop)).to be(false)
     expect(state.accept_frame?(0xc0, [8, 1, 1, 0].pack('CnnC'))).to be(false)

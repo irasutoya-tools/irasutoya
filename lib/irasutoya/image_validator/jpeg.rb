@@ -150,9 +150,6 @@ module Irasutoya
         def initialize
           @restart_interval = 0
           @block_counts = {}
-          @frame_marker = nil
-          @first_marker = nil
-          @first_precision = nil
           @scan_seen = false
         end
 
@@ -188,9 +185,12 @@ module Irasutoya
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
           return false unless valid_scan_parameters?(segment, components)
-          return false unless scan_components_valid?(segment, components)
+
+          selectors = scan_component_ids(segment, components)
+          return false unless scan_components_valid?(selectors)
           return false unless valid_scan_tables?(segment, components)
 
+          @block_counts = @block_counts.except(*selectors) if LOSSLESS_MARKERS.include?(@frame_marker)
           @scan_seen = true
         end
 
@@ -220,8 +220,11 @@ module Irasutoya
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
-        def scan_components_valid?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+        def scan_component_ids(segment, components)
+          components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+        end
+
+        def scan_components_valid?(selectors)
           return false unless selectors.intersection(@block_counts.keys).size == selectors.size
           return true if LOSSLESS_MARKERS.include?(@frame_marker) || selectors.size == 1
 
