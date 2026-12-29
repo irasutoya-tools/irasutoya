@@ -91,6 +91,18 @@ RSpec.describe 'Illustration HTTP connections' do
       end
     end
 
+    it 'keeps the parent TLS connection usable after fork cleanup in the child' do
+      skip 'fork is unavailable' unless Process.respond_to?(:_fork)
+
+      fetch_detail('/before-fork')
+      original_socket = requests.pop
+      child = fork { exit!(true) }
+      expect(Process.detach(child).value).to be_success
+
+      expect(fetch_detail('/after-fork').title).to eq('/after-fork')
+      expect(requests.pop).to equal(original_socket)
+    end
+
     it 'fetches the count, selected entry, and larger detail page over one TLS connection' do
       count_path = '/feeds/posts/summary?start-index=1&max-results=1&alt=json-in-script'
       entry_path = count_path.sub('start-index=1', 'start-index=2')
