@@ -260,6 +260,42 @@ RSpec.describe 'Illustration HTTP connections' do
     end
   end
 
+  describe 'cached proxy decisions' do
+    let(:decisions) { Irasutoya.const_get(:ProxyDecisions).new }
+    let(:uri) { URI(trusted_origin) }
+
+    it 'checks only proxy settings on a cache hit' do
+      ENV['https_proxy'] = origin
+      proxy = decisions.resolve(uri)
+
+      expect(ENV).not_to receive(:select)
+      expect(decisions.resolve(uri)).to equal(proxy)
+    end
+
+    it 'prefers HTTPS over HTTP and rechecks uppercase settings when they change' do
+      ENV.update('http_proxy' => origin, 'HTTPS_PROXY' => 'http://secure.example')
+      expect(decisions.resolve(uri).hostname).to eq('secure.example')
+
+      ENV['NO_PROXY'] = 'www.irasutoya.com:443'
+      expect(decisions.resolve(uri)).to be_nil
+
+      ENV.delete('HTTPS_PROXY')
+      ENV['NO_PROXY'] = 'www.irasutoya.com:80'
+      expect(decisions.resolve(uri)).to eq(URI(origin))
+    end
+
+    it 'ignores HTTP_PROXY in CGI and tracks changes to CGI_HTTP_PROXY' do
+      ENV.update('HTTP_PROXY' => origin, 'REQUEST_METHOD' => 'GET')
+      expect(decisions.resolve(uri)).to be_nil
+
+      ENV['CGI_HTTP_PROXY'] = 'http://cgi.example'
+      expect(decisions.resolve(uri).hostname).to eq('cgi.example')
+
+      ENV.delete('CGI_HTTP_PROXY')
+      expect(decisions.resolve(uri)).to be_nil
+    end
+  end
+
   it 'reuses a host and port bypass across both proxy settings until it expires' do
     ENV.update('https_proxy' => origin, 'http_proxy' => origin, 'no_proxy' => 'www.irasutoya.com:443')
     decisions = Irasutoya.const_get(:HTTP_TRANSPORT).instance_variable_get(:@proxy_decisions)
