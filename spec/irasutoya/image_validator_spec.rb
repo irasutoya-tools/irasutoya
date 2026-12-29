@@ -1004,6 +1004,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'lossless JPEG point transforms' do
+    [8, 12, 16].each do |precision|
+      it "accepts the largest point transform for a #{precision}-bit frame" do
+        bytes = File.binread('spec/files/images/pixel-lossless.jpeg')
+        bytes.setbyte(24, precision)
+        bytes.setbyte(65, precision - 1)
+
+        expect(valid_image?(bytes)).to be(true)
+      end
+    end
+  end
+
   describe 'JPEG scan parameters without TurboJPEG' do
     before { allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false) }
 
@@ -1080,6 +1092,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       scan = jpeg.index("\xff\xda".b)
       jpeg.setbyte(scan + 8, 0x10)
       jpeg.setbyte(scan + 10, 0x10)
+      jpeg[scan + 11, 3] = "\x01\x00\x00".b
       expect(valid_image?(jpeg)).to be(true)
     end
 

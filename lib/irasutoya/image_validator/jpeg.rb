@@ -150,9 +150,7 @@ module Irasutoya
         def initialize
           @restart_interval = 0
           @block_counts = {}
-          @frame_marker = nil
-          @first_marker = nil
-          @first_precision = nil
+          @frame_precision = 0
           @scan_seen = false
         end
 
@@ -170,7 +168,6 @@ module Irasutoya
 
         def accept_frame?(marker, segment)
           return false unless @block_counts.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
 
           counts = frame_block_counts(marker, segment)
           return false unless counts
@@ -178,8 +175,9 @@ module Irasutoya
           @block_counts = counts
           @frame_marker = marker
           @scan_seen = false
+          @frame_precision = segment.getbyte(0).to_i
           @first_marker ||= marker
-          @first_precision ||= segment.getbyte(0).to_i
+          @first_precision ||= @frame_precision
           true
         end
 
@@ -200,15 +198,18 @@ module Irasutoya
           case @frame_marker
           when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
             segment.end_with?("\x00\x3f\x00".b)
+          when 0xc3
+            # Precision is at most 16, so this also requires a zero high nibble.
+            segment.getbyte(-2).to_i.zero? && segment.getbyte(-1).to_i < @frame_precision
           when 0xc2, 0xc6, 0xca, 0xce
-            valid_progressive_band?(segment.getbyte(-3).to_i, segment.getbyte(-2).to_i, components) &&
-              valid_approximation?(segment.getbyte(-1).to_i)
+            valid_progressive_band?(segment, components) && valid_approximation?(segment.getbyte(-1).to_i)
           else
             true
           end
         end
 
-        def valid_progressive_band?(first, last, components)
+        def valid_progressive_band?(segment, components)
+          first, last = segment.unpack('CC', offset: segment.bytesize - 3) # : [Integer, Integer]
           return last.zero? if first.zero?
 
           components == 1 && last.between?(first, 63)
@@ -239,6 +240,8 @@ module Irasutoya
         end
 
         def frame_block_counts(marker, segment)
+          return unless jpeg_frame_valid?(marker, segment)
+
           counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
             id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
