@@ -29,6 +29,7 @@ module Irasutoya
       private def self.read_png_first_idat: (PngChunkReader file, PngHeader ihdr, PngMetadata metadata) -> [Integer, Integer?]?
       private def self.png_background_index_valid?: (PngChunkReader file, Integer? entries) -> bool
       private def self.png_color_size_valid?: (String type, Integer size, PngHeader ihdr, Integer? entries) -> bool
+      private def self.consume_png_pre_idat_chunk?: (PngChunkReader file, [String, Integer] chunk, PngHeader ihdr, Hash[String, Integer] chunk_sizes, PngMetadata metadata) -> bool
       private def self.png_color_chunk_valid?: (PngChunkReader file, String type, Integer size, PngHeader ihdr, Hash[String, Integer] chunk_sizes) -> bool
       private def self.read_png_data_chunks?: (PngChunkReader file, Integer first_idat_length, PngMetadata metadata) { (String) -> void } -> bool
       private def self.read_png_idats?: (PngChunkReader file, Integer length) { (String) -> void } -> bool
@@ -36,7 +37,7 @@ module Irasutoya
       private def self.png_trailing_chunks_valid?: (PngChunkReader file, PngMetadata metadata) -> bool
       private def self.png_palette_size_valid?: (Integer size, PngHeader ihdr) -> bool
       private def self.png_transparency_size_valid?: (Integer size, PngHeader ihdr, Integer? palette_entries) -> bool
-      private def self.read_png_data_chunk: (PngChunkReader file, PngMetadata metadata) -> [String, Integer]?
+      private def self.read_png_chunk_header: (PngChunkReader file) -> [String, Integer]?
       private def self.png_ancillary_chunk_valid?: (PngChunkReader file, Integer length, String type, PngMetadata metadata) -> bool
       private def self.png_chunk_crc_valid?: (PngChunkReader file, Integer length, String type) ?{ (String) -> void } -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
