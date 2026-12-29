@@ -93,10 +93,13 @@ module Irasutoya
   class ProxyDecisions
     TTL = 5.0
     MAX_ENTRIES = 32
-    PROXY_SETTING = /\A(?:https?_proxy|no_proxy|cgi_http_proxy|request_method)\z/i
+    PROXY_SETTINGS = %w[
+      http_proxy HTTP_PROXY https_proxy HTTPS_PROXY no_proxy NO_PROXY
+      cgi_http_proxy CGI_HTTP_PROXY request_method REQUEST_METHOD
+    ].freeze
 
     def resolve(uri)
-      settings = ENV.select { |name, _| PROXY_SETTING.match?(name) }
+      settings = ENV.slice(*PROXY_SETTINGS)
       # @type var key: destination
       key = [uri.scheme, uri.hostname, uri.port]
       decision = @lock.synchronize { @entries[key] }
