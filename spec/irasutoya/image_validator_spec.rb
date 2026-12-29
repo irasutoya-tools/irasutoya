@@ -1231,6 +1231,27 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
     end
 
+    (1..4).each do |split|
+      it "batches one-byte metadata split after byte #{split} at a chunk boundary" do
+        comments = ("\xff".b * (4 - split)) + ("\xff\xfe\x00\x03x".b * 3276)
+        metadata = (0..255).map do |byte|
+          [0xff, 0xe0 + (byte % 16), 3, byte].pack('CCnC') + "\xff\xff\xfe\x00\x03\xff".b
+        end.join
+        bytes = frame.dup.insert(2, comments + metadata) + scan_header + "\x11\xff\xd9".b
+        allow(jpeg).to receive(:read_jpeg_segment).and_call_original
+
+        expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+        expect(jpeg).to have_received(:read_jpeg_segment).with(anything, a_value_between(0xe0, 0xfe)).twice
+      end
+    end
+
+    it 'rejects invalid lengths, missing payloads and stray bytes after one-byte metadata' do
+      prefix = frame + scan_header + "\x11".b + ("\xff\xfe\x00\x03x".b * 2)
+      ["\xff\xe0\x00\x01\xff\xd9".b, "\xff\xfe\x00\x03".b, "x\xff\xd9".b].each do |suffix|
+        expect(valid_jpeg_structure?(StringIO.new(prefix + suffix))).to be(false)
+      end
+    end
+
     (1..3).each do |split|
       it "batches mixed empty APP segments split after byte #{split} at a chunk boundary" do
         apps = ("\xff".b * (4 - split)) + (empty_apps * 320) + (("\xff".b + empty_apps) * 320)
