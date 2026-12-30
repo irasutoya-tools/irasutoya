@@ -221,6 +221,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
+    it 'rejects a duplicated baseline scan and preserves the destination' do
+      scan = jpeg.index("\xff\xda".b)
+      jpeg.insert(-3, jpeg.byteslice(scan...-2))
+      expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,
+                             message: 'Image response body is not a supported image') do
+        allow(jpeg_loader).to receive(:available?).and_return(false)
+      end
+    end
+
     it 'rejects duplicate component selectors within a scan and preserves the destination' do
       jpeg.setbyte(jpeg.index("\xff\xda".b) + 7, 1)
       expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{jpeg.bytesize}", jpeg, IOError,

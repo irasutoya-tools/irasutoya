@@ -201,6 +201,7 @@ module Irasutoya
 
       class FrameState
         MAX_INTERLEAVED_BLOCKS = 10
+        SEQUENTIAL_MARKERS = [0xc0, 0xc1, 0xc5, 0xc9, 0xcd].freeze
         LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         attr_reader :tables
@@ -211,8 +212,6 @@ module Irasutoya
           @block_counts = {}
           @frame_marker = nil
           @tables = HuffmanTables.new
-          @first_marker = nil
-          @first_precision = nil
           @scan_seen = false
         end
 
@@ -247,17 +246,17 @@ module Irasutoya
           return false unless components.positive? && segment.bytesize == 4 + (2 * components)
 
           return false unless valid_scan_parameters?(segment, components)
-          return false unless scan_components_valid?(segment, components)
           return false unless valid_scan_tables?(segment, components)
 
-          @scan_seen = true
+          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+          @scan_seen = accept_scan_components?(selectors)
         end
 
         private
 
         def valid_scan_parameters?(segment, components)
           case @frame_marker
-          when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
+          when *SEQUENTIAL_MARKERS
             segment.end_with?("\x00\x3f\x00".b)
           when 0xc2, 0xc6, 0xca, 0xce
             valid_progressive_band?(segment.getbyte(-3).to_i, segment.getbyte(-2).to_i, components) &&
@@ -279,12 +278,13 @@ module Irasutoya
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
-        def scan_components_valid?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
+        def accept_scan_components?(selectors)
           return false unless selectors.intersection(@block_counts.keys).size == selectors.size
-          return true if LOSSLESS_MARKERS.include?(@frame_marker) || selectors.size == 1
+          return true if LOSSLESS_MARKERS.include?(@frame_marker)
+          return false if selectors.size > 1 && selectors.sum { |id| @block_counts.fetch(id) } > MAX_INTERLEAVED_BLOCKS
 
-          selectors.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
+          @block_counts = @block_counts.except(*selectors) if SEQUENTIAL_MARKERS.include?(@frame_marker)
+          true
         end
 
         def valid_scan_tables?(segment, components)
