@@ -34,15 +34,19 @@ QUOTE_MARKER = / {0,3}>[ \t]?/
 QUOTE_PREFIX = /\A(?:#{QUOTE_MARKER})+/
 REFERENCE_BACKSLASH = /\\(?:[[:punct:]]|(?![[:punct:]]))/
 REFERENCE_DESTINATION_CHAR = /#{REFERENCE_BACKSLASH}|[^()\\\x00-\x20\x7f]/
-LINK_REFERENCE_DEFINITION = /
-  \G[ ]{0,3}\[(?![ \t\r\n]*\])(?:#{REFERENCE_BACKSLASH}|[^\[\]\\]){1,999}\]:
-  [ \t]*(?:\r?\n[ \t]*)?
+LINK_DESTINATION_AND_TITLE = /
   (?:<(?:#{REFERENCE_BACKSLASH}|[^<>\\\r\n])*>|
      (?!<)(?:#{REFERENCE_DESTINATION_CHAR}|(?<balanced>\((?:#{REFERENCE_DESTINATION_CHAR}|\g<balanced>)*\)))+)
   (?:(?:[ \t]+|[ \t]*\r?\n[ \t]*)
      (?:"(?:#{REFERENCE_BACKSLASH}|[^"\\])*"|
         '(?:#{REFERENCE_BACKSLASH}|[^'\\])*'|
         \((?:#{REFERENCE_BACKSLASH}|[^()\\])*\)))?
+/x
+EMPTY_INLINE_LINK = /\[[ \t\r\n]*\]\([ \t\r\n]*(?:#{LINK_DESTINATION_AND_TITLE}[ \t\r\n]*)?\)/
+LINK_REFERENCE_DEFINITION = /
+  \G[ ]{0,3}\[(?![ \t\r\n]*\])(?:#{REFERENCE_BACKSLASH}|[^\[\]\\]){1,999}\]:
+  [ \t]*(?:\r?\n[ \t]*)?
+  #{LINK_DESTINATION_AND_TITLE}
   [ \t]*(?:\r?\n|\z)
 /x
 
@@ -379,7 +383,7 @@ def release_notes_in_block?(block)
     definition_end = definition.end(0) if definition
     line.text unless definition
   end.join
-  content.match?(CODE_INDENT) || visible_html?(content.gsub(EMPHASIZED_COMMENTS, ''))
+  content.match?(CODE_INDENT) || visible_html?(content.gsub(EMPHASIZED_COMMENTS, '').gsub(EMPTY_INLINE_LINK, ''))
 end
 
 def visible_html?(html)

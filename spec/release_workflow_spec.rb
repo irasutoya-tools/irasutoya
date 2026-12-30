@@ -312,6 +312,9 @@ RSpec.describe 'Release workflow' do
   end
 
   {
+    'a labeled link' => "[Read the migration guide](https://example.org)\n",
+    'an empty link inside a fenced example' => "```markdown\n[](https://example.org)\n```\n",
+    'an empty link inside inline code' => "`[](https://example.org)`\n",
     'a visible note using a reference link' => <<~MARKDOWN,
       [project]:
         <https://example.com/project>
@@ -783,6 +786,8 @@ RSpec.describe 'Release workflow' do
 
       > <!-- Hidden quoted note. -->
     MARKDOWN
+    'an empty link only' => "## [2.0.5] - 2026-12-01\n\n[](https://example.org)\n",
+    'multiple empty links with titles' => "## [2.0.5] - 2026-12-01\n\n[](a(b) 'Title') [ ](<guide> \"Guide\")\n",
     'single-line link reference definition only' =>
       "## [2.0.5] - 2026-12-01\n\n[project]: https://example.com/project\n",
     'link reference definition followed by an empty list item' =>
