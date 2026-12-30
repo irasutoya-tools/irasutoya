@@ -7,7 +7,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   let(:scan) { [1, 7, 0, 0, 63, 0].pack('C*') }
 
   def define_tables(id = 0)
-    payload = [id, 1, 0x10 | id, 1].pack('CCx16CCx16')
+    define_table(id)
+    define_table(0x10 | id)
+  end
+
+  def define_table(selector)
+    payload = [selector, 1].pack('CCx16')
     buffer = Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:ScanBuffer).new(StringIO.new(payload))
     state.tables.read(buffer, payload.bytesize)
   end
@@ -23,6 +28,49 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     expect(state.scan_seen?).to be(false)
     expect(state.accept_scan?(scan)).to be(true)
     expect(state.scan_seen?).to be(true)
+  end
+
+  it 'rejects empty, zero-component, truncated and oversized scan headers' do
+    expect(state.accept_frame?(0xc9, frame)).to be(true)
+    ['', [0, 0, 63, 0].pack('C*'), scan.chop, scan + "\0", [2, 7, 0, 0, 63, 0].pack('C*')].each do |header|
+      expect(state.accept_scan?(header)).to be(false)
+    end
+    expect(state.scan_seen?).to be(false)
+  end
+
+  it 'checks both table selectors for each component of a sequential scan' do
+    frame = [8, 1, 1, 2, 7, 17, 0, 8, 17, 0].pack('CnnC*')
+    header = [2, 8, 0x01, 7, 0x10, 0, 63, 0].pack('C*')
+    expect(state.accept_frame?(0xc0, frame)).to be(true)
+    define_tables
+    define_table(0x11)
+    expect(state.accept_scan?(header)).to be(false)
+    define_table(1)
+    expect(state.accept_scan?(header)).to be(true)
+  end
+
+  it 'requires a DC table only for the initial progressive DC scan' do
+    expect(state.accept_frame?(0xc2, frame)).to be(true)
+    expect(state.accept_scan?([1, 7, 0, 0, 0, 1].pack('C*'))).to be(false)
+    expect(state.accept_scan?([1, 7, 0, 0, 0, 0x10].pack('C*'))).to be(true)
+  end
+
+  it 'requires only the selected AC table for progressive AC refinement' do
+    expect(state.accept_frame?(0xc2, frame)).to be(true)
+    header = [1, 7, 0x12, 1, 63, 0x10].pack('C*')
+    expect(state.accept_scan?(header)).to be(false)
+    define_table(0x12)
+    expect(state.accept_scan?(header)).to be(true)
+  end
+
+  it 'requires a defined DC table and a zero AC selector for lossless scans' do
+    expect(state.accept_frame?(0xc3, frame)).to be(true)
+    header = [1, 7, 0x30, 1, 0, 0].pack('C*')
+    expect(state.accept_scan?(header)).to be(false)
+    define_table(3)
+    expect(state.accept_scan?(header)).to be(true)
+    header.setbyte(2, 0x31)
+    expect(state.accept_scan?(header)).to be(false)
   end
 
   it 'applies the latest frame limits before recording a scan' do
