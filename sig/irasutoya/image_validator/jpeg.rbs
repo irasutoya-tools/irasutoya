@@ -43,6 +43,7 @@ module Irasutoya
 
       class FrameState
         MAX_INTERLEAVED_BLOCKS: Integer
+        SEQUENTIAL_MARKERS: Array[Integer]
         LOSSLESS_MARKERS: Array[Integer]
 
         attr_reader tables: HuffmanTables
@@ -62,7 +63,7 @@ module Irasutoya
         private def valid_scan_parameters?: (String segment, Integer components) -> bool
         private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
         private def valid_approximation?: (Integer approximation) -> bool
-        private def scan_components_valid?: (String segment, Integer components) -> bool
+        private def accept_scan_components?: (Array[Integer] selectors) -> bool
         private def valid_scan_tables?: (String segment, Integer components) -> bool
         private def valid_table_selectors?: (Integer selectors) -> bool
         private def frame_block_counts: (Integer marker, String segment) -> Hash[Integer, Integer]?

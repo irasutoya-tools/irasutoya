@@ -1106,12 +1106,28 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
-  describe 'JPEG scan block counts without TurboJPEG' do
+  describe 'JPEG scan components without TurboJPEG' do
     let(:jpeg) { File.binread('spec/files/images/pixel.jpeg') }
     let(:frame) { jpeg.index("\xff\xc0".b) }
 
     before do
       allow(described_class.const_get(:Jpeg).const_get(:DECODER)).to receive(:available?).and_return(false)
+    end
+
+    it 'rejects a duplicated baseline scan' do
+      scan = jpeg.index("\xff\xda".b)
+      jpeg.insert(-3, jpeg.byteslice(scan...-2))
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
+    [0xc0, 0xc1, 0xc5, 0xc9, 0xcd].each do |marker|
+      it "rejects overlapping scans in sequential frame #{marker.to_s(16)}" do
+        jpeg.setbyte(frame + 1, marker)
+        scan = jpeg.index("\xff\xda".b)
+        jpeg[scan, 14] = "\xff\xda\x00\x0a\x02\x01\x00\x02\x11\x00\x3f\x00\x11".b +
+                         "\xff\xda\x00\x0a\x02\x02\x11\x03\x11\x00\x3f\x00".b
+        expect(valid_image?(jpeg)).to be(false)
+      end
     end
 
     it 'accepts ten blocks and rejects eleven in an interleaved DCT scan' do
@@ -1534,7 +1550,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     it 'reads the short scans without rereading buffered bytes' do
-      bytes = frame + ((scan_header + "\x11".b) * 10_000) + "\xff\xd9".b
+      short_frame = frame.byteslice(2, 13) + scan_header + "\x11".b
+      bytes = "\xff\xd8".b + tables + (short_frame * 10_000) + "\xff\xd9".b
       file = StringIO.new(bytes)
       bytes_read = 0
       allow(file).to receive(:read).and_wrap_original do |read, *args|
@@ -1549,9 +1566,12 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     [3, 5].each do |header_bytes|
       it "reads a following scan header split after #{header_bytes} bytes" do
-        prefix_size = frame.bytesize - 2 + scan_header.bytesize
+        frame.setbyte(3, 0xc2)
+        dc_scan = scan_header.byteslice(0...-3) + "\x00\x00\x00".b
+        ac_scan = scan_header.byteslice(0...-3) + "\x01\x3f\x00".b
+        prefix_size = frame.bytesize - 2 + dc_scan.bytesize
         data = "\x11".b * ((16 * 1024) - prefix_size - header_bytes)
-        bytes = frame + scan_header + data + scan_header + "\x11\xff\xd9".b
+        bytes = frame + dc_scan + data + ac_scan + "\x11\xff\xd9".b
         expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
       end
     end
