@@ -335,6 +335,18 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(IPSocket).to have_received(:getaddress).with('www.irasutoya.com').twice
   end
 
+  it 'reuses an open proxy connection after a trailing slash is added' do
+    pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1)
+    uri = URI('http://www.irasutoya.com/page')
+    ENV['http_proxy'] = origin
+    pool.request(uri) { |_, reply| reply.read_body }
+    first_socket = requests.pop
+
+    ENV['http_proxy'] = "#{origin}/"
+    pool.request(uri) { |_, reply| reply.read_body }
+    expect(requests.pop).to equal(first_socket)
+  end
+
   it 'uses decoded http_proxy credentials for the HTTPS feed when https_proxy is unset' do
     proxy_url = origin.sub('://', '://proxy%2Buser:p%40ss:word+here@')
     ENV['http_proxy'] = proxy_url
@@ -391,7 +403,8 @@ RSpec.describe 'Illustration HTTP connections' do
     expect(pool.instance_variable_get(:@sessions).values.map(&:size)).to eq([1, 1])
   end
 
-  it 'reuses a pinned connection across hostname case variants until the pinned IP changes' do
+  it 'bypasses the proxy and reuses a pinned connection across hostname case variants until the pinned IP changes' do
+    ENV['http_proxy'] = origin
     pool = Irasutoya.const_get(:HttpSessionPool).new(max_connections: 1)
     port = listener.addr[1]
     uri = URI.parse("http://images.example:#{port}/image.png")
