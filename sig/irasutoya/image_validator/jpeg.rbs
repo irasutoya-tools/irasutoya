@@ -7,13 +7,25 @@ module Irasutoya
       NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
+      class ScanHeader
+        attr_reader component_ids: Array[Integer]
+        attr_reader table_selectors: Array[[Integer, Integer]]
+        attr_reader spectral_start: Integer
+        attr_reader spectral_end: Integer
+        attr_reader approximation_high: Integer
+        attr_reader approximation_low: Integer
+
+        def self.parse: (String segment) -> ScanHeader?
+        def initialize: (String segment, Integer count) -> void
+      end
+
       class HuffmanTables
         @defined: Hash[Integer, bool]
 
         def initialize: () -> void
         def read: (ScanBuffer buffer, Integer remaining) -> String?
-        def available?: (Integer frame, String scan, Integer components) -> bool
-        private def defined_for?: (Integer frame, String scan, Integer selector) -> bool
+        def available?: (Integer frame, ScanHeader scan) -> bool
+        private def defined_for?: (Integer frame, ScanHeader scan, Integer dc_id, Integer ac_id) -> bool
         private def read_huffman_table: (ScanBuffer buffer, Integer selector, Integer available) -> Integer?
         private def valid_dc_symbols?: (ScanBuffer buffer, Integer count) -> bool
       end
@@ -59,12 +71,11 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_scan_parameters?: (String segment, Integer components) -> bool
-        private def valid_progressive_band?: (Integer first, Integer last, Integer components) -> bool
-        private def valid_approximation?: (Integer approximation) -> bool
-        private def scan_components_valid?: (String segment, Integer components) -> bool
-        private def valid_scan_tables?: (String segment, Integer components) -> bool
-        private def valid_table_selectors?: (Integer selectors) -> bool
+        private def valid_scan_parameters?: (ScanHeader scan) -> bool
+        private def valid_progressive_band?: (ScanHeader scan) -> bool
+        private def valid_approximation?: (Integer high, Integer low) -> bool
+        private def scan_components_valid?: (Array[Integer] ids) -> bool
+        private def valid_scan_tables?: (ScanHeader scan) -> bool
         private def frame_block_counts: (Integer marker, String segment) -> Hash[Integer, Integer]?
         private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
         private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
