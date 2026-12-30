@@ -446,6 +446,14 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  { 'gAMA' => [0].pack('N'), 'sRGB' => [4].pack('C'), 'sBIT' => [9, 8, 8].pack('C3') }.each do |type, payload|
+    it "rejects invalid PNG #{type} values and preserves the destination" do
+      body = png.dup.insert(33, png_chunk(type, payload))
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+  end
+
   { 'bKGD' => "\x02", 'hIST' => [1].pack('n') }.each do |type, payload|
     it "rejects #{type} inconsistent with a two-entry palette and preserves the destination" do
       palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)

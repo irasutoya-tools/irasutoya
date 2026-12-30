@@ -10,7 +10,8 @@ module Irasutoya
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_READ_SIZE = 16 * 1024
       PNG_COLOR_CHUNKS = %w[PLTE tRNS bKGD hIST].freeze
-      PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_COLOR_CHUNKS + ['IDAT']).freeze
+      PNG_SAMPLE_CHUNKS = %w[gAMA sRGB sBIT].freeze
+      PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_COLOR_CHUNKS + PNG_SAMPLE_CHUNKS + ['IDAT']).freeze
       PNG_ANIMATION_CHUNKS = %w[acTL fcTL fdAT].freeze
       PNG_COMPRESSED_METADATA_CHUNKS = %w[zTXt iTXt iCCP].freeze
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
@@ -30,7 +31,7 @@ module Irasutoya
         [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
       end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
-      private_constant :PNG_COLOR_CHUNKS, :PNG_FORBIDDEN_TRAILING_CHUNKS
+      private_constant :PNG_COLOR_CHUNKS, :PNG_SAMPLE_CHUNKS, :PNG_FORBIDDEN_TRAILING_CHUNKS
       private_constant :PNG_ANIMATION_CHUNKS, :PNG_COMPRESSED_METADATA_CHUNKS
       private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES, :PNG_READ_SIZE
 
@@ -155,11 +156,33 @@ module Irasutoya
 
         def consume_png_pre_idat_chunk?(file, chunk, ihdr, chunk_sizes, metadata)
           type, length = chunk
+          return png_sample_chunk_valid?(file, type, length, ihdr) if PNG_SAMPLE_CHUNKS.include?(type)
           return png_ancillary_chunk_valid?(file, length, type, metadata) unless PNG_COLOR_CHUNKS.include?(type)
           return false unless png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
 
           chunk_sizes[type] = length
           true
+        end
+
+        def png_sample_chunk_valid?(file, type, length, ihdr)
+          case type
+          when 'gAMA'
+            length == 4 && png_chunk_crc_valid?(file, length, type) { |data| return false if data == "\0" * 4 }
+          when 'sRGB'
+            length == 1 && png_chunk_crc_valid?(file, length, type) { |data| return false if data.ord > 3 }
+          else
+            png_significant_bits_valid?(file, length, ihdr)
+          end
+        end
+
+        def png_significant_bits_valid?(file, length, ihdr)
+          channels = ihdr.indexed? ? 3 : PNG_CHANNELS.fetch(ihdr.color)
+          return false unless length == channels
+
+          maximum = ihdr.indexed? ? 8 : ihdr.depth
+          png_chunk_crc_valid?(file, length, 'sBIT') do |data|
+            return false unless data.each_byte.all? { |bits| bits.between?(1, maximum) }
+          end
         end
 
         def png_color_chunk_valid?(file, type, size, ihdr, chunk_sizes)

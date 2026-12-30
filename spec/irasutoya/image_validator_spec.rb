@@ -190,6 +190,59 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG color metadata' do
+    { 'gAMA' => [0].pack('N'), 'sRGB' => [4].pack('C'), 'sBIT' => [9, 8, 8].pack('C3') }.each do |type, data|
+      it "rejects invalid #{type} values with a valid CRC" do
+        expect(valid_image?(png.dup.insert(33, png_chunk(type, data)))).to be(false)
+      end
+    end
+
+    { 'gAMA' => [[1].pack('N'), [45_455].pack('N')], 'sRGB' => [0.chr, 3.chr] }.each do |type, values|
+      it "accepts valid #{type} values" do
+        values.each { |data| expect(valid_image?(png.dup.insert(33, png_chunk(type, data)))).to be(true) }
+      end
+    end
+
+    { 'gAMA' => [1].pack('N'), 'sRGB' => 0.chr, 'sBIT' => [8, 8, 8].pack('C3') }.each do |type, data|
+      it "rejects incorrect #{type} lengths and CRCs" do
+        [data.chop, data + 1.chr].each do |payload|
+          expect(valid_image?(png.dup.insert(33, png_chunk(type, payload)))).to be(false)
+        end
+        corrupt = png_chunk(type, data)
+        corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
+        expect(valid_image?(png.dup.insert(33, corrupt))).to be(false)
+      end
+
+      it "rejects #{type} after IDAT" do
+        expect(valid_image?(png.dup.insert(70, png_chunk(type, data)))).to be(false)
+      end
+    end
+
+    [[0, 2, 1], [2, 16, 3], [3, 1, 3], [4, 8, 2], [6, 16, 4]].each do |color, depth, channels|
+      context "with PNG color type #{color} at depth #{depth}" do
+        let(:maximum) { color == 3 ? 8 : depth }
+        let(:header) { png_chunk('IHDR', [1, 1, depth, color, 0, 0, 0].pack('NNCCCCC')) }
+        let(:palette) { color == 3 ? png_chunk('PLTE', "\0" * 3) : '' }
+        let(:samples) { color == 3 ? 1 : channels }
+        let(:row_bytes) { ((samples * depth) + 7) / 8 }
+        let(:data) { png_chunk('IDAT', Zlib.deflate("\0" * (1 + row_bytes))) }
+
+        it 'accepts the minimum and maximum significant bit counts' do
+          [1, maximum].each { |bits| expect(valid_bits?(Array.new(channels, bits))).to be(true) }
+        end
+
+        it 'rejects zero and excessive significant bits in the last channel' do
+          [0, maximum + 1].each { |bits| expect(valid_bits?(Array.new(channels - 1, 1) << bits)).to be(false) }
+        end
+
+        def valid_bits?(bits)
+          chunk = png_chunk('sBIT', bits.pack('C*'))
+          valid_image?(png.byteslice(0, 8) + header + chunk + palette + data + png.byteslice(-12, 12))
+        end
+      end
+    end
+  end
+
   describe 'PNG metadata CRCs' do
     let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
     let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }
