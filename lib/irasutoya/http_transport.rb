@@ -364,8 +364,7 @@ module Irasutoya
       raise ArgumentError, 'Expected an HTTP or HTTPS host' unless uri.hostname
 
       # A proxy could resolve the hostname independently of the validated address.
-      proxy = @proxy_decisions.resolve(uri) unless ip_address
-      raise "Unsupported proxy scheme: #{proxy.scheme}" if proxy && proxy.scheme != 'http'
+      proxy = proxy_settings(@proxy_decisions.resolve(uri)) unless ip_address
 
       key = connection_key(uri, proxy, ip_address)
       with_session(key) { |session| session.request(uri, proxy, ip_address, connect_deadline, &) }
@@ -400,8 +399,18 @@ module Irasutoya
 
     private
 
+    def proxy_settings(proxy)
+      return unless proxy
+      raise "Unsupported proxy scheme: #{proxy.scheme}" unless proxy.scheme == 'http'
+
+      user, password = [proxy.user, proxy.password].map do |value|
+        URI.decode_uri_component(value) if value
+      end
+      [proxy.hostname&.downcase, proxy.port, user, password]
+    end
+
     def connection_key(uri, proxy, ip_address)
-      origin = [Process.pid, uri.scheme, uri.hostname&.downcase, uri.port, proxy&.to_s] # : origin
+      origin = [Process.pid, uri.scheme, uri.hostname&.downcase, uri.port, proxy] # : origin
       [origin, ip_address]
     end
 
@@ -586,10 +595,8 @@ module Irasutoya
     end
 
     def build_http(uri, proxy)
-      proxy_user, proxy_password = [proxy&.user, proxy&.password].map do |value|
-        URI.decode_uri_component(value) if value
-      end
-      Net::HTTP.new(uri.hostname, uri.port, proxy&.hostname, proxy&.port, proxy_user, proxy_password).tap do |http|
+      host, port, user, password = proxy
+      Net::HTTP.new(uri.hostname, uri.port, host, port, user, password).tap do |http|
         http.use_ssl = uri.scheme == 'https'
         http.ignore_eof = false
         http.keep_alive_timeout = IDLE_TIMEOUT

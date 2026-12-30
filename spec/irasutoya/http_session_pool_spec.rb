@@ -7,7 +7,7 @@ RSpec.describe 'HTTP session pool' do
   let(:deadline) { Irasutoya.const_get(:FetchDeadlineExceeded) }
   let(:uri) { URI.parse('https://example.com/a') }
   let(:direct_key) { pool.send(:connection_key, uri, nil, nil) }
-  let(:proxy_key) { pool.send(:connection_key, uri, URI.parse('http://proxy.example.com'), nil) }
+  let(:proxy_key) { proxy_connection_key('http://proxy.example.com') }
   let(:workers) { [] }
   let(:waiting) { Queue.new }
   let(:waiters) { pool.instance_variable_get(:@waiters) }
@@ -67,6 +67,38 @@ RSpec.describe 'HTTP session pool' do
 
     release << true
     expect(competing.pop(timeout: 2)).to equal(first_session)
+  end
+
+  it 'waits for and reuses the same session when the proxy gains a trailing slash' do
+    _, held, release = start_request(proxy_key)
+    session = held.pop(timeout: 2)
+    expect(session).to be_a(session_class)
+    allow(session).to receive(:reusable_connection?).and_return(true)
+    expect(session).not_to receive(:close)
+
+    _, competing, _ = start_request(proxy_connection_key('http://proxy.example.com/'))
+    expect(waiting.pop(timeout: 2)).to eq(proxy_key.first)
+    expect(competing).to be_empty
+
+    release << true
+    expect(competing.pop(timeout: 2)).to equal(session)
+  end
+
+  it 'matches normalized proxy hosts, default ports and decoded credentials' do
+    key = proxy_connection_key('http://user:p+ss@proxy.example.com')
+    expect(proxy_connection_key('http://%75ser:p%2Bss@PROXY.example.com:80/path?q=1#fragment')).to eq(key)
+  end
+
+  it 'isolates different proxy hosts, ports, users and passwords' do
+    keys = %w[
+      http://user:pass@proxy.example.com
+      http://user:pass@other.example.com
+      http://user:pass@proxy.example.com:8080
+      http://other:pass@proxy.example.com
+      http://user:other@proxy.example.com
+    ].map { |url| proxy_connection_key(url) }
+
+    expect(keys.uniq.size).to eq(keys.size)
   end
 
   it 'signals only one waiter for each released session on the same origin' do
@@ -163,6 +195,11 @@ RSpec.describe 'HTTP session pool' do
       expect(pool.instance_variable_get(:@sessions).values.sum(&:size)).to be <= limit
       expect((Thread.list - threads).size).to eq(1)
     end
+  end
+
+  def proxy_connection_key(url)
+    proxy = pool.send(:proxy_settings, URI.parse(url))
+    pool.send(:connection_key, uri, proxy, nil)
   end
 
   def start_request(key)
