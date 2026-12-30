@@ -244,7 +244,7 @@ module Irasutoya
 
         def accept_scan?(segment)
           components = segment.getbyte(0).to_i
-          return false unless components.positive? && segment.bytesize == 4 + (2 * components)
+          return false unless components.between?(1, 4) && segment.bytesize == 4 + (2 * components)
 
           return false unless valid_scan_parameters?(segment, components)
           return false unless scan_components_valid?(segment, components)

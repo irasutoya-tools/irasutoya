@@ -98,6 +98,12 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
   context 'with a lossless JPEG' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
 
+    it 'rejects a five-component scan and preserves the destination' do
+      body = File.binread('spec/files/images/pixel-five-component-scan.jpeg')
+      expect_failed_download("Content-Length: #{body.bytesize}", body, IOError,
+                             message: 'Image response body is not a supported image')
+    end
+
     it 'replaces the destination after structural validation without loading TurboJPEG' do
       expect_successful_download(jpeg) do
         expect(jpeg_loader).not_to receive(:available?)

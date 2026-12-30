@@ -1007,6 +1007,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   describe 'lossless JPEG structure' do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
+    let(:five_components) { File.binread('spec/files/images/pixel-five-component-scan.jpeg') }
+
+    it 'rejects five components in a single scan' do
+      expect(valid_image?(five_components)).to be(false)
+    end
+
+    it 'accepts five frame components split between a four-component scan and a single-component scan' do
+      header = five_components.partition("\xff\xda".b).first
+      four = ['ffda000e0401000200030004000100000f'].pack('H*')
+      fifth = ['ffda00080105000100007f'].pack('H*')
+      expect(valid_image?(header + four + fifth + "\xff\xd9".b)).to be(true)
+    end
 
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
