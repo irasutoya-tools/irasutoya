@@ -14,6 +14,30 @@ module Irasutoya
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
       private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
+      class ScanHeader
+        attr_reader :component_ids, :table_selectors, :spectral_start, :spectral_end,
+                    :approximation_high, :approximation_low
+
+        def self.parse(segment)
+          count = segment.getbyte(0).to_i
+          new(segment, count) if count.positive? && segment.bytesize == 4 + (2 * count)
+        end
+
+        def initialize(segment, count)
+          @component_ids = []
+          @table_selectors = []
+          count.times do |index|
+            id, selector = segment.unpack('CC', offset: 1 + (2 * index)) # : [Integer, Integer]
+            @component_ids << id
+            @table_selectors << selector.divmod(16)
+          end
+          @spectral_start = segment.getbyte(-3).to_i
+          @spectral_end = segment.getbyte(-2).to_i
+          @approximation_high, @approximation_low = segment.getbyte(-1).to_i.divmod(16)
+        end
+      end
+      private_constant :ScanHeader
+
       class HuffmanTables
         def initialize
           @defined = {}
@@ -32,22 +56,22 @@ module Irasutoya
           end
         end
 
-        def available?(frame, scan, components)
-          components.times.all? { |index| defined_for?(frame, scan, scan.getbyte(2 + (2 * index)).to_i) }
+        def available?(frame, scan)
+          scan.table_selectors.all? { |dc, ac| defined_for?(frame, scan, dc, ac) }
         end
 
         private
 
-        def defined_for?(frame, scan, selector)
-          dc = @defined.key?(selector >> 4)
-          ac = @defined.key?(0x10 | (selector & 0x0f))
+        def defined_for?(frame, scan, dc_id, ac_id)
+          dc = @defined.key?(dc_id)
+          ac = @defined.key?(0x10 | ac_id)
           case frame
           when 0xc0, 0xc1, 0xc5 then dc && ac
           when 0xc3, 0xc7 then dc
           when 0xc2, 0xc6
-            return ac unless scan.getbyte(-3).to_i.zero?
+            return ac unless scan.spectral_start.zero?
 
-            scan.getbyte(-1).to_i >= 0x10 || dc # DC refinement uses raw bits.
+            scan.approximation_high.positive? || dc # DC refinement uses raw bits.
           else true # Arithmetic coding
           end
         end
@@ -243,61 +267,52 @@ module Irasutoya
         end
 
         def accept_scan?(segment)
-          components = segment.getbyte(0).to_i
-          return false unless components.positive? && segment.bytesize == 4 + (2 * components)
-
-          return false unless valid_scan_parameters?(segment, components)
-          return false unless scan_components_valid?(segment, components)
-          return false unless valid_scan_tables?(segment, components)
+          scan = ScanHeader.parse(segment)
+          return false unless scan && valid_scan_parameters?(scan)
+          return false unless scan_components_valid?(scan.component_ids)
+          return false unless valid_scan_tables?(scan)
 
           @scan_seen = true
         end
 
         private
 
-        def valid_scan_parameters?(segment, components)
+        def valid_scan_parameters?(scan)
           case @frame_marker
           when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
-            segment.end_with?("\x00\x3f\x00".b)
+            scan.spectral_start.zero? && scan.spectral_end == 63 &&
+              scan.approximation_high.zero? && scan.approximation_low.zero?
           when 0xc2, 0xc6, 0xca, 0xce
-            valid_progressive_band?(segment.getbyte(-3).to_i, segment.getbyte(-2).to_i, components) &&
-              valid_approximation?(segment.getbyte(-1).to_i)
+            valid_progressive_band?(scan) && valid_approximation?(scan.approximation_high, scan.approximation_low)
           else
             true
           end
         end
 
-        def valid_progressive_band?(first, last, components)
-          return last.zero? if first.zero?
+        def valid_progressive_band?(scan)
+          return scan.spectral_end.zero? if scan.spectral_start.zero?
 
-          components == 1 && last.between?(first, 63)
+          scan.component_ids.size == 1 && scan.spectral_end.between?(scan.spectral_start, 63)
         end
 
-        def valid_approximation?(approximation)
-          high = approximation >> 4
-          low = approximation & 0x0f
+        def valid_approximation?(high, low)
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
-        def scan_components_valid?(segment, components)
-          selectors = components.times.map { |index| segment.getbyte(1 + (2 * index)).to_i }
-          return false unless selectors.intersection(@block_counts.keys).size == selectors.size
-          return true if LOSSLESS_MARKERS.include?(@frame_marker) || selectors.size == 1
+        def scan_components_valid?(ids)
+          return false unless ids.intersection(@block_counts.keys).size == ids.size
+          return true if LOSSLESS_MARKERS.include?(@frame_marker) || ids.size == 1
 
-          selectors.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
+          ids.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
         end
 
-        def valid_scan_tables?(segment, components)
+        def valid_scan_tables?(scan)
           marker = @frame_marker
-          return false unless marker && @tables.available?(marker, segment, components)
+          return false unless marker && @tables.available?(marker, scan)
 
-          components.times.all? { |index| valid_table_selectors?(segment.getbyte(2 + (2 * index)).to_i) }
-        end
-
-        def valid_table_selectors?(selectors)
-          limit = @frame_marker == 0xc0 ? 1 : 3
-          ac_limit = LOSSLESS_MARKERS.include?(@frame_marker) ? 0 : limit
-          (selectors >> 4) <= limit && (selectors & 0x0f) <= ac_limit
+          limit = marker == 0xc0 ? 1 : 3
+          ac_limit = LOSSLESS_MARKERS.include?(marker) ? 0 : limit
+          scan.table_selectors.all? { |dc, ac| dc <= limit && ac <= ac_limit }
         end
 
         def frame_block_counts(marker, segment)
