@@ -256,6 +256,8 @@ module Irasutoya
         private
 
         def valid_scan_parameters?(segment, components)
+          return segment.getbyte(-3).to_i.between?(1, 7) if @frame_marker == 0xc3
+
           case @frame_marker
           when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
             segment.end_with?("\x00\x3f\x00".b)
@@ -274,8 +276,7 @@ module Irasutoya
         end
 
         def valid_approximation?(approximation)
-          high = approximation >> 4
-          low = approximation & 0x0f
+          high, low = approximation.divmod(16)
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
