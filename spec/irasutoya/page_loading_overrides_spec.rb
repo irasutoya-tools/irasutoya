@@ -4,12 +4,23 @@ RSpec.describe 'Page loading overrides' do
   let(:document) { Object.new }
   let(:detail_url) { 'https://www.irasutoya.com/2026/11/post.html' }
 
+  def simulate_fetch_time
+    stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 10)
+    @now = 0
+    allow(Process).to receive(:clock_gettime).and_call_original
+    allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { @now }
+    allow(Timeout).to receive(:timeout) do |seconds, error, &fetch|
+      deadline = @now + seconds
+      fetch.call.tap { raise error, 'execution expired' if @now >= deadline }
+    end
+  end
+
   shared_examples 'a deadline for the fetch override' do
     it 'raises when the receiver fetch exceeds the page deadline' do
-      stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.05)
+      simulate_fetch_time
       page = Nokogiri::HTML.parse(File.read('spec/files/show.html'))
       allow(receiver).to receive(:fetch_page_and_parse).with(fetch_url) do
-        sleep 0.2
+        @now += 11
         page
       end
 
@@ -114,6 +125,18 @@ RSpec.describe 'Page loading overrides' do
         expect(receiver.search(query: 'cat', page: 2)).to be_empty
       end
 
+      it 'keeps the first result and raises when the next page exceeds its deadline' do
+        simulate_fetch_time
+        allow(receiver).to receive(:fetch_page_and_parse).with(next_url) do
+          @now += 11
+          document
+        end
+
+        results = receiver.each_search_result(query: 'cat')
+        expect(results.next.title).to eq('First link')
+        expect { results.next }.to raise_error(Timeout::Error, 'execution expired')
+      end
+
       it 'enumerates links until the custom parser returns no next href' do
         expect(receiver.each_search_result(query: 'cat').map(&:title)).to eq(['First link', 'Second link'])
       end
@@ -129,15 +152,15 @@ RSpec.describe 'Page loading overrides' do
       include_examples 'a deadline for the fetch override'
 
       it 'gives each page its own deadline and allows pauses between results' do
-        stub_const('Irasutoya::FetchDeadline::DEFAULT_TIMEOUT', 0.5)
+        simulate_fetch_time
         next_url = 'https://www.irasutoya.com/search?q=cat&start=7'
         first_page = Nokogiri::HTML.parse('<a class="blog-pager-older-link" href="?q=cat&start=7">Next</a>')
         allow(receiver).to receive(:fetch_page_and_parse).with(list_url) do
-          sleep 0.3
+          @now += 6
           first_page
         end
         allow(receiver).to receive(:fetch_page_and_parse).with(next_url) do
-          sleep 0.3
+          @now += 6
           document
         end
         allow(receiver).to receive(:parse_list_page).with(document: first_page)
@@ -148,7 +171,7 @@ RSpec.describe 'Page loading overrides' do
         titles = []
         receiver.each_search_result(query: 'cat') do |link|
           titles << link.title
-          sleep 0.6 if titles.one?
+          @now += 11 if titles.one?
         end
 
         expect(titles).to eq(['First link', 'Second link'])
