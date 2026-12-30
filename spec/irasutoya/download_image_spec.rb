@@ -446,6 +446,28 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  context 'with PNG gAMA chunks' do
+    let(:gamma) { png_chunk('gAMA', [45_455].pack('N')) }
+
+    it 'saves a PNG with one gAMA before PLTE and IDAT' do
+      expect_successful_download(png.dup.insert(33, gamma))
+    end
+
+    it 'rejects duplicate gAMA chunks and preserves the destination' do
+      expect_invalid_png_download(png.dup.insert(33, gamma * 2))
+    end
+
+    it 'rejects a truncated gAMA payload with a valid CRC and preserves the destination' do
+      expect_invalid_png_download(png.dup.insert(33, png_chunk('gAMA', "\0" * 3)))
+    end
+
+    { 'PLTE' => 48, 'IDAT' => 70 }.each do |chunk, offset|
+      it "rejects gAMA after #{chunk} and preserves the destination" do
+        expect_invalid_png_download(png.dup.insert(offset, gamma))
+      end
+    end
+  end
+
   { 'bKGD' => "\x02", 'hIST' => [1].pack('n') }.each do |type, payload|
     it "rejects #{type} inconsistent with a two-entry palette and preserves the destination" do
       palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)

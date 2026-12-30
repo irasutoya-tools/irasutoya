@@ -27,6 +27,7 @@ module Irasutoya
       private def self.png_pass_filters_valid?: (String decoded, Integer pass_start, Integer pass_end, Integer stride) -> bool
       private def self.png_filter_batch_valid?: (String decoded, Integer first_filter, Integer last_byte, Integer stride, Regexp pattern) -> bool
       private def self.read_png_first_idat: (PngChunkReader file, PngHeader ihdr, PngMetadata metadata) -> [Integer, Integer?]?
+      private def self.png_color_order_valid?: (String type, Hash[String, Integer] chunk_sizes) -> bool
       private def self.png_background_index_valid?: (PngChunkReader file, Integer? entries) -> bool
       private def self.png_color_size_valid?: (String type, Integer size, PngHeader ihdr, Integer? entries) -> bool
       private def self.consume_png_pre_idat_chunk?: (PngChunkReader file, [String, Integer] chunk, PngHeader ihdr, Hash[String, Integer] chunk_sizes, PngMetadata metadata) -> bool

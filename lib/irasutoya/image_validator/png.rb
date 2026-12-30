@@ -9,7 +9,7 @@ module Irasutoya
       MAX_PNG_SCANLINE_BYTES = 80 * 1024 * 1024
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_READ_SIZE = 16 * 1024
-      PNG_COLOR_CHUNKS = %w[PLTE tRNS bKGD hIST].freeze
+      PNG_COLOR_CHUNKS = %w[gAMA PLTE tRNS bKGD hIST].freeze
       PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_COLOR_CHUNKS + ['IDAT']).freeze
       PNG_ANIMATION_CHUNKS = %w[acTL fcTL fdAT].freeze
       PNG_COMPRESSED_METADATA_CHUNKS = %w[zTXt iTXt iCCP].freeze
@@ -163,14 +163,21 @@ module Irasutoya
         end
 
         def png_color_chunk_valid?(file, type, size, ihdr, chunk_sizes)
-          out_of_order = type == 'PLTE' ? !chunk_sizes.empty? : chunk_sizes.key?(type)
-          return false if out_of_order
+          return false unless png_color_order_valid?(type, chunk_sizes)
 
           entries = chunk_sizes['PLTE']&.div(3)
           return false unless png_color_size_valid?(type, size, ihdr, entries)
           return png_chunk_crc_valid?(file, size, type) unless type == 'bKGD' && ihdr.indexed?
 
           png_background_index_valid?(file, entries)
+        end
+
+        def png_color_order_valid?(type, chunk_sizes)
+          return false if chunk_sizes.key?(type)
+          return !chunk_sizes.key?('PLTE') if type == 'gAMA'
+          return chunk_sizes.except('gAMA').empty? if type == 'PLTE'
+
+          true
         end
 
         def png_background_index_valid?(file, entries)
@@ -181,6 +188,7 @@ module Irasutoya
 
         def png_color_size_valid?(type, size, ihdr, entries)
           case type
+          when 'gAMA' then size == 4
           when 'PLTE' then png_palette_size_valid?(size, ihdr)
           when 'tRNS' then png_transparency_size_valid?(size, ihdr, entries)
           when 'hIST' then !entries.nil? && size == entries * 2
