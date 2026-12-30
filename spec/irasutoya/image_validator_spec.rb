@@ -222,6 +222,18 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(allocations).to be < 20_000
     end
 
+    it 'parses small iTXt chunks without allocating iterators for each header' do
+      bytes = image_with_metadata(png_chunk('iTXt', "A\0\0\0\0\0") * 10_000)
+      file = StringIO.new(bytes)
+
+      before = GC.stat(:total_allocated_objects)
+      valid = described_class.valid?(file, bytes.bytesize)
+      allocations = GC.stat(:total_allocated_objects) - before
+
+      expect(valid).to be(true)
+      expect(allocations).to be < 80_000
+    end
+
     it 'checks small ancillary chunks at every header, payload and CRC split' do
       chunk = png_chunk('tEXt', "A\0value")
       corrupt = chunk.dup
