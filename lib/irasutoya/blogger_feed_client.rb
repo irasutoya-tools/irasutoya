@@ -27,7 +27,7 @@ module Irasutoya
       def jsonp_payload(body)
         return body if body.lstrip.start_with?('{', '[')
 
-        payload = body[/\A\s*[\w$.]+\s*\((.+)\)\s*;?\s*\z/m, 1]
+        payload = body[/\A\s*[\w$.]+\s*\((.+)\)\s*(?:;\s*)?\z/m, 1]
         return payload if payload
 
         raise TypeError, 'no implicit conversion of nil into String'

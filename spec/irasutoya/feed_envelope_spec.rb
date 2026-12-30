@@ -32,10 +32,18 @@ RSpec.describe Irasutoya::Irasuto, 'Blogger feed envelope' do
     end
   end
 
+  it 'rejects trailing content after a long run of whitespace' do
+    body = "callback({})#{' ' * 32_768}x"
+    allow(Irasutoya::ResponseFetcher).to receive(:get).with(/alt=json-in-script\z/, **request_options)
+                                                      .and_return([body, nil])
+
+    expect { described_class.random }.to raise_error(TypeError, 'no implicit conversion of nil into String')
+  end
+
   it 'rejects an array-wrapped count without caching it' do
-    body = 'callback([{"feed":{"openSearch$totalResults":{"$t":"2"}}}]);'
+    body = 'callback([{"feed":{"openSearch$totalResults":{"$t":"2"}}}])'
     expect(Irasutoya::ResponseFetcher).to receive(:get).with(/alt=json-in-script\z/, **request_options)
-                                                       .twice.and_return([body, nil])
+                                                       .twice.and_return(["#{body} ;\n", nil], ["#{body}\n", nil])
     expect(Random).not_to receive(:rand)
 
     2.times { expect { described_class.random }.to raise_error(TypeError, error_message) }
