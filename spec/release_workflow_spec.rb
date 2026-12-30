@@ -59,10 +59,13 @@ RSpec.describe 'Release workflow' do
 
     with_proposed_release('', version: '2.0.5') do |directory|
       File.write(File.join(directory, 'Gemfile'), 'gemspec')
-      File.write(File.join(directory, 'Gemfile.lock'), "PATH\n  remote: .\n  specs:\n    irasutoya (2.0.4)\n")
-      output, status = run_step(check, directory)
-      expect(status).not_to be_success
-      expect(output).to include('Gemfile.lock must list irasutoya at version 2.0.5')
+      [[], %w[2.0.4], %w[2.0.5 2.0.6]].each do |versions|
+        specs = versions.map { |version| "    irasutoya (#{version})\n" }.join
+        File.write(File.join(directory, 'Gemfile.lock'), "PATH\n  remote: .\n  specs:\n#{specs}")
+        output, status = run_step(check, directory)
+        expect(status).not_to be_success
+        expect(output).to include('Gemfile.lock must list irasutoya at version 2.0.5')
+      end
     end
   end
 
