@@ -83,7 +83,8 @@ module Irasutoya
     def self.inflate_chunk: (Zlib::Inflate, String) { (String) -> void } -> void
   end
 
-  type origin = [Integer, String?, String?, Integer?, String?]
+  type proxy_connection = [String?, Integer?, String?, String?]
+  type origin = [Integer, String?, String?, Integer?, proxy_connection?]
   type connection_key = [origin, String?]
 
   class SessionWaiters
@@ -135,7 +136,8 @@ module Irasutoya
 
     private
 
-    def connection_key: (URI::HTTP, URI::Generic?, String?) -> connection_key
+    def proxy_settings: (URI::Generic?) -> proxy_connection?
+    def connection_key: (URI::HTTP, proxy_connection?, String?) -> connection_key
     def connection_limit: (Integer) -> Integer
     def with_session: [Result] (connection_key) { (HttpSession) -> Result } -> Result
     def acquire_session: (connection_key) -> HttpSession
@@ -167,14 +169,14 @@ module Irasutoya
     @http: untyped
 
     def reusable_connection?: () -> bool
-    def request: (URI::HTTP, URI::Generic?, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
+    def request: (URI::HTTP, proxy_connection?, String?, ?Float?) { (Net::HTTP, Net::HTTPResponse) -> untyped } -> Net::HTTPResponse
     def close: () -> void
     def close_inherited_connection: () -> void
 
     private
 
-    def session_for: (untyped, untyped, String?, Float?) -> untyped
-    def build_http: (untyped, untyped) -> Net::HTTP
+    def session_for: (untyped, proxy_connection?, String?, Float?) -> untyped
+    def build_http: (untyped, proxy_connection?) -> Net::HTTP
   end
 
   HTTP_TRANSPORT: HttpSessionPool
