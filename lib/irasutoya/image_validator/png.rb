@@ -524,10 +524,13 @@ module Irasutoya
         private
 
         def start_header(buffer)
-          buffer.each_byte.with_index do |byte, index|
+          offset = 0
+          while (byte = buffer.getbyte(offset))
             consume_field(byte)
             break if @invalid
-            return index + 1 if @field == :text
+
+            offset += 1
+            return offset if @field == :text
           end
           nil
         end
