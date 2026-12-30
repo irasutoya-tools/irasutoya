@@ -8,6 +8,15 @@ RSpec.describe Irasutoya::Category do # rubocop:disable Metrics/BlockLength
       expect(described_class.from_href(page_url, "/search/label/\xFF")).to be_nil
     end
 
+    %w[UTF-16LE UTF-16BE].each do |encoding|
+      it "returns nil for a valid #{encoding} href" do
+        href = '/search/label/cat'.encode(encoding)
+
+        expect(href).to be_valid_encoding
+        expect(described_class.from_href(page_url, href)).to be_nil
+      end
+    end
+
     it 'returns nil for a label that decodes to invalid UTF-8' do
       expect(described_class.from_href(page_url, '/search/label/%FF')).to be_nil
     end
