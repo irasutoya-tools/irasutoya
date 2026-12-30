@@ -4,8 +4,8 @@ require 'bundler'
 
 gemspec = Gem::Specification.load('irasutoya.gemspec')
 lockfile = Bundler::LockfileParser.new(File.read('Gemfile.lock'))
-locked = lockfile.specs.find { |spec| spec.name == gemspec.name }&.version
+versions = lockfile.specs.filter_map { |spec| spec.version.to_s if spec.name == gemspec.name }.uniq
 
-unless locked.to_s == gemspec.version.to_s
-  abort "Gemfile.lock must list #{gemspec.name} at version #{gemspec.version}. Run `bundle lock` and commit the result."
+unless versions == [gemspec.version.to_s]
+  abort "Gemfile.lock must list #{gemspec.name} at version #{gemspec.version} only. Run `bundle lock` and commit it."
 end
