@@ -61,18 +61,9 @@ module Irasutoya
           case label
           when 0xf9 then !pending_control && gif_graphic_control_valid?(file)
           when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
-          when 0x01 then gif_plain_text_header_valid?(file, global_entries) && file.sub_blocks_valid?
+          when 0x01 then file.plain_text_header_valid?(global_entries) && file.sub_blocks_valid?
           else file.sub_blocks_valid?
           end
-        end
-
-        def gif_plain_text_header_valid?(file, global_entries)
-          return false unless file.getbyte == 12
-
-          header = file.read(12)
-          return false unless header
-
-          global_entries.zero? || (header.getbyte(10).to_i < global_entries && header.getbyte(11).to_i < global_entries)
         end
 
         def gif_graphic_control_valid?(file)
@@ -141,6 +132,13 @@ module Irasutoya
           return unless skip?(size)
 
           @buffer.byteslice(@offset - size, size)
+        end
+
+        def plain_text_header_valid?(global_entries)
+          return false unless getbyte == 12 && skip?(12)
+
+          global_entries.zero? || (@buffer.getbyte(@offset - 2).to_i < global_entries &&
+                                   @buffer.getbyte(@offset - 1).to_i < global_entries)
         end
 
         def sub_blocks_valid?(validator = nil)
