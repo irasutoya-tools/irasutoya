@@ -1510,6 +1510,33 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(scan).to be_eof
     end
 
+    it 'batches alternating DRI segments with fill bytes across chunks' do
+      intervals = ([0xffdd, 4, 0].pack('nnn') + "\xff".b + [0xffdd, 4, 10].pack('nnn')) * 5000
+      bytes = frame + intervals + scan_header + "\x11\xff\xd0\x11\xff\xd9".b
+      allow(jpeg).to receive(:marker_after_restart_interval).and_call_original
+
+      expect(valid_jpeg_structure?(StringIO.new(bytes))).to be(true)
+      expect(jpeg).to have_received(:marker_after_restart_interval).at_most(8).times
+    end
+
+    it 'applies the last DRI in each run to its following scan' do
+      enabled = [0xffdd, 4, 0, 0xffdd, 4, 1].pack('n*')
+      disabled = [0xffdd, 4, 1, 0xffdd, 4, 0].pack('n*')
+      restart = "\x11\xff\xd0\x11".b
+      prefix = frame + enabled + scan_header + restart + disabled + scan_header
+
+      expect(valid_jpeg_structure?(StringIO.new(prefix + "\x11\xff\xd9".b))).to be(true)
+      expect(valid_jpeg_structure?(StringIO.new(prefix + restart + "\xff\xd9".b))).to be(false)
+    end
+
+    it 'rejects invalid lengths and truncated intervals after a DRI run' do
+      prefix = frame + scan_header + "\x11".b + ([0xffdd, 4, 1].pack('nnn') * 3)
+      [2, 3, 5].each do |length|
+        expect(valid_jpeg_structure?(StringIO.new(prefix + [0xffdd, length, 1, 0xffd9].pack('n*')))).to be(false)
+      end
+      expect(valid_jpeg_structure?(StringIO.new(prefix + "\xff\xdd\x00\x04\x01".b))).to be(false)
+    end
+
     it 'reads a big-endian DRI interval split across chunks' do
       prefix = "\xff".b * ((16 * 1024) - 5)
       buffer = scan_buffer(StringIO.new(prefix + [0xffdd, 4, 0x1234, 0xffd9].pack('nnnn')))
