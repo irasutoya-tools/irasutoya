@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'cgi'
 require 'date'
 require_relative 'release_version'
 
@@ -17,6 +18,10 @@ HTML_ATTRIBUTE = /
 HTML_TAG = %r{<([A-Za-z][A-Za-z0-9-]*)(?:#{HTML_ATTRIBUTE})*[ \t\r\n]*/?>|</[A-Za-z][A-Za-z0-9-]*[ \t\r\n]*>}
 HTML_TAG_LINE = /\A(?:#{HTML_TAG})[ \t]*\z/
 HTML_CONTAINER_MARKUP = /<!--(?:.*?-->|.*\z)|#{HTML_TAG}/m
+HTML_WHITESPACE_ENTITY = /
+  &(?:emsp13|emsp14|emsp|ensp|hairsp|MediumSpace|nbsp|NewLine|NonBreakingSpace|
+      numsp|puncsp|Tab|ThickSpace|thinsp|ThinSpace|VeryThinSpace);
+/x
 HTML_RENDERED_ELEMENTS = %w[audio br canvas embed hr iframe img input meter progress select svg video wbr].freeze
 HTML_PRE_END = %r{</pre>}i
 HTML_BLOCK_BLANK_LINE = /\A[ \t]*\r?\n?\z/
@@ -377,7 +382,7 @@ def release_notes_in_block?(block)
     offset += line.text.length
     return true if line.kind == :code_content
     next if line.kind
-    next if line_start < definition_end || line.text.strip.empty? || THEMATIC_BREAK.match?(line.text)
+    next if line_start < definition_end || !line.text.match?(/[^[:space:]]/) || THEMATIC_BREAK.match?(line.text)
 
     definition = LINK_REFERENCE_DEFINITION.match(markdown, line_start)
     definition_end = definition.end(0) if definition
@@ -391,7 +396,7 @@ def visible_html?(html)
     tag = Regexp.last_match(1)
     tag && HTML_RENDERED_ELEMENTS.include?(tag.downcase) ? markup : ''
   end
-  !content.strip.empty?
+  CGI.unescapeHTML(content.gsub(HTML_WHITESPACE_ENTITY, ' ')).match?(/[^[:space:]]/)
 end
 
 version = Gem::Specification.load('irasutoya.gemspec').version.to_s
