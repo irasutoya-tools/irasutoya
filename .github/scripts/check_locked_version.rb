@@ -5,8 +5,10 @@ require 'bundler'
 gemspec = Gem::Specification.load('irasutoya.gemspec')
 lockfile = Bundler::LockfileParser.new(File.read('Gemfile.lock'))
 specs = lockfile.specs.select { |spec| spec.name == gemspec.name }
-local = specs.all? do |spec|
-  spec.source.instance_of?(Bundler::Source::Path) && spec.source.path.expand_path == Pathname.pwd
+# Bundler deduplicates specs by full name but retains the gem names for each source.
+sources = lockfile.sources.select { |source| source.dependency_names&.include?(gemspec.name) }
+local = sources.any? && sources.all? do |source|
+  source.instance_of?(Bundler::Source::Path) && source.path.expand_path == Pathname.pwd
 end
 
 unless local && specs.map { |spec| spec.version.to_s }.uniq == [gemspec.version.to_s]

@@ -69,15 +69,22 @@ RSpec.describe 'Release workflow' do
     end
   end
 
-  it 'rejects a matching version from a registry or another directory' do
-    check = ci.dig('jobs', 'lint', 'steps').find { |step| step['name'] == 'Verify locked gem version' }
-    with_proposed_release('') do |directory|
-      File.write(File.join(directory, 'Gemfile'), 'gemspec')
-      ["GEM\n  remote: https://rubygems.org/", "PATH\n  remote: vendor/irasutoya"].each do |source|
-        File.write(File.join(directory, 'Gemfile.lock'), "#{source}\n  specs:\n    irasutoya (2.0.5)\n")
-        output, status = run_step(check, directory)
-        expect(status).not_to be_success
-        expect(output).to include('from the repository root')
+  {
+    'a registry' => "GEM\n  remote: https://rubygems.org/",
+    'another directory' => "PATH\n  remote: vendor/irasutoya"
+  }.each do |kind, source|
+    it "rejects a matching version from #{kind} even when the repository root also lists it" do
+      check = ci.dig('jobs', 'lint', 'steps').find { |step| step['name'] == 'Verify locked gem version' }
+      with_proposed_release('') do |directory|
+        File.write(File.join(directory, 'Gemfile'), 'gemspec')
+        root = "PATH\n  remote: ."
+        [[source], [source, root], [root, source]].each do |sources|
+          lockfile = sources.map { |entry| "#{entry}\n  specs:\n    irasutoya (2.0.5)\n" }.join("\n")
+          File.write(File.join(directory, 'Gemfile.lock'), lockfile)
+          output, status = run_step(check, directory)
+          expect(status).not_to be_success
+          expect(output).to include('from the repository root')
+        end
       end
     end
   end
