@@ -725,16 +725,21 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(header + frame + 'x')).to be(false)
     end
 
-    it 'skips application headers without allocating a string per extension' do
-      bytes = header + ("\x21\xff\x0bEXAMPLE1001\x01a\x00".b * 10_000) + frame
-      file = StringIO.new(bytes)
+    {
+      'application' => "\x21\xff\x0bEXAMPLE1001\x01a\x00".b,
+      'plain text' => "\x21\x01\x0c" + [0, 0, 1, 1, 1, 1, 0, 1].pack('v4C4') + "\x01A\x00"
+    }.each do |name, extension|
+      it "validates #{name} headers without allocating a string per extension" do
+        bytes = header + (extension * 10_000) + frame
+        file = StringIO.new(bytes)
 
-      before = GC.stat(:total_allocated_objects)
-      valid = described_class.valid?(file, bytes.bytesize)
-      allocations = GC.stat(:total_allocated_objects) - before
+        before = GC.stat(:total_allocated_objects)
+        valid = described_class.valid?(file, bytes.bytesize)
+        allocations = GC.stat(:total_allocated_objects) - before
 
-      expect(valid).to be(true)
-      expect(allocations).to be < 5_000
+        expect(valid).to be(true)
+        expect(allocations).to be < 5_000
+      end
     end
 
     # Leave room for the comment terminator, extension introducer, label, size and two header bytes.

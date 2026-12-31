@@ -7,7 +7,6 @@ module Irasutoya
       private def self.gif_blocks_valid?: (BlockBuffer file, Integer width, Integer height, Integer global_entries) -> bool
       private def self.next_gif_block: (BlockBuffer file, Integer global_entries) -> Integer?
       private def self.gif_extension_valid?: (BlockBuffer file, Integer? label, bool pending_control, Integer global_entries) -> bool
-      private def self.gif_plain_text_header_valid?: (BlockBuffer file, Integer global_entries) -> bool
       private def self.gif_graphic_control_valid?: (BlockBuffer file) -> bool
       private def self.gif_fixed_header_valid?: (BlockBuffer file, Integer size) -> bool
       private def self.gif_image_valid?: (BlockBuffer file, Integer screen_width, Integer screen_height, Integer global_entries, AnimationBudget budget) -> bool
@@ -23,6 +22,7 @@ module Irasutoya
         def initialize: (image_io file) -> void
         def getbyte: () -> Integer?
         def read: (Integer size) -> String?
+        def plain_text_header_valid?: (Integer global_entries) -> bool
         def sub_blocks_valid?: (?GifLzwValidator? validator) -> bool
         def skip?: (Integer size) -> bool
         def block_marker: () -> Integer?
