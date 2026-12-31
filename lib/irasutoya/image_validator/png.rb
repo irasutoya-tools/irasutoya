@@ -168,9 +168,18 @@ module Irasutoya
 
           entries = chunk_sizes['PLTE']&.div(3)
           return false unless png_color_size_valid?(type, size, ihdr, entries)
-          return png_chunk_crc_valid?(file, size, type) unless type == 'bKGD' && ihdr.indexed?
 
-          png_background_index_valid?(file, entries)
+          png_color_payload_valid?(file, type, size, ihdr, entries)
+        end
+
+        def png_color_payload_valid?(file, type, size, ihdr, entries)
+          return png_background_index_valid?(file, entries) if type == 'bKGD' && ihdr.indexed?
+          return png_chunk_crc_valid?(file, size, type) if ihdr.indexed? || !%w[tRNS bKGD].include?(type)
+
+          png_chunk_crc_valid?(file, size, type) do |data|
+            samples = data.unpack('n*') # : Array[Integer]
+            return false if samples.any? { |sample| sample >= (1 << ihdr.depth) }
+          end
         end
 
         def png_background_index_valid?(file, entries)

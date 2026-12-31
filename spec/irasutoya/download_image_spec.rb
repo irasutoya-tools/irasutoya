@@ -446,6 +446,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  %w[tRNS bKGD].each do |type|
+    it "rejects an out-of-range grayscale #{type} sample and preserves the destination" do
+      ihdr = png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC'))
+      idat = png_chunk('IDAT', Zlib.deflate("\0\0"))
+      body = png.byteslice(0, 8) + ihdr + png_chunk(type, [256].pack('n')) + idat + png.byteslice(-12, 12)
+      expect_invalid_png_download(body)
+    end
+  end
+
   { 'bKGD' => "\x02", 'hIST' => [1].pack('n') }.each do |type, payload|
     it "rejects #{type} inconsistent with a two-entry palette and preserves the destination" do
       palette = png_chunk('PLTE', "\x00\x00\x00\xff\xff\xff".b)
