@@ -4,7 +4,6 @@ module Irasutoya
       SCAN_MARKER: Regexp
       SCAN_MARKER_WITH_RESTARTS: Regexp
       RESTART_MARKERS: Regexp
-      NON_FRAME_MARKERS: Array[Integer]
       DECODER: NativeDecoder
 
       class ScanHeader
@@ -19,13 +18,29 @@ module Irasutoya
         def initialize: (String segment, Integer count) -> void
       end
 
+      class FrameMode
+        @baseline: bool
+        @arithmetic: bool
+        @differential: bool
+
+        attr_reader process: :sequential | :progressive | :lossless
+
+        def self.frame_marker?: (Integer marker) -> bool
+        def initialize: (Integer marker) -> void
+        def lossless?: () -> bool
+        def decodable?: () -> bool
+        def scalable?: () -> bool
+        def valid_precision?: (Integer precision) -> bool
+        def valid_selectors?: (Integer dc_id, Integer ac_id) -> bool
+        def required_huffman_tables: (ScanHeader scan) -> (:none | :both | :dc | :ac)
+      end
+
       class HuffmanTables
         @defined: Hash[Integer, bool]
 
         def initialize: () -> void
         def read: (ScanBuffer buffer, Integer remaining) -> String?
-        def available?: (Integer frame, ScanHeader scan) -> bool
-        private def defined_for?: (Integer frame, ScanHeader scan, Integer dc_id, Integer ac_id) -> bool
+        def available?: (FrameMode mode, ScanHeader scan) -> bool
         private def read_huffman_table: (ScanBuffer buffer, Integer selector, Integer available) -> Integer?
         private def valid_dc_symbols?: (ScanBuffer buffer, Integer count) -> bool
       end
@@ -55,12 +70,11 @@ module Irasutoya
 
       class FrameState
         MAX_INTERLEAVED_BLOCKS: Integer
-        LOSSLESS_MARKERS: Array[Integer]
 
         attr_reader tables: HuffmanTables
         @block_counts: Hash[Integer, Integer]
-        @frame_marker: Integer?
-        @first_marker: Integer?
+        @mode: FrameMode?
+        @first_mode: FrameMode?
         @first_precision: Integer?
         @scan_seen: bool
         attr_accessor restart_interval: Integer
@@ -71,14 +85,13 @@ module Irasutoya
         def scalable?: () -> bool
         def accept_frame?: (Integer marker, String segment) -> bool
         def accept_scan?: (String segment) -> bool
-        private def valid_scan_parameters?: (ScanHeader scan) -> bool
+        private def valid_scan_parameters?: (FrameMode mode, ScanHeader scan) -> bool
         private def valid_progressive_band?: (ScanHeader scan) -> bool
         private def valid_approximation?: (Integer high, Integer low) -> bool
-        private def scan_components_valid?: (Array[Integer] ids) -> bool
-        private def valid_scan_tables?: (ScanHeader scan) -> bool
-        private def frame_block_counts: (Integer marker, String segment) -> Hash[Integer, Integer]?
-        private def jpeg_frame_valid?: (Integer marker, String segment) -> bool
-        private def jpeg_precision_valid?: (Integer marker, Integer precision) -> bool
+        private def scan_components_valid?: (FrameMode mode, Array[Integer] ids) -> bool
+        private def valid_scan_tables?: (FrameMode mode, ScanHeader scan) -> bool
+        private def frame_block_counts: (FrameMode mode, String segment) -> Hash[Integer, Integer]?
+        private def jpeg_frame_valid?: (FrameMode mode, String segment) -> bool
       end
 
       def self.matches?: (String header) -> bool
@@ -91,7 +104,6 @@ module Irasutoya
       private def self.read_jpeg_payload: (ScanBuffer buffer, FrameState state, Integer marker, Integer size) -> String?
       private def self.read_quantization_tables: (ScanBuffer buffer, Integer remaining) -> String?
       private def self.quantization_table_size: (Integer? header) -> Integer?
-      private def self.jpeg_frame_marker?: (Integer marker) -> bool
     end
   end
 end

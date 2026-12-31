@@ -10,9 +10,8 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
-      NON_FRAME_MARKERS = [0xc4, 0xc8, 0xcc].freeze
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
-      private_constant :DECODER, :NON_FRAME_MARKERS, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
+      private_constant :DECODER, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
       class ScanHeader
         attr_reader :component_ids, :table_selectors, :spectral_start, :spectral_end,
@@ -38,6 +37,61 @@ module Irasutoya
       end
       private_constant :ScanHeader
 
+      class FrameMode
+        # SOF bits 3 and 2 indicate arithmetic and differential coding.
+        # The low two bits select the process, with zero reserved for baseline SOF0.
+        def self.frame_marker?(marker)
+          marker == 0xc0 || (marker.between?(0xc1, 0xcf) && marker.anybits?(3))
+        end
+
+        def initialize(marker)
+          @baseline = marker == 0xc0
+          @arithmetic = marker.anybits?(8)
+          @differential = marker.anybits?(4)
+          @process = case marker & 3
+                     when 2 then :progressive
+                     when 3 then :lossless
+                     else :sequential
+                     end
+        end
+
+        attr_reader :process
+
+        def lossless?
+          @process == :lossless
+        end
+
+        def decodable?
+          !@differential && !lossless?
+        end
+
+        def scalable?
+          decodable? && !@arithmetic
+        end
+
+        def valid_precision?(precision)
+          return precision == 8 if @baseline
+          return precision.between?(2, 16) if lossless?
+
+          [8, 12].include?(precision)
+        end
+
+        def valid_selectors?(dc_id, ac_id)
+          limit = @baseline ? 1 : 3
+          dc_id <= limit && ac_id <= (lossless? ? 0 : limit)
+        end
+
+        def required_huffman_tables(scan)
+          return :none if @arithmetic
+          return :both if @process == :sequential
+          return :dc if lossless?
+          return :ac unless scan.spectral_start.zero?
+
+          scan.approximation_high.positive? ? :none : :dc # DC refinement uses raw bits.
+        end
+      end
+      private_constant :FrameMode
+
       class HuffmanTables
         def initialize
           @defined = {}
@@ -56,25 +110,20 @@ module Irasutoya
           end
         end
 
-        def available?(frame, scan)
-          scan.table_selectors.all? { |dc, ac| defined_for?(frame, scan, dc, ac) }
+        def available?(mode, scan)
+          required = mode.required_huffman_tables(scan)
+          return true if required == :none
+
+          scan.table_selectors.all? do |dc, ac|
+            case required
+            when :dc then @defined.key?(dc)
+            when :ac then @defined.key?(0x10 | ac)
+            else @defined.key?(dc) && @defined.key?(0x10 | ac)
+            end
+          end
         end
 
         private
-
-        def defined_for?(frame, scan, dc_id, ac_id)
-          dc = @defined.key?(dc_id)
-          ac = @defined.key?(0x10 | ac_id)
-          case frame
-          when 0xc0, 0xc1, 0xc5 then dc && ac
-          when 0xc3, 0xc7 then dc
-          when 0xc2, 0xc6
-            return ac unless scan.spectral_start.zero?
-
-            scan.approximation_high.positive? || dc # DC refinement uses raw bits.
-          else true # Arithmetic coding
-          end
-        end
 
         def read_huffman_table(buffer, selector, available)
           dc = (0x00..0x03).cover?(selector)
@@ -225,7 +274,6 @@ module Irasutoya
 
       class FrameState
         MAX_INTERLEAVED_BLOCKS = 10
-        LOSSLESS_MARKERS = [0xc3, 0xc7, 0xcb, 0xcf].freeze
 
         attr_reader :tables
         attr_accessor :restart_interval
@@ -233,9 +281,9 @@ module Irasutoya
         def initialize
           @restart_interval = 0
           @block_counts = {}
-          @frame_marker = nil
+          @mode = nil
           @tables = HuffmanTables.new
-          @first_marker = nil
+          @first_mode = nil
           @first_precision = nil
           @scan_seen = false
         end
@@ -245,44 +293,46 @@ module Irasutoya
         end
 
         def decodable?
-          @first_precision == 8 && [0xc0, 0xc1, 0xc2, 0xc9, 0xca].include?(@first_marker)
+          @first_precision == 8 && @first_mode&.decodable? == true
         end
 
         def scalable?
-          [0xc0, 0xc1, 0xc2].include?(@first_marker)
+          @first_mode&.scalable? == true
         end
 
         def accept_frame?(marker, segment)
           return false unless @block_counts.empty? || @scan_seen
-          return false unless jpeg_frame_valid?(marker, segment)
 
-          return false unless (counts = frame_block_counts(marker, segment))
+          mode = FrameMode.new(marker)
+          return false unless jpeg_frame_valid?(mode, segment)
+          return false unless (counts = frame_block_counts(mode, segment))
 
           @block_counts = counts
-          @frame_marker = marker
+          @mode = mode
           @scan_seen = false
-          @first_marker ||= marker
+          @first_mode ||= mode
           @first_precision ||= segment.getbyte(0).to_i
           true
         end
 
         def accept_scan?(segment)
+          mode = @mode
           scan = ScanHeader.parse(segment)
-          return false unless scan && valid_scan_parameters?(scan)
-          return false unless scan_components_valid?(scan.component_ids)
-          return false unless valid_scan_tables?(scan)
+          return false unless mode && scan && valid_scan_parameters?(mode, scan)
+          return false unless scan_components_valid?(mode, scan.component_ids)
+          return false unless valid_scan_tables?(mode, scan)
 
           @scan_seen = true
         end
 
         private
 
-        def valid_scan_parameters?(scan)
-          case @frame_marker
-          when 0xc0, 0xc1, 0xc5, 0xc9, 0xcd
+        def valid_scan_parameters?(mode, scan)
+          case mode.process
+          when :sequential
             scan.spectral_start.zero? && scan.spectral_end == 63 &&
               scan.approximation_high.zero? && scan.approximation_low.zero?
-          when 0xc2, 0xc6, 0xca, 0xce
+          when :progressive
             valid_progressive_band?(scan) && valid_approximation?(scan.approximation_high, scan.approximation_low)
           else
             true
@@ -299,48 +349,38 @@ module Irasutoya
           high <= 13 && low <= 13 && (high.zero? || high == low + 1)
         end
 
-        def scan_components_valid?(ids)
+        def scan_components_valid?(mode, ids)
           return false unless ids.intersection(@block_counts.keys).size == ids.size
-          return true if LOSSLESS_MARKERS.include?(@frame_marker) || ids.size == 1
+          return true if mode.lossless? || ids.size == 1
 
           ids.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
         end
 
-        def valid_scan_tables?(scan)
-          marker = @frame_marker
-          return false unless marker && @tables.available?(marker, scan)
+        def valid_scan_tables?(mode, scan)
+          return false unless @tables.available?(mode, scan)
 
-          limit = marker == 0xc0 ? 1 : 3
-          ac_limit = LOSSLESS_MARKERS.include?(marker) ? 0 : limit
-          scan.table_selectors.all? { |dc, ac| dc <= limit && ac <= ac_limit }
+          scan.table_selectors.all? { |dc, ac| mode.valid_selectors?(dc, ac) }
         end
 
-        def frame_block_counts(marker, segment)
+        def frame_block_counts(mode, segment)
           counts = {} # : Hash[Integer, Integer]
           (6...segment.bytesize).step(3) do |offset|
             id, sampling, table = segment.unpack('CCC', offset: offset) # : [Integer, Integer, Integer]
             horizontal, vertical = sampling.divmod(16)
             return nil unless horizontal.between?(1, 4) && vertical.between?(1, 4)
-            return nil if table > 3 && !LOSSLESS_MARKERS.include?(marker)
+            return nil if table > 3 && !mode.lossless?
 
             counts[id] = horizontal * vertical
           end
           counts
         end
 
-        def jpeg_frame_valid?(marker, segment)
+        def jpeg_frame_valid?(mode, segment)
           return false if segment.bytesize < 6
 
           precision, height, width, components = segment.unpack('CnnC') # : [Integer, Integer, Integer, Integer]
-          jpeg_precision_valid?(marker, precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
+          mode.valid_precision?(precision) && (width * height).between?(1, MAX_NATIVE_DECODE_PIXELS) &&
             components.positive? && segment.bytesize == 6 + (3 * components)
-        end
-
-        def jpeg_precision_valid?(marker, precision)
-          return precision == 8 if marker == 0xc0
-          return precision.between?(2, 16) if LOSSLESS_MARKERS.include?(marker)
-
-          [8, 12].include?(precision)
         end
       end
       private_constant :FrameState
@@ -374,7 +414,7 @@ module Irasutoya
 
           segment = read_jpeg_segment(buffer, state, marker)
           return unless segment
-          return nil if jpeg_frame_marker?(marker) && !state.accept_frame?(marker, segment)
+          return nil if FrameMode.frame_marker?(marker) && !state.accept_frame?(marker, segment)
           return buffer.read_marker unless marker == 0xda
 
           marker_after_scan(buffer, state, segment)
@@ -409,7 +449,7 @@ module Irasutoya
           return state.tables.read(buffer, size) if marker == 0xc4
           return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
 
-          buffer.read(size, capture: marker == 0xda || jpeg_frame_marker?(marker))
+          buffer.read(size, capture: marker == 0xda || FrameMode.frame_marker?(marker))
         end
 
         def read_quantization_tables(buffer, remaining)
@@ -430,10 +470,6 @@ module Irasutoya
           return 64 if (0x00..0x03).cover?(header)
 
           128 if (0x10..0x13).cover?(header)
-        end
-
-        def jpeg_frame_marker?(marker)
-          (0xc0..0xcf).cover?(marker) && !NON_FRAME_MARKERS.include?(marker)
         end
       end
     end
