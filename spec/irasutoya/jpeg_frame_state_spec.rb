@@ -17,6 +17,50 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
     state.tables.read(buffer, payload.bytesize)
   end
 
+  [
+    # Marker, process, accepts without tables, decodable, scalable
+    [0xc0, :sequential, false, true, true],
+    [0xc1, :sequential, false, true, true],
+    [0xc2, :progressive, false, true, true],
+    [0xc3, :lossless, false, false, false],
+    [0xc5, :sequential, false, false, false],
+    [0xc6, :progressive, false, false, false],
+    [0xc7, :lossless, false, false, false],
+    [0xc9, :sequential, true, true, false],
+    [0xca, :progressive, true, true, false],
+    [0xcb, :lossless, true, false, false],
+    [0xcd, :sequential, true, false, false],
+    [0xce, :progressive, true, false, false],
+    [0xcf, :lossless, true, false, false]
+  ].each do |marker, process, without_tables, decodable, scalable|
+    it "checks scans and decoder support for SOF#{marker - 0xc0}" do
+      initial_dc = [1, 7, 0, 0, 0, 0].pack('C*')
+      header = case process
+               when :sequential then scan
+               when :progressive then initial_dc
+               when :lossless then [1, 7, 0, 1, 0, 0].pack('C*')
+               end
+      expect(state.accept_frame?(marker, frame)).to be(true)
+      expect(state.decodable?).to be(decodable)
+      expect(state.scalable?).to be(scalable)
+      expect(state.accept_scan?(header)).to be(without_tables)
+      define_table(0)
+      expect(state.accept_scan?(header)).to be(without_tables || process != :sequential)
+      define_table(0x10)
+      expect(state.accept_scan?(header)).to be(true)
+      expect(state.accept_scan?(scan)).to be(process != :progressive)
+      expect(state.accept_scan?(initial_dc)).to be(process != :sequential)
+    end
+
+    it "checks sample precision for SOF#{marker - 0xc0}" do
+      [2, 12, 16, 17].each do |precision|
+        frame.setbyte(0, precision)
+        valid = process == :lossless ? precision <= 16 : marker != 0xc0 && precision == 12
+        expect(described_class.new.accept_frame?(marker, frame)).to be(valid)
+      end
+    end
+  end
+
   it 'records a scan only after its selectors match an accepted frame' do
     expect(state.accept_scan?(scan)).to be(false)
     expect(state.accept_frame?(0xc0, frame)).to be(true)
