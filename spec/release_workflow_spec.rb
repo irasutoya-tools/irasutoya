@@ -315,6 +315,8 @@ RSpec.describe 'Release workflow' do
   end
 
   {
+    'Unicode whitespace and entities around visible text' => "\u3000**Fixed**\u00A0a&nbsp;bug.&#160;\n",
+    'a literal whitespace entity in indented code' => "    &nbsp;\n",
     'a labeled link' => "[Read the migration guide](https://example.org)\n",
     'an empty link inside a fenced example' => "```markdown\n[](https://example.org)\n```\n",
     'an empty link inside inline code' => "`[](https://example.org)`\n",
@@ -663,6 +665,11 @@ RSpec.describe 'Release workflow' do
   {
     'missing' => '',
     'empty' => "## [2.0.5] - 2026-12-01\n  \n",
+    'an ideographic space only' => "## [2.0.5] - 2026-12-01\n\n\u3000\n",
+    'a nonbreaking space only' => "## [2.0.5] - 2026-12-01\n\n\u00A0\n",
+    'a nonbreaking space entity only' => "## [2.0.5] - 2026-12-01\n\n&nbsp;\n",
+    'whitespace entities inside HTML' => "## [2.0.5] - 2026-12-01\n\n<div>&emsp;&#160;&#x3000;</div>\n\n",
+    'indented Unicode whitespace only' => "## [2.0.5] - 2026-12-01\n\n    \u3000\n",
     'an empty heading only' => "## [2.0.5] - 2026-12-01\n\n###\n",
     'a comment-only heading' => "## [2.0.5] - 2026-12-01\n### <!-- TODO -->\n",
     'a quoted heading with only comments and closing markers' =>
