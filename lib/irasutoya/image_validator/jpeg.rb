@@ -189,11 +189,12 @@ module Irasutoya
           (high << 8) | low if high && low
         end
 
-        def segment_length(marker)
-          return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+        def read_restart_interval
+          return unless read_uint16 == 4
 
-          length = read_uint16
-          length if length && length >= 2
+          # Skip an interval only when another complete DRI follows, leaving its interval to read.
+          @offset = @chunk.byteindex(/\G(?:..\xff++\xdd\x00\x04(?=..))*+\K/mn, @offset) || @offset
+          read_uint16
         end
 
         def read(length, capture: true)
@@ -428,9 +429,7 @@ module Irasutoya
         end
 
         def marker_after_restart_interval(buffer, state)
-          return unless buffer.read_uint16 == 4
-
-          interval = buffer.read_uint16
+          interval = buffer.read_restart_interval
           return unless interval
 
           state.restart_interval = interval
@@ -440,8 +439,10 @@ module Irasutoya
         def read_jpeg_segment(buffer, state, marker)
           return '' if marker == 0x01 # TEM is a standalone marker.
 
-          length = buffer.segment_length(marker)
-          read_jpeg_payload(buffer, state, marker, length - 2) if length
+          return unless (0xc0..0xcf).cover?(marker) || (0xda..0xfe).cover?(marker)
+
+          length = buffer.read_uint16
+          read_jpeg_payload(buffer, state, marker, length - 2) if length && length >= 2
         end
 
         def read_jpeg_payload(buffer, state, marker, size)
