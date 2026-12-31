@@ -33,6 +33,20 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(http).to have_received(:request_get).twice
   end
 
+  it 'yields the first page before propagating a JSON parse error from the next page' do
+    http = stub_page_http
+    stub_feed(http, 'first', index: 1)
+    stub_html(http, '{"feed":', path: /&start-index=5\z/, content_type: 'application/json')
+    titles = []
+
+    expect do
+      described_class.each_published_between(**bounds) { |link| titles << link.title }
+    end.to raise_error(JSON::ParserError)
+
+    expect(titles).to eq(['Newest illustration'])
+    expect(http).to have_received(:request_get).twice
+  end
+
   it 'advances past every entry on a page with no usable publication dates' do
     http = stub_page_http
     stub_feed(http, 'malformed', index: 1)
