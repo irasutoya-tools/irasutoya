@@ -58,6 +58,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(even).to have_attributes(type: 'VP8 ', payload_end: bytes.bytesize, next_offset: bytes.bytesize)
     end
 
+    it 'distinguishes ICCP from EXIF without reading either full payload' do
+      payload = 'x' * (1024 * 1024)
+      profile = webp_chunk('ICCP', payload)
+      bytes = profile + webp_chunk('EXIF', payload)
+      file = StringIO.new(bytes)
+      reader = described_class.const_get(:WebpChunkReader).new(file, bytes.bytesize)
+
+      chunk = reader.read_chunk(bytes.bytesize)
+      expect(chunk).to have_attributes(type: 'ICCP', next_offset: profile.bytesize)
+      expect(reader.pos).to eq(8)
+      expect(file.pos).to be < profile.bytesize
+
+      reader.seek(chunk.next_offset)
+      expect(reader.read_chunk(bytes.bytesize)).to eq(:metadata)
+      expect(reader.pos).to eq(bytes.bytesize)
+      expect(file.pos).to be < bytes.bytesize
+    end
+
     it 'requires the nested image padding to be inside its animation frame' do
       header = webp_chunk('VP8X', "\x02" + ("\0" * 9)) + webp_chunk('ANIM', "\0" * 6)
       frame = ("\0" * 16) + lossless_chunk

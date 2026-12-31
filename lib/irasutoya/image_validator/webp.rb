@@ -71,7 +71,7 @@ module Irasutoya
         def webp_chunks_valid?(file, end_offset, dimensions: nil, allow_profile: false)
           has_image = false
           while file.pos < end_offset
-            chunk = file.read_chunk(end_offset, allow_profile: allow_profile && !has_image)
+            chunk = read_webp_chunk(file, end_offset, allow_profile: allow_profile && !has_image)
             return false unless chunk
             next if chunk.is_a?(Symbol)
             return false if has_image
@@ -81,6 +81,15 @@ module Irasutoya
             has_image = true
           end
           has_image
+        end
+
+        def read_webp_chunk(file, end_offset, allow_profile:)
+          chunk = file.read_chunk(end_offset)
+          return chunk unless chunk.is_a?(WebpChunkReader::Chunk) && chunk.type == 'ICCP'
+          return unless allow_profile
+
+          file.seek(chunk.next_offset)
+          :metadata
         end
 
         def webp_image_chunk_valid?(file, chunk, end_offset, dimensions)
@@ -210,7 +219,7 @@ module Irasutoya
         end
 
         def webp_animation_chunk(file, end_offset, canvas, has_control, budget)
-          chunk = file.read_chunk(end_offset, allow_profile: !has_control)
+          chunk = read_webp_chunk(file, end_offset, allow_profile: !has_control)
           return unless chunk
           return :metadata if chunk.is_a?(Symbol)
 
