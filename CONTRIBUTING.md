@@ -93,7 +93,7 @@ In `CHANGELOG.md`, add exactly one heading for the new version in the form
 before the next level-two heading or the end of the file. HTML comments alone do not count as notes.
 
 Before opening a pull request, run both [release checks](#run-the-checks).
-`check_locked_version.rb` verifies that the locked gem version matches the gemspec.
+`check_locked_version.rb` verifies that the locked gem comes from the repository root and its version matches the gemspec.
 `release_notes.rb` validates the matching changelog entry and prints the notes that will appear
 in the release job summary.
 
