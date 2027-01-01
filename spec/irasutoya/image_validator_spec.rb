@@ -227,6 +227,24 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(png.byteslice(0, 8) + ihdr + idat + chunk + png.byteslice(-12, 12))).to be(false)
     end
 
+    {
+      'a missing separator' => 'missing', 'an empty keyword' => "\0abc", 'an 80-byte keyword' => ('a' * 80) + "\0"
+    }.each do |problem, data|
+      it "rejects tEXt with #{problem} before and after IDAT" do
+        chunk = png_chunk('tEXt', data)
+        expect(valid_image?(image_with_metadata(chunk))).to be(false)
+        expect(valid_image?(image_with_metadata('', chunk))).to be(false)
+      end
+    end
+
+    it 'accepts 1-byte and 79-byte tEXt keywords with empty text across reads' do
+      stub_const('Irasutoya::ImageValidator::Png::PNG_READ_SIZE', 64)
+      [1, 79].each do |size|
+        chunk = png_chunk('tEXt', ('a' * size) + "\0")
+        expect(valid_image?(image_with_metadata(chunk, chunk))).to be(true)
+      end
+    end
+
     it 'validates small comments before and after IDAT without allocating per chunk' do
       comments = png_chunk('tEXt', "A\0") * 300_000
       bytes = png.byteslice(0, 8) + ihdr + comments + idat + comments + png.byteslice(-12, 12)
@@ -273,7 +291,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
-    it 'accepts a PNG with a 9 MiB comment using bounded reads' do
+    it 'accepts a 9 MiB tEXt comment using bounded reads and only the IDAT inflater' do
+      expect(Zlib::Inflate).to receive(:new).once.and_call_original
       expect_bounded_metadata_reads(comment)
     end
 
@@ -385,8 +404,8 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(valid_image?(image_with_metadata(chunk))).to be(false)
     end
 
-    def image_with_metadata(chunk)
-      png.byteslice(0, 8) + ihdr + chunk + idat + png.byteslice(-12, 12)
+    def image_with_metadata(chunk, trailing = '')
+      png.byteslice(0, 8) + ihdr + chunk + idat + trailing + png.byteslice(-12, 12)
     end
 
     def expect_bounded_metadata_reads(chunk)
@@ -554,7 +573,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
 
       (1..empty_idat.bytesize).each do |split|
-        padding = png_chunk('tEXt', 'a' * (read_size - 12 - idat.bytesize - empty_idat.bytesize - split))
+        padding = png_chunk('vpAg', 'a' * (read_size - 12 - idat.bytesize - empty_idat.bytesize - split))
         prefix = header + padding + idat + empty_idat
         expect(valid_image?(prefix + empty_idat + iend)).to be(true)
         expect(valid_image?(prefix + corrupt + iend)).to be(false)
@@ -564,7 +583,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects an IDAT whose CRC is truncated across refills' do
       idat = png_chunk('IDAT', compressed)
-      padding = png_chunk('tEXt', 'a' * (read_size - 22 - compressed.bytesize))
+      padding = png_chunk('vpAg', 'a' * (read_size - 22 - compressed.bytesize))
 
       expect(valid_image?(header + padding + idat + iend)).to be(true)
       expect(valid_image?(header + padding + idat.byteslice(0...-1) + iend)).to be(false)
@@ -572,7 +591,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects nonconsecutive IDAT chunks with a header split across refills' do
       idat = png_chunk('IDAT', compressed)
-      padding = png_chunk('tEXt', 'a' * (read_size - 16 - idat.bytesize))
+      padding = png_chunk('vpAg', 'a' * (read_size - 16 - idat.bytesize))
 
       expect(valid_image?(header + idat + padding + iend)).to be(true)
       expect(valid_image?(header + idat + padding + png_chunk('IDAT', '') + iend)).to be(false)

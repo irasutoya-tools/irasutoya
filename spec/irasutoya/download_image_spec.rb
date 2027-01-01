@@ -482,6 +482,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a trailing PNG tEXt chunk without a separator and preserves the destination' do
+    expect_invalid_png_download(png.dup.insert(png.bytesize - 12, png_chunk('tEXt', 'missing')))
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 

@@ -39,6 +39,7 @@ module Irasutoya
       private def self.png_transparency_size_valid?: (Integer size, PngHeader ihdr, Integer? palette_entries) -> bool
       private def self.read_png_chunk_header: (PngChunkReader file) -> [String, Integer]?
       private def self.png_ancillary_chunk_valid?: (PngChunkReader file, Integer length, String type, PngMetadata metadata) -> bool
+      private def self.png_text_valid?: (PngChunkReader file, Integer length) -> bool
       private def self.png_chunk_crc_valid?: (PngChunkReader file, Integer length, String type) ?{ (String) -> void } -> bool
       private def self.read_png_chunk_payload: (image_io file, Integer length, String type) -> String?
 

@@ -257,6 +257,7 @@ module Irasutoya
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
+          return png_text_valid?(file, length) if type == 'tEXt'
           return png_chunk_crc_valid?(file, length, type) unless PNG_COMPRESSED_METADATA_CHUNKS.include?(type)
 
           metadata.valid?(type) do |consume|
@@ -264,11 +265,25 @@ module Irasutoya
           end
         end
 
+        def png_text_valid?(file, length)
+          keyword_length = 0
+          # @type var separator: Integer?
+          separator = nil
+          valid = png_chunk_crc_valid?(file, length, 'tEXt') do |buffer|
+            next if separator
+
+            separator = buffer.index("\0")
+            keyword_length += separator || buffer.bytesize
+            return false unless keyword_length.between?(1, 79)
+          end
+          valid && !separator.nil?
+        end
+
         def png_chunk_crc_valid?(file, length, type)
           crc = Zlib.crc32(type)
           while length.positive?
             size = [length, PNG_READ_SIZE].min
-            buffer = block_given? ? file.read(size) : file.read_crc_data(size)
+            buffer = type == 'IDAT' ? file.read(size) : file.read_crc_data(size)
             return false unless buffer
 
             crc = Zlib.crc32(buffer, crc)
