@@ -25,6 +25,21 @@ RSpec.describe Irasutoya::Irasuto do
     expect(page_http).not_to have_received(:request_get).with(next_uri.request_uri)
   end
 
+  context 'when the search term contains spaces and reserved characters' do
+    let(:query) { 'C++ &start=7 #100%' }
+    let(:search_url) { 'https://www.irasutoya.com/search?q=C%2B%2B+%26start%3D7+%23100%25' }
+
+    it 'sends the entire term as one query value for a single page' do
+      expect(described_class.search(query: query).size).to eq(first_results.size)
+      expect(page_http).to have_received(:request_get).with(search_uri.request_uri).once
+    end
+
+    it 'sends the entire term as one query value when enumeration starts' do
+      expect(described_class.each_search_result(query: query).first.show_url).to end_with(first_results.first)
+      expect(page_http).to have_received(:request_get).with(search_uri.request_uri).once
+    end
+  end
+
   it 'rejects a partial listing before reading its body or yielding results' do
     response = Net::HTTPPartialContent.new('1.1', '206', 'Partial Content')
     response['Content-Length'] = '10'
