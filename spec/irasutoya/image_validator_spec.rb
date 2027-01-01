@@ -273,6 +273,29 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'rejects sPLT with a malformed name or missing or unsupported depth' do
+      payloads = ['name', "name\0", "\0\x08abcdef", "#{'a' * 80}\0\x08abcdef", "a  b\0\x08abcdef", "name\0\x04abcdef"]
+      payloads.each do |payload|
+        expect(valid_image?(image_with_metadata(png_chunk('sPLT', payload)))).to be(false)
+      end
+    end
+
+    { 8 => 6, 16 => 10 }.each do |depth, width|
+      it "accepts complete #{depth}-bit sPLT entries and rejects a partial last entry" do
+        payload = "name\0#{depth.chr}" + ('a' * (2 * width))
+        expect(valid_image?(image_with_metadata(png_chunk('sPLT', payload)))).to be(true)
+        expect(valid_image?(image_with_metadata(png_chunk('sPLT', payload.chop)))).to be(false)
+      end
+    end
+
+    it 'checks the sPLT CRC and bounds reads even when the name spans buffers' do
+      stub_const('Irasutoya::ImageValidator::Png::PNG_READ_SIZE', 64)
+      chunk = png_chunk('sPLT', ('a' * 79) + "\0\x08" + ('abcdef' * 3000))
+      expect_bounded_metadata_reads(chunk)
+      chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+      expect(valid_image?(image_with_metadata(chunk))).to be(false)
+    end
+
     it 'accepts a PNG with a 9 MiB comment using bounded reads' do
       expect_bounded_metadata_reads(comment)
     end

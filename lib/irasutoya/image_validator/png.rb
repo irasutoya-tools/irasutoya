@@ -257,11 +257,29 @@ module Irasutoya
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
+          return png_suggested_palette_valid?(file, length) if type == 'sPLT'
           return png_chunk_crc_valid?(file, length, type) unless PNG_COMPRESSED_METADATA_CHUNKS.include?(type)
 
           metadata.valid?(type) do |consume|
             png_chunk_crc_valid?(file, length, type) { |buffer| return false unless consume.call(buffer) }
           end
+        end
+
+        def png_suggested_palette_valid?(file, length)
+          header = ''.b
+          # Keep at most the 79-byte name, null separator and sample depth.
+          valid_crc = png_chunk_crc_valid?(file, length, 'sPLT') do |buffer|
+            header << buffer.byteslice(0, 81 - header.bytesize).to_s if header.bytesize < 81
+          end
+          valid_crc && png_suggested_palette_size_valid?(header, length)
+        end
+
+        def png_suggested_palette_size_valid?(header, length)
+          name, _, samples = header.partition("\0")
+          return false unless name.match?(/\A[\x21-\x7e\xa1-\xff]+(?: [\x21-\x7e\xa1-\xff]+)*\z/n)
+
+          width = { 8 => 6, 16 => 10 }[samples.getbyte(0)]
+          !width.nil? && ((length - name.bytesize - 2) % width).zero?
         end
 
         def png_chunk_crc_valid?(file, length, type)
