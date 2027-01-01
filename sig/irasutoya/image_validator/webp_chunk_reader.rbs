@@ -24,9 +24,9 @@ module Irasutoya
       def read: (Integer length) -> String
       def seek: (Integer offset) -> Integer
       def rewind: () -> Integer
-      def read_chunk: (Integer end_offset) -> (Chunk | :metadata)?
+      def read_chunk: (Integer end_offset) -> (Chunk | :profile | :metadata)?
 
-      private def payload_boundary: (String? type, Integer length, Integer end_offset) -> (Chunk | :metadata)?
+      private def payload_boundary: (String? type, Integer length, Integer end_offset) -> (Chunk | :profile | :metadata)?
       private def zero_padding?: (Integer payload_end) -> bool
       private def buffer_index: (Integer offset, Integer length) -> Integer
 
