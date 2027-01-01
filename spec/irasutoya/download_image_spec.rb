@@ -482,6 +482,27 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  %w[before after].each do |position|
+    context "with PNG tEXt #{position} IDAT" do
+      let(:offset) { position == 'before' ? 33 : png.bytesize - 12 }
+
+      {
+        'a missing separator' => 'missing',
+        'an empty keyword' => "\0value",
+        'an 80-byte keyword' => ('a' * 80) + "\0value"
+      }.each do |description, data|
+        it "rejects #{description} and preserves the destination" do
+          expect_invalid_png_download(png.dup.insert(offset, png_chunk('tEXt', data)))
+        end
+      end
+
+      it 'accepts empty text with 1-byte and 79-byte keywords' do
+        chunks = png_chunk('tEXt', "A\0") + png_chunk('tEXt', ('a' * 79) + "\0")
+        expect_successful_download(png.dup.insert(offset, chunks))
+      end
+    end
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 
