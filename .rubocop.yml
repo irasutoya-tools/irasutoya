@@ -13,3 +13,5 @@ Style/Documentation:
 Layout/LineLength:
   Max: 120
 
+Lint/ShadowingOuterLocalVariable:
+  Enabled: true

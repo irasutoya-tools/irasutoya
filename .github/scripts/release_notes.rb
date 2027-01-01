@@ -81,11 +81,11 @@ def release_heading_indices(lines, parsed_lines)
   lines.each_index.filter_map do |index|
     line = lines[index]
     parsed_line = parsed_lines[index]
-    mark_line = lambda do |kind, text: nil, starts_block: false, quote_depth: 0|
+    mark_line = lambda do |kind, text: nil, starts_block: false, added_quote_depth: 0|
       parsed_line.kind = kind
       parsed_line.text = text if text
       parsed_line.starts_block ||= starts_block
-      parsed_line.quote_depth += quote_depth
+      parsed_line.quote_depth += added_quote_depth
     end
     continuing_table = table
     table = false
@@ -305,7 +305,7 @@ def list_quote_block_state(content, quote_prefix, quoted_block, continuing:, &ma
     depth = block_depth
   end
 
-  mark_line.call(nil, quote_depth: depth)
+  mark_line.call(nil, added_quote_depth: depth)
   paragraph, *state = list_block_state(content[quote_prefix.length..], closing_block, closing_quote_block, nested_list,
                                        continuing: continuing && depth == block_depth, &mark_line)
   [paragraph, nil, [depth, state]]
