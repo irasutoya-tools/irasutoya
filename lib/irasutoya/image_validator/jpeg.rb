@@ -351,8 +351,9 @@ module Irasutoya
         end
 
         def scan_components_valid?(mode, ids)
+          return @block_counts.key?(ids.first) if ids.size == 1
           return false unless ids.intersection(@block_counts.keys).size == ids.size
-          return true if mode.lossless? || ids.size == 1
+          return true if mode.lossless?
 
           ids.sum { |id| @block_counts.fetch(id) } <= MAX_INTERLEAVED_BLOCKS
         end
