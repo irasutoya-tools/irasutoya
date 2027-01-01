@@ -330,8 +330,8 @@ RSpec.describe 'Page loading overrides' do
       end
 
       before do
-        document = Nokogiri::HTML.parse(html, document_url)
-        allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(document)
+        fetched_document = Nokogiri::HTML.parse(html, document_url)
+        allow(receiver).to receive(:fetch_page_and_parse).with(detail_url).and_return(fetched_document)
         receiver.define_singleton_method(:parse_show_page) { |document:| super(document: document) }
       end
 
