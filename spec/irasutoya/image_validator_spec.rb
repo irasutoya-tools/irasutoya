@@ -1043,6 +1043,20 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:jpeg) { File.binread('spec/files/images/pixel-lossless.jpeg') }
     let(:restart_jpeg) { File.binread('spec/files/images/pixel-restart.jpeg') }
 
+    it 'checks each single-component scan against the IDs in a 255-component frame' do
+      components = (1..255).map { |id| [id, 0x11, 0].pack('C*') }.join
+      jpeg[22, 2] = [8 + components.bytesize].pack('n')
+      jpeg[29, 4] = "\xff".b + components
+      scan = jpeg.byteslice(jpeg.index("\xff\xda".b)...-2)
+      jpeg.insert(-3, scan)
+      selector = jpeg.rindex("\xff\xda".b) + 5
+
+      jpeg.setbyte(selector, 255)
+      expect(valid_image?(jpeg)).to be(true)
+      jpeg.setbyte(selector, 0)
+      expect(valid_image?(jpeg)).to be(false)
+    end
+
     it 'rejects a second frame header before the first scan' do
       expect(valid_image?(jpeg.insert(33, jpeg.byteslice(20, 13)))).to be(false)
     end
