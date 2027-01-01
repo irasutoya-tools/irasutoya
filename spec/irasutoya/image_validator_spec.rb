@@ -65,12 +65,10 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       file = StringIO.new(bytes)
       reader = described_class.const_get(:WebpChunkReader).new(file, bytes.bytesize)
 
-      chunk = reader.read_chunk(bytes.bytesize)
-      expect(chunk).to have_attributes(type: 'ICCP', next_offset: profile.bytesize)
-      expect(reader.pos).to eq(8)
+      expect(reader.read_chunk(bytes.bytesize)).to eq(:profile)
+      expect(reader.pos).to eq(profile.bytesize)
       expect(file.pos).to be < profile.bytesize
 
-      reader.seek(chunk.next_offset)
       expect(reader.read_chunk(bytes.bytesize)).to eq(:metadata)
       expect(reader.pos).to eq(bytes.bytesize)
       expect(file.pos).to be < bytes.bytesize
@@ -93,16 +91,27 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(backward_seeks).to eq(baseline[1])
     end
 
-    it 'skips a million odd-length chunks without allocating per chunk' do
-      bytes = webp_image(extended_chunks + (odd_chunk * 1_000_000))
-      file = StringIO.new(bytes)
+    %w[JUNK ICCP].each do |type|
+      it "skips a million odd-length #{type} chunks without allocating per chunk" do
+        header = webp_chunk('VP8X', "\x20" + ("\0" * 9))
+        bytes = webp_image(header + (webp_chunk(type, 'x') * 1_000_000) + lossless_chunk)
+        file = StringIO.new(bytes)
 
-      before = GC.stat(:total_allocated_objects)
-      valid = described_class.valid?(file, bytes.bytesize)
-      allocations = GC.stat(:total_allocated_objects) - before
+        before = GC.stat(:total_allocated_objects)
+        valid = described_class.valid?(file, bytes.bytesize)
+        allocations = GC.stat(:total_allocated_objects) - before
 
-      expect(valid).to be(true)
-      expect(allocations).to be < 20_000
+        expect(valid).to be(true)
+        expect(allocations).to be < 20_000
+      end
+    end
+
+    it 'rejects nonzero ICCP padding before image data' do
+      header = webp_chunk('VP8X', "\x20" + ("\0" * 9))
+      profile = webp_chunk('ICCP', 'x')
+      profile.setbyte(-1, 1)
+
+      expect(valid_image?(webp_image(header + profile + lossless_chunk))).to be(false)
     end
 
     it 'seeks over large metadata payloads and still checks their padding' do

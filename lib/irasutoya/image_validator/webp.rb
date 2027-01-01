@@ -85,10 +85,9 @@ module Irasutoya
 
         def read_webp_chunk(file, end_offset, allow_profile:)
           chunk = file.read_chunk(end_offset)
-          return chunk unless chunk.is_a?(WebpChunkReader::Chunk) && chunk.type == 'ICCP'
-          return unless allow_profile
+          return chunk unless chunk.is_a?(Symbol)
+          return if chunk == :profile && !allow_profile
 
-          file.seek(chunk.next_offset)
           :metadata
         end
 
@@ -127,7 +126,7 @@ module Irasutoya
         end
 
         def read_webp_reconstruction_chunk(file, end_offset)
-          while (chunk = file.read_chunk(end_offset))
+          while (chunk = read_webp_chunk(file, end_offset, allow_profile: false))
             return chunk if chunk.is_a?(WebpChunkReader::Chunk)
           end
           nil

@@ -53,10 +53,10 @@ module Irasutoya
         next_offset = payload_end + (length % 2)
         return if next_offset > end_offset
         return if next_offset > payload_end && !zero_padding?(payload_end)
-        return Chunk.new(type, length, payload_end, next_offset) if type
+        return Chunk.new(type, length, payload_end, next_offset) if type && type != 'ICCP'
 
         @pos = next_offset
-        :metadata
+        type ? :profile : :metadata
       end
 
       def zero_padding?(payload_end)
