@@ -68,6 +68,17 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(described_class.each_published_between(**bounds).count).to eq(3)
   end
 
+  %w[title published].each do |field|
+    it "skips malformed #{field} wrappers and values on otherwise usable entries" do
+      timestamp = '2020-01-15T00:00:00Z'
+      valid = publication_entries([timestamp]).first
+      entries = [nil, {}, [], timestamp, { '$t' => 42 }].map { |wrapper| valid.merge(field => wrapper) }
+      allow(described_class).to receive(:summary_feed).and_return({ 'entry' => entries << valid })
+
+      expect(described_class.each_published_between(**bounds).map(&:title)).to eq([timestamp])
+    end
+  end
+
   it 'skips invalid clock times and offsets while preserving feed order' do
     first = '2019-12-31T10:00:00-05:00'
     last = '2020-02-01T00:59:59.999+10:00'

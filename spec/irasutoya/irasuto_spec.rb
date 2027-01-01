@@ -514,9 +514,12 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       expect(page_http).to have_received(:request_get).with(entry_path).twice
     end
 
-    ['12.5', '-1', '1_0', '+1', ' 1', "1\n", '', 10].each do |value|
-      it "rejects the feed count #{value.inspect} before selection and retries on the next lookup" do
-        invalid_response = jsonp_response(%(callback({"feed":{"openSearch$totalResults":{"$t":#{value.to_json}}}});))
+    invalid_wrappers = [nil, {}, [], '10', 10].map { |wrapper| [wrapper, nil] }
+    invalid_counts = ['12.5', '-1', '1_0', '+1', ' 1', "1\n", '', 10].map { |value| [{ '$t' => value }, value] }
+    (invalid_wrappers + invalid_counts).each do |wrapper, value|
+      it "rejects the feed count #{wrapper.inspect} before selection and retries on the next lookup" do
+        feed = { 'openSearch$totalResults' => wrapper }.compact
+        invalid_response = jsonp_response("callback(#{JSON.generate(feed: feed)});")
         expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(invalid_response)
         expect(page_http).to receive(:request_get).with(feed_path(1)).ordered.and_yield(feed_response)
         expect(Random).to receive(:rand).with(feed_count).once.ordered.and_return(0)
