@@ -831,14 +831,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
   end
 
   describe 'GIF LZW clear runs' do
-    def clear_run_gif(minimum, codes, pixels: 1)
+    def clear_run_gif(minimum, codes, pixels: 1, block_size: 101)
       screen = 'GIF89a' + [pixels, 1, 0x80, 0, 0].pack('v2C3') + ("\x00" * 6)
       descriptor = ',' + [0, 0, pixels, 1, 0, minimum].pack('v4C2')
       bits = codes.map do |code|
         value, width = code
         value.to_s(2).rjust(width || (minimum + 1), '0').reverse
       end.join
-      blocks = [bits].pack('b*').bytes.each_slice(101).map { |bytes| [bytes.size, *bytes].pack('C*') }
+      blocks = [bits].pack('b*').bytes.each_slice(block_size).map { |bytes| [bytes.size, *bytes].pack('C*') }
       screen + descriptor + blocks.join + "\x00;"
     end
 
@@ -848,6 +848,51 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         codes = ([clear] * 513) + [1, clear + 1]
         expect(valid_image?(clear_run_gif(minimum, codes))).to be(true)
       end
+    end
+
+    (2..8).each do |minimum|
+      it "batches repeated pairs across sub-blocks with minimum code size #{minimum}" do
+        clear = 1 << minimum
+        codes = ([clear, 1] * 1024) + [clear + 2, clear + 1]
+        gif = clear_run_gif(minimum, codes, pixels: 1026, block_size: 16 * (minimum + 1))
+        reads = 0
+        trace = TracePoint.new(:call) { |event| reads += 1 if event.method_id == :read_code }
+
+        expect(trace.enable { valid_image?(gif) }).to be(true)
+        expect(reads).to be < 512
+      end
+    end
+
+    [0, 1, 2].each do |prefix|
+      it "resumes dictionary decoding after pairs preceded by #{prefix} extra clears" do
+        codes = [4, 0, 1, 0, [4, 4]] + ([4] * prefix) + ([4, 1] * 321) + ([4, 0] * 129) + [6, 0, [5, 4]]
+        expect(valid_image?(clear_run_gif(2, codes, pixels: 456))).to be(true)
+      end
+    end
+
+    it 'preserves a partial end code before bytes matching a pair batch' do
+      codes = ([4, 0] * 257) + [5, 0] + ([4, 0] * 63) + [5]
+      expect(valid_image?(clear_run_gif(2, codes, pixels: 321))).to be(false)
+    end
+
+    it 'rejects a repeated literal outside the palette after a valid pair' do
+      codes = [4, 0] + ([4, 2] * 128) + [5]
+      expect(valid_image?(clear_run_gif(2, codes, pixels: 129))).to be(false)
+    end
+
+    it 'rejects a bad palette index inside a candidate batch' do
+      codes = ([4, 0] * 100) + [4, 2] + ([4, 0] * 99) + [5]
+      expect(valid_image?(clear_run_gif(2, codes, pixels: 200))).to be(false)
+    end
+
+    it 'rejects pairs exceeding the remaining pixel count' do
+      expect(valid_image?(clear_run_gif(2, ([4, 0] * 129) + [5], pixels: 128))).to be(false)
+    end
+
+    it 'rejects a missing or truncated end code after repeated pairs' do
+      pairs = [4, 0] * 257
+      expect(valid_image?(clear_run_gif(2, pairs, pixels: 257))).to be(false)
+      expect(valid_image?(clear_run_gif(2, pairs + [[1, 2]], pixels: 257))).to be(false)
     end
 
     it 'avoids allocating batch slices for alternating clears and literals' do

@@ -31,6 +31,19 @@ module Irasutoya
         def eof?: () -> bool
       end
 
+      class LiteralPairBatches
+        PAIRS: Integer
+        @width: Integer
+        @clear: Integer
+        @literals: Integer
+        @patterns: Hash[Integer, String]
+
+        def initialize: (Integer width, Integer palette_entries) -> void
+        def count: (String buffer, Integer offset, Integer limit, Integer shift, Integer pixels) -> Integer
+        private def pattern_at: (String buffer, Integer offset, Integer shift) -> String?
+        private def pattern: (Integer literal, Integer shift) -> String
+      end
+
       class GifLzwValidator
         CLEAR_BATCHES: Hash[Integer, Array[String]]
 
@@ -39,6 +52,7 @@ module Irasutoya
         @palette_entries: Integer
         @clear_code: Integer
         @end_code: Integer
+        @pairs: LiteralPairBatches?
         @lengths: Array[Integer]
         @pending_bits: Integer
         @pending_count: Integer
@@ -50,6 +64,7 @@ module Irasutoya
         def initialize: (Integer minimum_width, Integer pixel_count, Integer palette_entries) -> void
         def consume_block?: (String buffer, Integer offset, Integer limit) -> bool
         def complete?: -> bool
+        private def skip_batches: (String buffer, Integer offset, Integer limit) -> Integer
         private def skip_clear_batches: (String buffer, Integer offset, Integer limit) -> Integer
         private def consume_pending_codes?: -> bool
         private def reset_dictionary: -> void
