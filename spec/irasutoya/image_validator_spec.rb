@@ -666,6 +666,43 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         .with(anything, 0xfe, true, anything).at_most(boundaries).times
     end
 
+    let(:application_header) { "\x21\xff\x0bEXAMPLE1001".b }
+    let(:applications) do
+      (0..255).map { |byte| "\x21\xff\x0b".b + (byte.chr * 11) + "\x01" + byte.chr + "\x00" }.join
+    end
+
+    it 'batches arbitrary application headers and payloads across reads before a controlled image' do
+      gif = described_class.const_get(:Gif)
+      extensions = applications * 80
+      allow(gif).to receive(:control_after_extension).and_call_original
+
+      expect(valid_image?(header + control + extensions + frame)).to be(true)
+      expect(gif).to have_received(:control_after_extension)
+        .with(anything, 0xff, true, anything).at_most(extensions.bytesize / read_size).times
+    end
+
+    it 'keeps a control pending across empty and one-byte application extensions' do
+      extensions = applications + application_header + "\x00" + applications
+      expect(valid_image?(header + control + extensions + control + frame)).to be(false)
+    end
+
+    it 'resumes parsing at an application extension with multiple sub-blocks' do
+      extension = application_header + "\x01a\x02bc\x00"
+      expect(valid_image?(header + applications + extension + applications + frame)).to be(true)
+    end
+
+    it 'rejects an incorrect application header length after a batch' do
+      extension = application_header.dup
+      extension.setbyte(2, 10)
+      expect(valid_image?(header + applications + extension + "\x01a\x00" + frame)).to be(false)
+    end
+
+    it 'rejects a missing application payload or terminator after a batch' do
+      prefix = header + frame.chop + applications + application_header + "\x01"
+      expect(valid_image?(prefix)).to be(false)
+      expect(valid_image?(prefix + 'a;')).to be(false)
+    end
+
     it 'preserves a pending control across mixed empty and one-byte comments' do
       comments = short_comments + empty_comments + short_comments
       expect(valid_image?(header + control + comments + control + frame)).to be(false)
