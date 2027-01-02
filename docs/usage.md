@@ -118,6 +118,17 @@ call always returns an illustration with at least one image URL.
 | `categories` | **Unreleased.** An array of `Category` objects in post order, or an empty array when the post has no category links. |
 | `published_on` | **Unreleased.** The post's publish date as a `Date`, or `nil` when the detail page has no parsable publish date. |
 
+**Unreleased.** The gem resolves relative image sources against the final page URL
+after redirects. It skips blank, fragment-only, and malformed sources, then keeps
+HTTP and HTTPS URLs with a host and a port in the range 1–65535. It also skips
+one-pixel placeholders with `/s1/` in the path on `blogger.googleusercontent.com`
+and numbered Blogspot hosts such as `1.bp.blogspot.com`.
+
+Use the order in `image_urls` to choose a download index. For example, if a post
+starts with a skipped placeholder followed by two illustrations, `image_url`
+refers to the first illustration and `index: 1` selects the second.
+Only HTTPS URLs can be downloaded.
+
 **Unreleased.** Categories are read from the detail page with no additional request. Use
 `illustration.categories.first&.each_irasuto_link&.take(5)` to browse up to five illustrations in the first category.
 
