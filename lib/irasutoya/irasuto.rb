@@ -178,8 +178,7 @@ module Irasutoya
       end
 
       def publication_link(entry, window)
-        published = entry['published'] if entry.is_a?(Hash)
-        timestamp = published['$t'] if published.is_a?(Hash)
+        timestamp = feed_text(entry, 'published')
         return unless timestamp.is_a?(String) && PUBLICATION_TIME.match?(timestamp)
 
         published_at = DateTime.rfc3339(timestamp, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
@@ -200,10 +199,13 @@ module Irasutoya
         entries.is_a?(Array) ? entries : []
       end
 
-      def feed_link(entry)
-        return unless entry.is_a?(Hash) && entry['title'].is_a?(Hash)
+      def feed_text(record, field)
+        wrapper = record[field] if record.is_a?(Hash)
+        wrapper['$t'] if wrapper.is_a?(Hash)
+      end
 
-        title = entry['title']['$t']
+      def feed_link(entry)
+        title = feed_text(entry, 'title')
         return unless title.is_a?(String) && !TitleValidator.blank?(title)
 
         url = alternate_url(entry, require_post_path: true)
@@ -281,7 +283,7 @@ module Irasutoya
 
       def fetch_feed_count
         feed = fetch_feed(1)
-        value = feed.dig('openSearch$totalResults', '$t')
+        value = feed_text(feed, 'openSearch$totalResults')
         unless value.is_a?(String) && /\A[0-9]+\z/.match?(value)
           raise ArgumentError, "invalid value for Integer(): #{value.inspect}"
         end

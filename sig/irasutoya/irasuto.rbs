@@ -54,6 +54,7 @@ module Irasutoya
     private def self.publication_link: (untyped, Range[Time]) -> IrasutoLink?
     private def self.next_feed_page?: (Hash[String, untyped]) -> bool
     private def self.feed_entries: (Hash[String, untyped]) -> Array[untyped]
+    private def self.feed_text: (untyped record, String field) -> untyped
     private def self.feed_link: (untyped) -> IrasutoLink?
     private def self.load_initial_random_post: (String?) -> Irasuto?
     private def self.load_refreshed_random_post: (Integer) -> Irasuto
