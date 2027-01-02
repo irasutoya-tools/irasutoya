@@ -135,8 +135,8 @@ module Irasutoya
           raise URI::InvalidURIError if location.nil? || location.strip.empty?
 
           uri.merge(location)
-        rescue URI::InvalidURIError, URI::InvalidComponentError
-          raise OpenURI::HTTPError.new("#{status} (Invalid Location URI)", document)
+        rescue URI::Error
+          raise OpenURI::HTTPError.new("#{status} (Invalid Location URI)", document), cause: nil
         end
 
         def response_document(uri, response, body)

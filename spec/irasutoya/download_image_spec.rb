@@ -2153,6 +2153,20 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'keeps credentials and query parameters out of malformed image redirect errors' do
+    location = 'https://alice:dummy@cdn.example/invalid path?token=private-value'
+    with_response("Location: #{location}", '', status: '302 Found') do |url|
+      self.image_urls = [url]
+      with_destination do |path|
+        expect { illustration.download_image(path) }
+          .to raise_error(IOError, 'HTTP redirect with invalid Location URI') do |error|
+            expect(error.cause).to be_nil
+            expect(error.full_message).not_to match(/alice|dummy|token=|private-value/)
+          end
+      end
+    end
+  end
+
   it 'rejects a redirect to HTTP before resolving or connecting to its target' do
     expect(Addrinfo).not_to receive(:getaddrinfo).with('cdn.example', any_args)
     expect(Net::HTTP).not_to receive(:new).with('cdn.example', any_args)
