@@ -605,8 +605,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:control) { gif.byteslice(19, 8) }
 
+    it 'consumes a control at an image before the next controlled image' do
+      frame = gif.byteslice(57...-1)
+      expect(valid_image?(gif.insert(-2, control + frame))).to be(true)
+    end
+
     it 'keeps a control pending across a comment' do
-      expect(valid_image?(gif.insert(27, "\x21\xfe\x01a\x00".b + control))).to be(false)
+      expect(valid_image?(gif.insert(27, "\x21\xfe\x02ab\x00".b + control))).to be(false)
     end
 
     it 'keeps a control pending across the application extension' do
@@ -654,10 +659,11 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       gif = described_class.const_get(:Gif)
       comments = short_comments * 80
       boundaries = comments.bytesize / read_size
-      allow(gif).to receive(:gif_extension_valid?).and_call_original
+      allow(gif).to receive(:control_after_extension).and_call_original
 
       expect(valid_image?(header + control + comments + frame)).to be(true)
-      expect(gif).to have_received(:gif_extension_valid?).with(anything, 0xfe, true, anything).at_most(boundaries).times
+      expect(gif).to have_received(:control_after_extension)
+        .with(anything, 0xfe, true, anything).at_most(boundaries).times
     end
 
     it 'preserves a pending control across mixed empty and one-byte comments' do
@@ -1375,6 +1381,32 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       before = GC.stat(:total_allocated_objects)
       expect(described_class.valid?(file, bytes.bytesize)).to be(true)
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
+    end
+
+    [*(0xe0..0xef), 0xfe].each do |marker|
+      [1, 2].each do |size|
+        it "handles metadata marker 0x#{marker.to_s(16)} after #{size} payload bytes, including split segments" do
+          prefix = [0xff, 0xe1, size + 2].pack('CCn') + ('x' * size)
+          segment = [0xff, marker, 3, 0xff].pack('CCnC')
+          bytes = prefix + segment + empty_comment + "\xff\xd9".b
+
+          buffer = scan_buffer(StringIO.new(bytes))
+          expect_metadata_dispatch(buffer, marker, batched: size == 1)
+
+          (1...segment.bytesize).each do |split|
+            fill = "\xff".b * ((16 * 1024) - prefix.bytesize - split)
+            expect_metadata_dispatch(scan_buffer(StringIO.new(fill + bytes)), marker, batched: false)
+          end
+        end
+      end
+    end
+
+    def expect_metadata_dispatch(buffer, marker, batched:)
+      following = jpeg.send(:jpeg_segment_following_marker, buffer, state, buffer.read_marker)
+      expect(following).to eq(batched ? 0xd9 : marker)
+      return if batched
+
+      expect(jpeg.send(:jpeg_segment_following_marker, buffer, state, following)).to eq(0xd9)
     end
 
     (1..4).each do |split|
