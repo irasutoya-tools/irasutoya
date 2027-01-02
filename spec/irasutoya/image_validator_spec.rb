@@ -2212,6 +2212,38 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'PNG transparency and background samples' do
+    def sample_png(type, depth, color, samples)
+      ihdr = png_chunk('IHDR', [1, 1, depth, color, 0, 0, 0].pack('NNCCCCC'))
+      channels = { 0 => 1, 2 => 3, 4 => 2, 6 => 4 }.fetch(color)
+      idat = png_chunk('IDAT', Zlib.deflate("\0" * (1 + ((channels * depth) + 7).div(8))))
+      png.byteslice(0, 8) + ihdr + png_chunk(type, samples.pack('n*')) + idat + png.byteslice(-12, 12)
+    end
+
+    %w[tRNS bKGD].each do |type|
+      [1, 2, 4, 8, 16].each do |depth|
+        it "checks the #{type} sample against the #{depth}-bit grayscale limit" do
+          limit = 1 << depth
+          expect(valid_image?(sample_png(type, depth, 0, [limit - 1]))).to be(true)
+          expect(valid_image?(sample_png(type, depth, 0, [limit]))).to be(false) if depth < 16
+        end
+      end
+
+      it "checks every truecolor #{type} component" do
+        expect(valid_image?(sample_png(type, 16, 2, [65_535] * 3))).to be(true)
+        expect(valid_image?(sample_png(type, 8, 2, [255] * 3))).to be(true)
+        [[256, 0, 0], [0, 256, 0], [0, 0, 256]].each do |samples|
+          expect(valid_image?(sample_png(type, 8, 2, samples))).to be(false)
+        end
+      end
+    end
+
+    it 'checks background samples for images with alpha' do
+      expect(valid_image?(sample_png('bKGD', 8, 4, [256]))).to be(false)
+      expect(valid_image?(sample_png('bKGD', 8, 6, [0, 256, 0]))).to be(false)
+    end
+  end
+
   it 'rejects truecolor tRNS before an optional PLTE chunk' do
     ihdr = png_chunk('IHDR', [1, 1, 8, 2, 0, 0, 0].pack('NNCCCCC'))
     transparency = png_chunk('tRNS', "\0" * 6)
