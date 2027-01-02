@@ -482,6 +482,10 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a truncated suggested palette entry and preserves the destination' do
+    expect_invalid_png_download(png.dup.insert(33, png_chunk('sPLT', "name\0\x08abc")))
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 
