@@ -661,6 +661,41 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end.join + short_comments
     end
 
+    let(:application_header) { "\x21\xff\x0bEXAMPLE1001".b }
+    let(:applications) do
+      (0..255).map { |byte| "\x21\xff\x0b".b + (byte.chr * 11) + "\x01" + byte.chr + "\x00" }.join
+    end
+
+    it 'batches binary application headers and payloads across every buffer split' do
+      gif = described_class.const_get(:Gif)
+      extensions = applications * 64
+      allow(gif).to receive(:control_after_extension).and_call_original
+
+      expect(valid_image?(header + control + extensions + frame)).to be(true)
+      expect(gif).to have_received(:control_after_extension)
+        .with(anything, 0xff, true, anything).at_most(extensions.bytesize / read_size).times
+    end
+
+    it 'keeps a control pending across application extensions and comments' do
+      extensions = applications + (application_header + "\x00") + mixed_comments + (application_header + "\x02ab\x00")
+      expect(valid_image?(header + control + extensions + control + frame)).to be(false)
+    end
+
+    it 'resumes parsing at an application extension with multiple sub-blocks' do
+      blocks = application_header + "\x01a\x02bc\x00"
+      expect(valid_image?(header + applications + blocks + applications + frame)).to be(true)
+    end
+
+    it 'rejects a wrong header length or incomplete application after a batch' do
+      prefix = header + frame.chop + applications
+      invalid = "\x21\xff\x0aEXAMPLE100\x00".b
+      expect(valid_image?(prefix + invalid + ';')).to be(false)
+      expect(valid_image?(prefix + application_header.chop)).to be(false)
+      expect(valid_image?(prefix + application_header + "\x01")).to be(false)
+      expect(valid_image?(prefix + application_header + "\x01a;")).to be(false)
+      expect(valid_image?(prefix + application_header + "\x02ab;")).to be(false)
+    end
+
     it 'batches mixed comments across read boundaries between a control and its image' do
       gif = described_class.const_get(:Gif)
       comments = mixed_comments * 32
