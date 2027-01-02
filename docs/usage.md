@@ -23,6 +23,25 @@ An `IrasutoLink` exposes `title` and `show_url`. Call `link.fetch_irasuto` to lo
 
 **Unreleased.** `link.thumbnail_url` preserves the size specified in the listing and is `nil` when the card has no usable thumbnail.
 
+### Choose a category from the homepage
+
+**Unreleased.** `Category.all` reads the homepage's `詳細カテゴリー` sidebar
+widget and returns an empty array if the widget is missing. It resolves links
+against the final homepage URL after redirects and skips links that
+[`Category.from_href`](#browse-a-category-from-a-link) rejects. Titles come
+from the decoded URL label, without the query string.
+
+For links that make the same request, the first `list_url` in sidebar order
+wins. HTTP and HTTPS links that differ only by scheme or fragment count as
+one request. Different query strings produce separate entries, so two
+categories can share a title. To see all listing URLs for a title, use
+`select` instead of `find`.
+
+```ruby
+matches = Irasutoya::Category.all.select { |category| category.title == '猫' }
+puts matches.map(&:list_url)
+```
+
 ### Browse a category from a link
 
 **Unreleased.** If you already have a category link, pass the URL of the page
