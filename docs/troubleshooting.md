@@ -6,8 +6,15 @@
 the first page, or try a broader query.
 
 **Unreleased.** With the [development version](../README.md#install-the-development-version),
-a page beyond the last result returns an empty array. To browse results without tracking page numbers, use
-`Irasutoya::Irasuto.each_search_result(query: ...)`.
+`search` returns an empty array if it cannot reach the requested page or if
+every result on that page is skipped. It skips cards with a blank title or
+a missing, malformed, or fragment-only link. Relative links are resolved
+against the listing page. The resulting URL must use HTTP or HTTPS on
+`www.irasutoya.com` with the default port and no embedded credentials.
+
+An empty page can still link to older results. To find the first usable
+match across pages, use `Irasutoya::Irasuto.each_search_result(query: '猫').first`.
+Pages with no usable results still count toward `max_pages`.
 
 ## Why is the thumbnail URL missing?
 
