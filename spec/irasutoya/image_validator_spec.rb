@@ -217,6 +217,42 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  %w[before after].each do |position|
+    describe "PNG tIME #{position} IDAT" do
+      let(:offset) { position == 'before' ? 33 : png.bytesize - 12 }
+      let(:timestamp) { [2016, 12, 31, 23, 59, 60].pack('nC5') }
+
+      it 'accepts midnight and a leap second' do
+        midnight = [2025, 1, 1, 0, 0, 0].pack('nC5')
+        expect(valid_image?(png.dup.insert(offset, png_chunk('tIME', midnight)))).to be(true)
+        expect(valid_image?(png.dup.insert(offset, png_chunk('tIME', timestamp)))).to be(true)
+      end
+
+      it 'rejects a corrupt CRC on a valid timestamp' do
+        chunk = png_chunk('tIME', timestamp)
+        chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+        expect(valid_image?(png.dup.insert(offset, chunk))).to be(false)
+      end
+
+      [0, 6, 8].each do |size|
+        it "rejects a #{size}-byte payload" do
+          payload = (timestamp + "\0").byteslice(0, size)
+          expect(valid_image?(png.dup.insert(offset, png_chunk('tIME', payload)))).to be(false)
+        end
+      end
+
+      invalid_fields = { month: [0, 13], day: [0, 32], hour: [24], minute: [60], second: [61] }
+      invalid_fields.each_with_index do |(field, values), index|
+        values.each do |value|
+          it "rejects #{field} #{value}" do
+            timestamp.setbyte(index + 2, value)
+            expect(valid_image?(png.dup.insert(offset, png_chunk('tIME', timestamp)))).to be(false)
+          end
+        end
+      end
+    end
+  end
+
   describe 'PNG metadata CRCs' do
     let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
     let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }

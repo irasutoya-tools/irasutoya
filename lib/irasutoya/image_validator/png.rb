@@ -257,11 +257,22 @@ module Irasutoya
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
+          if type == 'tIME'
+            return false unless length == 7
+
+            return png_chunk_crc_valid?(file, length, type) { |data| return false unless png_time_valid?(data) }
+          end
           return png_chunk_crc_valid?(file, length, type) unless PNG_COMPRESSED_METADATA_CHUNKS.include?(type)
 
           metadata.valid?(type) do |consume|
             png_chunk_crc_valid?(file, length, type) { |buffer| return false unless consume.call(buffer) }
           end
+        end
+
+        def png_time_valid?(data)
+          fields = data.unpack('x2C5') # : [Integer, Integer, Integer, Integer, Integer]
+          month, day, hour, minute, second = fields
+          month.between?(1, 12) && day.between?(1, 31) && hour <= 23 && minute <= 59 && second <= 60
         end
 
         def png_chunk_crc_valid?(file, length, type)

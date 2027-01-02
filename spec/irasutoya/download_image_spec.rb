@@ -482,6 +482,11 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  it 'rejects a PNG with an invalid tIME month and preserves the destination' do
+    chunk = png_chunk('tIME', [2025, 13, 1, 0, 0, 0].pack('nC5'))
+    expect_invalid_png_download(png.dup.insert(png.bytesize - 12, chunk))
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 
