@@ -55,6 +55,18 @@ RSpec.describe Irasutoya::Irasuto, '.recent' do
     expect(described_class.recent).to match([have_attributes(title: 'Usable illustration', show_url: url)])
   end
 
+  it 'skips non-string alternate URLs and keeps looking for a usable link in the same entry' do
+    url = 'https://www.irasutoya.com/2026/12/post.html'
+    invalid_links = [nil, 42, [url], { '$t' => url }].map { |href| { rel: 'alternate', href: href } }
+    entries = [
+      { title: { '$t' => 'Invalid links only' }, link: invalid_links },
+      { title: { '$t' => 'Usable illustration' }, link: invalid_links + [{ rel: 'alternate', href: url }] }
+    ]
+    stub_html(stub_page_http, JSON.generate(feed: { entry: entries }), content_type: 'application/json')
+
+    expect(described_class.recent).to match([have_attributes(title: 'Usable illustration', show_url: url)])
+  end
+
   it 'loads details through the returned link on demand' do
     http = stub_feed('recent_posts.json', limit: 1)
     stub_html(http, File.read('spec/files/show.html'), path: '/2014/03/blog-post_5924.html')
