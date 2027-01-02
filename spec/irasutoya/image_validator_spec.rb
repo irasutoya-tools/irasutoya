@@ -282,6 +282,14 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       end
     end
 
+    it 'checks tEXt keywords across reads without creating a metadata inflater' do
+      stub_const('Irasutoya::ImageValidator::Png::PNG_READ_SIZE', 64)
+      expect(Zlib::Inflate).to receive(:new).once.and_call_original
+
+      expect(valid_image?(image_with_metadata(png_chunk('tEXt', ('a' * 79) + "\0value")))).to be(true)
+      expect(valid_image?(image_with_metadata(png_chunk('tEXt', ('a' * 80) + "\0value")))).to be(false)
+    end
+
     it 'accepts a PNG with a 9 MiB comment using bounded reads' do
       expect_bounded_metadata_reads(comment)
     end
@@ -563,7 +571,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       corrupt.setbyte(-1, corrupt.getbyte(-1) ^ 1)
 
       (1..empty_idat.bytesize).each do |split|
-        padding = png_chunk('tEXt', 'a' * (read_size - 12 - idat.bytesize - empty_idat.bytesize - split))
+        padding = png_chunk('vpAg', 'a' * (read_size - 12 - idat.bytesize - empty_idat.bytesize - split))
         prefix = header + padding + idat + empty_idat
         expect(valid_image?(prefix + empty_idat + iend)).to be(true)
         expect(valid_image?(prefix + corrupt + iend)).to be(false)
@@ -573,7 +581,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects an IDAT whose CRC is truncated across refills' do
       idat = png_chunk('IDAT', compressed)
-      padding = png_chunk('tEXt', 'a' * (read_size - 22 - compressed.bytesize))
+      padding = png_chunk('vpAg', 'a' * (read_size - 22 - compressed.bytesize))
 
       expect(valid_image?(header + padding + idat + iend)).to be(true)
       expect(valid_image?(header + padding + idat.byteslice(0...-1) + iend)).to be(false)
@@ -581,7 +589,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
 
     it 'rejects nonconsecutive IDAT chunks with a header split across refills' do
       idat = png_chunk('IDAT', compressed)
-      padding = png_chunk('tEXt', 'a' * (read_size - 16 - idat.bytesize))
+      padding = png_chunk('vpAg', 'a' * (read_size - 16 - idat.bytesize))
 
       expect(valid_image?(header + idat + padding + iend)).to be(true)
       expect(valid_image?(header + idat + padding + png_chunk('IDAT', '') + iend)).to be(false)
