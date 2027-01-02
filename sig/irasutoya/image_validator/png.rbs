@@ -88,9 +88,11 @@ module Irasutoya
       class PngMetadata
         @remaining: Integer
         @inflater: Zlib::Inflate?
+        @lengths: Hash[String, Integer]
 
-        def self.open: (Integer limit) { (PngMetadata) -> bool } -> bool
-        def initialize: (Integer limit) -> void
+        def self.open: (Integer limit, Integer color) { (PngMetadata) -> bool } -> bool
+        def initialize: (Integer limit, Integer color) -> void
+        def valid_length?: (String type, Integer length) -> bool
         def valid?: (String type) { (^(String) -> bool) -> bool } -> bool
         def close: () -> void
         private def finish_stream?: () -> bool

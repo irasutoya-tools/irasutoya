@@ -217,6 +217,35 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
   end
 
+  describe 'fixed-length PNG metadata' do
+    {
+      'gAMA' => [45_455].pack('N'),
+      'sRGB' => "\0",
+      'pHYs' => [3780, 3780, 1].pack('NNC'),
+      'cHRM' => [31_270, 32_900, 64_000, 33_000, 30_000, 60_000, 15_000, 6000].pack('N8'),
+      'sBIT' => "\x08" * 3
+    }.each do |type, payload|
+      it "checks the payload length of #{type} in an indexed PNG" do
+        expect(valid_image?(png.dup.insert(33, png_chunk(type, payload)))).to be(true)
+        ['', payload.chop, payload + "\0"].uniq.each do |invalid|
+          expect(valid_image?(png.dup.insert(33, png_chunk(type, invalid)))).to be(false)
+        end
+      end
+    end
+
+    { 0 => 1, 2 => 3, 4 => 2, 6 => 4 }.each do |color, channels|
+      it "requires one sBIT byte per channel for color type #{color}" do
+        ihdr = png_chunk('IHDR', [1, 1, 8, color, 0, 0, 0].pack('NNCCCCC'))
+        idat = png_chunk('IDAT', Zlib.deflate("\0" * (channels + 1)))
+        (1..4).each do |size|
+          chunk = png_chunk('sBIT', "\x08" * size)
+          image = png.byteslice(0, 8) + ihdr + chunk + idat + png.byteslice(-12, 12)
+          expect(valid_image?(image)).to eq(size == channels)
+        end
+      end
+    end
+  end
+
   describe 'PNG metadata CRCs' do
     let(:ihdr) { png_chunk('IHDR', [1, 1, 8, 0, 0, 0, 0].pack('NNCCCCC')) }
     let(:idat) { png_chunk('IDAT', Zlib.deflate("\0\0")) }
@@ -326,7 +355,7 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     end
 
     def valid_metadata?(type, *slices)
-      described_class.const_get(:Png).const_get(:PngMetadata).open(32) do |metadata|
+      described_class.const_get(:Png).const_get(:PngMetadata).open(32, 0) do |metadata|
         metadata.valid?(type) { |consume| slices.all?(&consume) }
       end
     end

@@ -52,7 +52,7 @@ module Irasutoya
           return false unless ihdr
 
           reader = PngChunkReader.new(file, end_offset)
-          PngMetadata.open(MAX_PNG_METADATA_BYTES) { |metadata| png_data_chunks_valid?(reader, ihdr, metadata) }
+          PngMetadata.open(MAX_PNG_METADATA_BYTES, ihdr.color) { |meta| png_data_chunks_valid?(reader, ihdr, meta) }
         end
 
         private
@@ -257,6 +257,7 @@ module Irasutoya
         end
 
         def png_ancillary_chunk_valid?(file, length, type, metadata)
+          return false unless metadata.valid_length?(type, length)
           return png_chunk_crc_valid?(file, length, type) unless PNG_COMPRESSED_METADATA_CHUNKS.include?(type)
 
           metadata.valid?(type) do |consume|
@@ -431,15 +432,21 @@ module Irasutoya
       private_constant :PngChunkReader
 
       class PngMetadata
-        def self.open(limit)
-          metadata = new(limit)
+        def self.open(limit, color)
+          metadata = new(limit, color)
           yield metadata
         ensure
           metadata&.close
         end
 
-        def initialize(limit)
+        def initialize(limit, color)
           @remaining = limit
+          sbit_length = color == 3 ? 3 : PNG_CHANNELS.fetch(color)
+          @lengths = { 'gAMA' => 4, 'sRGB' => 1, 'pHYs' => 9, 'cHRM' => 32, 'sBIT' => sbit_length }
+        end
+
+        def valid_length?(type, length)
+          @lengths.fetch(type, length) == length
         end
 
         def valid?(type)
