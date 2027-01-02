@@ -1377,6 +1377,32 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       expect(GC.stat(:total_allocated_objects) - before).to be < 100_000
     end
 
+    [*(0xe0..0xef), 0xfe].each do |marker|
+      [1, 2].each do |size|
+        it "handles metadata marker 0x#{marker.to_s(16)} after #{size} payload bytes, including split segments" do
+          prefix = [0xff, 0xe1, size + 2].pack('CCn') + ('x' * size)
+          segment = [0xff, marker, 3, 0xff].pack('CCnC')
+          bytes = prefix + segment + empty_comment + "\xff\xd9".b
+
+          buffer = scan_buffer(StringIO.new(bytes))
+          expect_metadata_dispatch(buffer, marker, batched: size == 1)
+
+          (1...segment.bytesize).each do |split|
+            fill = "\xff".b * ((16 * 1024) - prefix.bytesize - split)
+            expect_metadata_dispatch(scan_buffer(StringIO.new(fill + bytes)), marker, batched: false)
+          end
+        end
+      end
+    end
+
+    def expect_metadata_dispatch(buffer, marker, batched:)
+      following = jpeg.send(:jpeg_segment_following_marker, buffer, state, buffer.read_marker)
+      expect(following).to eq(batched ? 0xd9 : marker)
+      return if batched
+
+      expect(jpeg.send(:jpeg_segment_following_marker, buffer, state, following)).to eq(0xd9)
+    end
+
     (1..4).each do |split|
       it "batches one-byte metadata split after byte #{split} at a chunk boundary" do
         comments = ("\xff".b * (4 - split)) + ("\xff\xfe\x00\x03x".b * 3276)
