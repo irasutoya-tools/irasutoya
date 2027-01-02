@@ -2221,6 +2221,33 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     expect(valid_image?(body)).to be(false)
   end
 
+  describe 'PNG color information and pixel dimensions' do
+    payloads = {
+      'cHRM' => [31_270, 32_900, 64_000, 33_000, 30_000, 60_000, 15_000, 6000].pack('N*'),
+      'sBIT' => "\x08" * 3,
+      'sRGB' => "\0",
+      'pHYs' => [100, 100, 1].pack('NNC')
+    }
+
+    it 'accepts all four distinct chunks together before PLTE' do
+      chunks = payloads.map { |type, data| png_chunk(type, data) }.join
+      expect(valid_image?(png.insert(33, chunks))).to be(true)
+    end
+
+    payloads.each do |type, data|
+      it "checks #{type} placement, uniqueness and CRC" do
+        chunk = png_chunk(type, data)
+        expect(valid_image?(png.dup.insert(33, chunk))).to be(true)
+        expect(valid_image?(png.dup.insert(33, chunk * 2))).to be(false)
+        expect(valid_image?(png.dup.insert(48, chunk))).to be(type == 'pHYs')
+        expect(valid_image?(png.dup.insert(70, chunk))).to be(false)
+
+        chunk.setbyte(-1, chunk.getbyte(-1) ^ 1)
+        expect(valid_image?(png.dup.insert(33, chunk))).to be(false)
+      end
+    end
+  end
+
   describe 'PNG backgrounds and histograms' do
     let(:palette) { png_chunk('PLTE', "\0" * 6) }
     let(:background) { png_chunk('bKGD', "\x01") }
