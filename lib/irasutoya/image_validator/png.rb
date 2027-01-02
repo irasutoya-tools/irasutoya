@@ -10,7 +10,9 @@ module Irasutoya
       MAX_PNG_METADATA_BYTES = 80 * 1024 * 1024
       PNG_READ_SIZE = 16 * 1024
       PNG_COLOR_CHUNKS = %w[PLTE tRNS bKGD hIST].freeze
-      PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_COLOR_CHUNKS + ['IDAT']).freeze
+      PNG_PRE_PALETTE_CHUNKS = %w[iCCP cICP].freeze
+      PNG_SINGLETON_CHUNKS = (PNG_COLOR_CHUNKS + PNG_PRE_PALETTE_CHUNKS + ['eXIf']).freeze
+      PNG_FORBIDDEN_TRAILING_CHUNKS = (PNG_SINGLETON_CHUNKS + ['IDAT']).freeze
       PNG_ANIMATION_CHUNKS = %w[acTL fcTL fdAT].freeze
       PNG_COMPRESSED_METADATA_CHUNKS = %w[zTXt iTXt iCCP].freeze
       PNG_CHANNELS = { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4 }.freeze
@@ -30,7 +32,7 @@ module Irasutoya
         [stride, /\A(?:[\x00-\x04].{#{stride - 1}})*+[\x00-\x04]\z/mn]
       end.freeze
       private_constant :MAX_PNG_PIXELS, :MAX_PNG_SCANLINE_BYTES, :PNG_CHANNELS, :PNG_BIT_DEPTHS, :PNG_ADAM7_PASSES
-      private_constant :PNG_COLOR_CHUNKS, :PNG_FORBIDDEN_TRAILING_CHUNKS
+      private_constant :PNG_COLOR_CHUNKS, :PNG_PRE_PALETTE_CHUNKS, :PNG_SINGLETON_CHUNKS, :PNG_FORBIDDEN_TRAILING_CHUNKS
       private_constant :PNG_ANIMATION_CHUNKS, :PNG_COMPRESSED_METADATA_CHUNKS
       private_constant :PNG_FILTER_PATTERNS, :MAX_PNG_METADATA_BYTES, :PNG_READ_SIZE
 
@@ -155,17 +157,22 @@ module Irasutoya
 
         def consume_png_pre_idat_chunk?(file, chunk, ihdr, chunk_sizes, metadata)
           type, length = chunk
-          return png_ancillary_chunk_valid?(file, length, type, metadata) unless PNG_COLOR_CHUNKS.include?(type)
-          return false unless png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
+          return false unless png_chunk_order_valid?(type, chunk_sizes)
 
-          chunk_sizes[type] = length
-          true
+          chunk_sizes[type] = length if PNG_SINGLETON_CHUNKS.include?(type)
+          return png_ancillary_chunk_valid?(file, length, type, metadata) unless PNG_COLOR_CHUNKS.include?(type)
+
+          png_color_chunk_valid?(file, type, length, ihdr, chunk_sizes)
+        end
+
+        def png_chunk_order_valid?(type, chunk_sizes)
+          return false if chunk_sizes.key?(type)
+          return PNG_COLOR_CHUNKS.none? { |name| chunk_sizes.key?(name) } if type == 'PLTE'
+
+          !PNG_PRE_PALETTE_CHUNKS.include?(type) || !chunk_sizes.key?('PLTE')
         end
 
         def png_color_chunk_valid?(file, type, size, ihdr, chunk_sizes)
-          out_of_order = type == 'PLTE' ? !chunk_sizes.empty? : chunk_sizes.key?(type)
-          return false if out_of_order
-
           entries = chunk_sizes['PLTE']&.div(3)
           return false unless png_color_size_valid?(type, size, ihdr, entries)
           return png_chunk_crc_valid?(file, size, type) unless type == 'bKGD' && ihdr.indexed?

@@ -6,6 +6,8 @@ module Irasutoya
       MAX_PNG_METADATA_BYTES: Integer
       PNG_READ_SIZE: Integer
       PNG_COLOR_CHUNKS: Array[String]
+      PNG_PRE_PALETTE_CHUNKS: Array[String]
+      PNG_SINGLETON_CHUNKS: Array[String]
       PNG_FORBIDDEN_TRAILING_CHUNKS: Array[String]
       PNG_ANIMATION_CHUNKS: Array[String]
       PNG_COMPRESSED_METADATA_CHUNKS: Array[String]
@@ -30,6 +32,7 @@ module Irasutoya
       private def self.png_background_index_valid?: (PngChunkReader file, Integer? entries) -> bool
       private def self.png_color_size_valid?: (String type, Integer size, PngHeader ihdr, Integer? entries) -> bool
       private def self.consume_png_pre_idat_chunk?: (PngChunkReader file, [String, Integer] chunk, PngHeader ihdr, Hash[String, Integer] chunk_sizes, PngMetadata metadata) -> bool
+      private def self.png_chunk_order_valid?: (String type, Hash[String, Integer] chunk_sizes) -> bool
       private def self.png_color_chunk_valid?: (PngChunkReader file, String type, Integer size, PngHeader ihdr, Hash[String, Integer] chunk_sizes) -> bool
       private def self.read_png_data_chunks?: (PngChunkReader file, Integer first_idat_length, PngMetadata metadata) { (String) -> void } -> bool
       private def self.read_png_idats?: (PngChunkReader file, Integer length) { (String) -> void } -> bool

@@ -482,6 +482,38 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
     end
   end
 
+  {
+    'iCCP' => "Profile\0\0" + Zlib.deflate('profile'),
+    'cICP' => [1, 13, 0, 1].pack('C*'),
+    'eXIf' => ['49492a0008000000010012010300010000000100000000000000'].pack('H*')
+  }.each do |type, payload|
+    context "with PNG #{type} metadata" do
+      let(:chunk) { png_chunk(type, payload) }
+
+      it 'accepts a single chunk before PLTE' do
+        expect_successful_download(png.dup.insert(33, chunk))
+      end
+
+      it 'rejects duplicate chunks and preserves the destination' do
+        expect_invalid_png_download(png.dup.insert(33, chunk * 2))
+      end
+
+      it 'rejects a chunk after IDAT and preserves the destination' do
+        expect_invalid_png_download(png.dup.insert(70, chunk))
+      end
+
+      if type == 'eXIf'
+        it 'accepts a chunk between PLTE and IDAT' do
+          expect_successful_download(png.dup.insert(48, chunk))
+        end
+      else
+        it 'rejects a chunk after PLTE and preserves the destination' do
+          expect_invalid_png_download(png.dup.insert(48, chunk))
+        end
+      end
+    end
+  end
+
   context 'with compressed PNG metadata' do
     before { stub_const('Irasutoya::ImageValidator::Png::MAX_PNG_METADATA_BYTES', 32) }
 
