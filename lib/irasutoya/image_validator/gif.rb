@@ -186,6 +186,50 @@ module Irasutoya
       end
       private_constant :BlockBuffer
 
+      class PairBatches
+        PAIRS = 64
+        CODES = PAIRS * 2
+
+        def initialize(width, clear_code, palette_entries)
+          @width = width
+          @clear_code = clear_code
+          @mask = (1 << width) - 1
+          @literal_limit = [clear_code, palette_entries].min
+          @patterns = {}
+        end
+
+        def count(buffer, offset, limit, shift, pixels)
+          bits = buffer.unpack1('V', offset: offset).to_i << shift
+          return 0 unless bits & @mask == @clear_code && (bits >> (2 * @width)) & @mask == @clear_code
+
+          literal = (bits >> @width) & @mask
+          return 0 if literal >= @literal_limit
+
+          batch = @patterns[(shift << 8) | literal] ||= pattern(literal, shift)
+          matching_batches(buffer, offset, limit, batch, pixels)
+        end
+
+        private
+
+        # Each batch ends with a literal and the same pending low zero bits of the next clear.
+        def pattern(literal, shift)
+          pair = (@clear_code | (literal << @width)).to_s(2).rjust(2 * @width, '0').reverse
+          [(pair * (PAIRS + 1))[shift, @width * CODES]].pack('b*')
+        end
+
+        def matching_batches(buffer, offset, limit, batch, pixels)
+          size = batch.bytesize
+          count = 0
+          while offset + size <= limit && pixels >= PAIRS && buffer.byteslice(offset, size) == batch
+            count += 1
+            offset += size
+            pixels -= PAIRS
+          end
+          count
+        end
+      end
+      private_constant :PairBatches
+
       class GifLzwValidator
         # A clear code is zero bits followed by a single high bit, read least significant bit first.
         # After 64 clears the same number of zero bits is pending at every byte alignment.
@@ -200,16 +244,16 @@ module Irasutoya
           @palette_entries = palette_entries
           @clear_code = 1 << minimum_width
           @end_code = @clear_code + 1
-          @lengths = Array.new(@end_code + 1, 1)
-          @pending_bits = 0
-          @pending_count = 0
+          @first_code = @end_code + 1
+          @lengths = Array.new(@first_code, 1)
+          @pending_bits = @pending_count = 0
           @ended = false
           reset_dictionary
         end
 
         def consume_block?(buffer, offset, limit)
           while offset < limit && !@ended
-            offset = skip_clear_batches(buffer, offset, limit) if @previous_length.zero?
+            offset = skip_batches(buffer, offset, limit) if @next_code == @first_code
             return true if offset == limit
 
             return false unless (byte = buffer.getbyte(offset))
@@ -229,8 +273,22 @@ module Irasutoya
 
         private
 
+        def skip_batches(buffer, offset, limit)
+          return offset unless @pending_bits.zero?
+
+          offset = skip_clear_batches(buffer, offset, limit) if @previous_length.zero?
+          size = @width * (PairBatches::CODES / 8)
+          return offset if limit - offset < size || @remaining_pixels < PairBatches::PAIRS
+
+          batches = @pair_batches ||= PairBatches.new(@width, @clear_code, @palette_entries)
+          count = batches.count(buffer, offset, limit, @pending_count, @remaining_pixels)
+          @previous_length = 1 if count.positive?
+          @remaining_pixels -= count * PairBatches::PAIRS
+          offset + (count * size)
+        end
+
         def skip_clear_batches(buffer, offset, limit)
-          return offset unless @pending_bits.zero? && limit - offset >= @width * 8
+          return offset if limit - offset < @width * 8
 
           batch = CLEAR_BATCHES.fetch(@width).fetch(@pending_count)
           size = batch.bytesize
@@ -258,7 +316,7 @@ module Irasutoya
 
         def reset_dictionary
           @width = @minimum_width + 1
-          @next_code = @end_code + 1
+          @next_code = @first_code
           @previous_length = 0
         end
 
