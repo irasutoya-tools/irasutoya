@@ -126,6 +126,8 @@ module Irasutoya
       return target if target.is_a?(URI::HTTP) && (uri.scheme == 'http' || target.scheme == 'https')
 
       raise IOError, "HTTP redirect to unsupported scheme: #{target.scheme}"
+    rescue URI::Error
+      raise IOError, 'HTTP redirect with invalid Location URI', cause: nil
     end
     private_class_method :redirect_uri
   end

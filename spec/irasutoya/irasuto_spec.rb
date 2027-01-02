@@ -194,7 +194,7 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
       'missing' => nil,
       'empty' => '',
       'whitespace-only' => " \t ",
-      'malformed' => '/invalid path',
+      'malformed' => 'https://alice:dummy@www.irasutoya.com/invalid path?token=private-value',
       'a URI with an invalid component' => 'mailto:bad'
     }.each do |condition, location|
       it "reports an HTTP error when the redirect Location is #{condition}" do
@@ -205,6 +205,8 @@ RSpec.describe Irasutoya::Irasuto do # rubocop:disable Metrics/BlockLength
 
         expect { described_class.from_url('https://www.irasutoya.com/post.html') }
           .to raise_error(OpenURI::HTTPError, '302 Found (Invalid Location URI)') do |error|
+            expect(error.cause).to be_nil
+            expect(error.full_message).not_to match(/alice|dummy|token=|private-value/)
             expect(error.io.status).to eq(%w[302 Found])
             expect(error.io.meta['location']).to eq(location)
           end
