@@ -10,6 +10,10 @@ module Irasutoya
       # Skip ordinary bytes, stuffed bytes, and restart markers before matching a scan boundary.
       SCAN_MARKER_WITH_RESTARTS = /\G(?:[^\xff]++|\xff++[\x00\xd0-\xd7])*+\K\xff++(?=[^\x00\xff\xd0-\xd7]|\z)/n
       RESTART_MARKERS = /\A(?:\xff++[\xd0-\xd7])*\z/n
+      METADATA_MARKERS = [*(0xe0..0xef), 0xfe].freeze
+      SHORT_METADATA = /\G(?:\xff++[#{METADATA_MARKERS.pack('C*')}]\x00(?:\x02|\x03.))*+\K/mn
+      private_constant :METADATA_MARKERS, :SHORT_METADATA
+
       DECODER = NativeDecoder.new('irasutoya/jpeg_decoder')
       private_constant :DECODER, :SCAN_MARKER, :SCAN_MARKER_WITH_RESTARTS, :RESTART_MARKERS
 
@@ -214,9 +218,7 @@ module Irasutoya
           return unless read(size, capture: false)
 
           # Batch complete APP and COM segments with zero or one payload byte in this chunk.
-          if size <= 1 && scan_chunk
-            @offset = @chunk.byteindex(/\G(?:\xff++[\xe0-\xef\xfe]\x00(?:\x02|\x03.))*+\K/mn, @offset) || @offset
-          end
+          @offset = @chunk.byteindex(SHORT_METADATA, @offset) || @offset if size <= 1 && scan_chunk
           ''
         end
 
@@ -449,7 +451,7 @@ module Irasutoya
         def read_jpeg_payload(buffer, state, marker, size)
           return read_quantization_tables(buffer, size) if marker == 0xdb
           return state.tables.read(buffer, size) if marker == 0xc4
-          return buffer.read_metadata(size) if marker == 0xfe || marker.between?(0xe0, 0xef)
+          return buffer.read_metadata(size) if METADATA_MARKERS.include?(marker)
 
           buffer.read(size, capture: marker == 0xda || FrameMode.frame_marker?(marker))
         end

@@ -4,6 +4,8 @@ module Irasutoya
       SCAN_MARKER: Regexp
       SCAN_MARKER_WITH_RESTARTS: Regexp
       RESTART_MARKERS: Regexp
+      METADATA_MARKERS: Array[Integer]
+      SHORT_METADATA: Regexp
       DECODER: NativeDecoder
 
       class ScanHeader
