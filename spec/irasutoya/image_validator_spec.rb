@@ -655,9 +655,15 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:short_comments) { (0..255).map { |byte| "\x21\xfe\x01".b + byte.chr + "\x00" }.join }
     let(:control) { "\x21\xf9\x04\x00\x00\x00\x00\x00".b }
 
-    it 'batches every one-byte payload across read boundaries between a control and its image' do
+    let(:mixed_comments) do
+      (0..255).map do |byte|
+        "\x21\xfe\x00\x21\xfe\x02".b + [byte, 255 - byte].pack('C2') + "\x00"
+      end.join + short_comments
+    end
+
+    it 'batches mixed comments across read boundaries between a control and its image' do
       gif = described_class.const_get(:Gif)
-      comments = short_comments * 80
+      comments = mixed_comments * 32
       boundaries = comments.bytesize / read_size
       allow(gif).to receive(:control_after_extension).and_call_original
 
@@ -666,14 +672,26 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
         .with(anything, 0xfe, true, anything).at_most(boundaries).times
     end
 
-    it 'preserves a pending control across mixed empty and one-byte comments' do
-      comments = short_comments + empty_comments + short_comments
-      expect(valid_image?(header + control + comments + control + frame)).to be(false)
+    it 'preserves a pending control across mixed comments' do
+      expect(valid_image?(header + control + mixed_comments + control + frame)).to be(false)
+    end
+
+    it 'accepts a two-byte comment split at every read boundary' do
+      extension = "\x21\xfe\x02\x00\xff\x00".b
+      (1...extension.bytesize).each do |split|
+        expect(valid_image?(padded_comment(split + 1) + "\x00" + extension + frame)).to be(true)
+      end
     end
 
     it 'resumes parsing at a comment with multiple sub-blocks' do
-      blocks = "\x21\xfe\x01a\x02bc\x00".b
-      expect(valid_image?(header + short_comments + blocks + short_comments + frame)).to be(true)
+      blocks = "\x21\xfe\x02ab\x01c\x00".b
+      expect(valid_image?(header + mixed_comments + blocks + mixed_comments + frame)).to be(true)
+    end
+
+    it 'rejects a truncated two-byte payload or missing terminator after mixed comments' do
+      prefix = header + frame.chop + mixed_comments + "\x21\xfe\x02".b
+      expect(valid_image?(prefix + 'a')).to be(false)
+      expect(valid_image?(prefix + 'ab;')).to be(false)
     end
 
     it 'rejects a missing payload or terminator after one-byte comments' do
