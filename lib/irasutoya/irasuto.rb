@@ -4,6 +4,7 @@ require 'time'
 require_relative 'blogger_feed_client'
 require_relative 'fetch_deadline'
 require_relative 'image_validator'
+require_relative 'page_url'
 require_relative 'title_validator'
 require_relative 'traversal_limit'
 
@@ -216,7 +217,7 @@ module Irasutoya
 
       def validate_input_url(url)
         uri = URI.parse(url)
-        return if Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+        return if PageUrl.trusted_origin?(uri)
 
         raise ArgumentError, 'Untrusted Irasutoya page URL'
       rescue URI::Error
@@ -259,7 +260,7 @@ module Irasutoya
         return false unless url.is_a?(String)
 
         uri = URI.parse(url)
-        return false unless Modules::HasDocumentFetcher.trusted_page_origin?(uri)
+        return false unless PageUrl.trusted_origin?(uri)
 
         path = uri.path.to_s
         return %r{\A/[0-9]{4}/(?:0[1-9]|1[0-2])/[^/]+\.html\z}.match?(path) if require_post_path

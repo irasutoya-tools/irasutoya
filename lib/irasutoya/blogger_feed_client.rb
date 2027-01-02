@@ -2,6 +2,7 @@
 
 require 'json'
 require 'uri'
+require_relative 'page_url'
 
 module Irasutoya
   module BloggerFeedClient
