@@ -23,6 +23,22 @@ To fall back to the first image, use
 `link.thumbnail_url || link.fetch_irasuto.image_url`. This fetches the detail
 page only when the thumbnail is missing.
 
+## Why is `published_on` nil after filtering by publication date?
+
+**Unreleased.** In the [development version](../README.md#install-the-development-version),
+`Irasuto.each_published_between` filters links using the feed's publication
+timestamps. When you call `link.fetch_irasuto`, the gem reads `published_on`
+from the detail page. If the page omits the date or shows an invalid date
+such as `2014/02/30`, the post still loads with `published_on` set to `nil`.
+
+Keep the link if you only need to know that the post matched the date range.
+To display the date, provide a fallback for posts without one.
+
+```ruby
+illustration = link.fetch_irasuto
+puts illustration.published_on&.iso8601 || 'Date unavailable'
+```
+
 ## Why did a search raise `Timeout::Error`?
 
 **Unreleased.** In the [development version](../README.md#install-the-development-version),
