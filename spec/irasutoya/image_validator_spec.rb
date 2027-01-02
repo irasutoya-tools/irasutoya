@@ -605,8 +605,13 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
     let(:gif) { File.binread('spec/files/images/pixel.gif') }
     let(:control) { gif.byteslice(19, 8) }
 
+    it 'consumes a control at an image before the next controlled image' do
+      frame = gif.byteslice(57...-1)
+      expect(valid_image?(gif.insert(-2, control + frame))).to be(true)
+    end
+
     it 'keeps a control pending across a comment' do
-      expect(valid_image?(gif.insert(27, "\x21\xfe\x01a\x00".b + control))).to be(false)
+      expect(valid_image?(gif.insert(27, "\x21\xfe\x02ab\x00".b + control))).to be(false)
     end
 
     it 'keeps a control pending across the application extension' do
@@ -654,10 +659,11 @@ RSpec.describe Irasutoya.const_get(:ImageValidator) do
       gif = described_class.const_get(:Gif)
       comments = short_comments * 80
       boundaries = comments.bytesize / read_size
-      allow(gif).to receive(:gif_extension_valid?).and_call_original
+      allow(gif).to receive(:control_after_extension).and_call_original
 
       expect(valid_image?(header + control + comments + frame)).to be(true)
-      expect(gif).to have_received(:gif_extension_valid?).with(anything, 0xfe, true, anything).at_most(boundaries).times
+      expect(gif).to have_received(:control_after_extension)
+        .with(anything, 0xfe, true, anything).at_most(boundaries).times
     end
 
     it 'preserves a pending control across mixed empty and one-byte comments' do

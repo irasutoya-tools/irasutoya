@@ -6,8 +6,10 @@ module Irasutoya
       private def self.gif_global_color_table_entries: (BlockBuffer file, String screen) -> Integer?
       private def self.gif_blocks_valid?: (BlockBuffer file, Integer width, Integer height, Integer global_entries) -> bool
       private def self.next_gif_block: (BlockBuffer file, Integer global_entries) -> Integer?
-      private def self.gif_extension_valid?: (BlockBuffer file, Integer? label, bool pending_control, Integer global_entries) -> bool
-      private def self.gif_graphic_control_valid?: (BlockBuffer file) -> bool
+      private def self.control_after_extension: (BlockBuffer file, Integer? label, bool pending_control, Integer global_entries) -> bool?
+      private def self.read_graphic_control: (BlockBuffer file, bool pending_control) -> true?
+      private def self.gif_application_valid?: (BlockBuffer file) -> bool
+      private def self.gif_plain_text_valid?: (BlockBuffer file, Integer global_entries) -> bool
       private def self.gif_fixed_header_valid?: (BlockBuffer file, Integer size) -> bool
       private def self.gif_image_valid?: (BlockBuffer file, Integer screen_width, Integer screen_height, Integer global_entries, AnimationBudget budget) -> bool
       private def self.gif_frame_pixel_count: (String descriptor, Integer screen_width, Integer screen_height) -> Integer

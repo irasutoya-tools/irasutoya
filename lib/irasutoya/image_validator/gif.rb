@@ -48,26 +48,35 @@ module Irasutoya
         def next_gif_block(file, global_entries)
           pending_control = false
           while (marker = file.block_marker) == 0x21
-            label = file.getbyte
-            return unless gif_extension_valid?(file, label, pending_control, global_entries)
+            next_control = control_after_extension(file, file.getbyte, pending_control, global_entries)
+            return if next_control.nil?
 
-            pending_control = true if label == 0xf9
-            pending_control = false if label == 0x01
+            pending_control = next_control
           end
           marker unless pending_control && marker == 0x3b
         end
 
-        def gif_extension_valid?(file, label, pending_control, global_entries)
+        def control_after_extension(file, label, pending_control, global_entries)
           case label
-          when 0xf9 then !pending_control && gif_graphic_control_valid?(file)
-          when 0xff then gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
-          when 0x01 then file.plain_text_header_valid?(global_entries) && file.sub_blocks_valid?
-          else file.sub_blocks_valid?
+          when 0xf9 then read_graphic_control(file, pending_control)
+          when 0xff then pending_control if gif_application_valid?(file)
+          when 0x01 then false if gif_plain_text_valid?(file, global_entries)
+          else pending_control if file.sub_blocks_valid?
           end
         end
 
-        def gif_graphic_control_valid?(file)
-          gif_fixed_header_valid?(file, 4) && (file.getbyte&.zero? || false)
+        def read_graphic_control(file, pending_control)
+          return if pending_control
+
+          true if gif_fixed_header_valid?(file, 4) && file.getbyte&.zero?
+        end
+
+        def gif_application_valid?(file)
+          gif_fixed_header_valid?(file, 11) && file.sub_blocks_valid?
+        end
+
+        def gif_plain_text_valid?(file, global_entries)
+          file.plain_text_header_valid?(global_entries) && file.sub_blocks_valid?
         end
 
         def gif_fixed_header_valid?(file, size)
