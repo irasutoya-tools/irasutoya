@@ -9,6 +9,22 @@ the first page, or try a broader query.
 a page beyond the last result returns an empty array. To browse results without tracking page numbers, use
 `Irasutoya::Irasuto.each_search_result(query: ...)`.
 
+## Why did `Irasuto.random` raise `RuntimeError`?
+
+**Unreleased.** In the [development version](../README.md#install-the-development-version),
+the message tells you where the lookup failed.
+
+- `Illustration feed has no entries` means the feed reported a post count of
+  zero. The gem does not cache zero, so you can try again later without
+  waiting for the five-minute cache to expire.
+- `Illustration feed has no usable post URL` means the gem already tried a
+  second selection and found no usable post link in that entry. This can
+  happen even when the feed reports a positive count.
+
+To find an illustration without relying on the posts feed, use
+`Irasutoya::Irasuto.search(query: '猫').first&.fetch_irasuto`. This returns
+`nil` if the search finds no links on the first page.
+
 ## Why is the thumbnail URL missing?
 
 **Unreleased.** `thumbnail_url` requires the [development version](../README.md#install-the-development-version).
