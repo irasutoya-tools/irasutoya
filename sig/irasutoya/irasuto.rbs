@@ -52,6 +52,8 @@ module Irasutoya
     private def self.japan_midnight: (Date) -> Time
     private def self.publication_feed: (Range[Time], Integer) -> Hash[String, untyped]
     private def self.publication_link: (untyped, Range[Time]) -> IrasutoLink?
+    private def self.publication_time: (String) -> Time?
+    private def self.utc_month_end?: (Time) -> bool
     private def self.next_feed_page?: (Hash[String, untyped]) -> bool
     private def self.feed_entries: (Hash[String, untyped]) -> Array[untyped]
     private def self.feed_link: (untyped) -> IrasutoLink?

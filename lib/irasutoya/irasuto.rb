@@ -21,7 +21,7 @@ module Irasutoya
     PUBLICATION_PAGE_SIZE = 100
     # DateTime.rfc3339 can normalize out-of-range hours and offsets.
     PUBLICATION_TIME = /
-      [T ] (?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60) (?:\.\d+)?
+      [T ] (?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|(?<leap_second>60)) (?:\.\d+)?
       (?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d) \z
     /ix
     MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -180,14 +180,29 @@ module Irasutoya
       def publication_link(entry, window)
         published = entry['published'] if entry.is_a?(Hash)
         timestamp = published['$t'] if published.is_a?(Hash)
-        return unless timestamp.is_a?(String) && PUBLICATION_TIME.match?(timestamp)
-
-        published_at = DateTime.rfc3339(timestamp, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
-        return unless window.cover?(published_at)
+        published_at = publication_time(timestamp) if timestamp.is_a?(String)
+        return unless published_at && window.cover?(published_at)
 
         feed_link(entry)
+      end
+
+      def publication_time(timestamp)
+        match = PUBLICATION_TIME.match(timestamp)
+        return unless match
+
+        # Keep leap seconds in their original minute when checking the publication window.
+        value = match[:leap_second] ? timestamp.sub(':60', ':59') : timestamp
+        time = DateTime.rfc3339(value, Date::GREGORIAN).to_time # steep:ignore DeprecatedReference
+        return if match[:leap_second] && !utc_month_end?(time)
+
+        time
       rescue ArgumentError
         nil
+      end
+
+      def utc_month_end?(time)
+        following_second = (time + 1).utc
+        following_second.day == 1 && following_second.hour.zero? && following_second.min.zero?
       end
 
       def next_feed_page?(feed)

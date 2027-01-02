@@ -80,6 +80,30 @@ RSpec.describe Irasutoya::Irasuto, '.each_published_between' do
     expect(described_class.each_published_between(**bounds).map(&:title)).to eq([first, last])
   end
 
+  it 'skips impossible leap seconds in feed order but counts them for pagination' do
+    first = '2020-01-15T12:35:00+09:00'
+    last = '2020-01-15T12:34:59+09:00'
+    timestamps = [first, '2020-01-15T12:34:60+09:00', '2020-01-15T23:59:60Z', '2020-01-31T23:59:60.5+09:00', last]
+    feed = { entry: publication_entries(timestamps), link: [{ rel: 'next' }] }
+    http = stub_page_http
+    stub_html(http, JSON.generate(feed: feed), path: /&start-index=1\z/, content_type: 'application/json')
+    stub_feed(http, 'last', index: 6)
+
+    links = described_class.each_published_between(**bounds, max_pages: 2)
+
+    expect(links.map(&:title)).to eq([first, last, 'Older illustration', 'Inclusive start'])
+  end
+
+  it 'accepts a UTC leap second expressed on the following day in Japan' do
+    timestamp = '2017-01-01T08:59:60+09:00'
+    entries = publication_entries(['2017-01-01T08:59:60+08:00', timestamp, '2017-01-01T08:59:60+08:30'])
+    stub_html(stub_page_http, JSON.generate(feed: { entry: entries }), content_type: 'application/json')
+
+    links = described_class.each_published_between(from: Date.new(2017, 1, 1), until: Date.new(2017, 1, 2))
+
+    expect(links.map(&:title)).to eq([timestamp])
+  end
+
   it 'skips a nonexistent leap day and continues yielding valid entries in feed order' do
     first = '2020-02-29T12:00:00Z'
     last = '2019-02-28T12:00:00Z'
