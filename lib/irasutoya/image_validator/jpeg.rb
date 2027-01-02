@@ -45,6 +45,7 @@ module Irasutoya
         end
 
         def initialize(marker)
+          @levels = {}
           @baseline = marker == 0xc0
           @arithmetic = marker.anybits?(8)
           @differential = marker.anybits?(4)
@@ -88,6 +89,23 @@ module Irasutoya
           return :ac unless scan.spectral_start.zero?
 
           scan.approximation_high.positive? ? :none : :dc # DC refinement uses raw bits.
+        end
+
+        def accept_progression?(scan)
+          return true unless @process == :progressive
+
+          band = scan.spectral_start..scan.spectral_end
+          components = scan.component_ids.map { |id| @levels[id] ||= [] }
+          return false unless components.all? { |levels| matches_level?(levels, band, scan.approximation_high) }
+
+          components.each { |levels| levels.fill(scan.approximation_low, band) }
+          true
+        end
+
+        private
+
+        def matches_level?(levels, band, high)
+          high.zero? || band.all? { |index| levels[index] == high }
         end
       end
       private_constant :FrameMode
@@ -322,6 +340,7 @@ module Irasutoya
           return false unless mode && scan && valid_scan_parameters?(mode, scan)
           return false unless scan_components_valid?(mode, scan.component_ids)
           return false unless valid_scan_tables?(mode, scan)
+          return false unless mode.accept_progression?(scan)
 
           @scan_seen = true
         end

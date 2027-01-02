@@ -96,15 +96,31 @@ RSpec.describe Irasutoya.const_get(:ImageValidator).const_get(:Jpeg).const_get(:
   it 'requires a DC table only for the initial progressive DC scan' do
     expect(state.accept_frame?(0xc2, frame)).to be(true)
     expect(state.accept_scan?([1, 7, 0, 0, 0, 1].pack('C*'))).to be(false)
-    expect(state.accept_scan?([1, 7, 0, 0, 0, 0x10].pack('C*'))).to be(true)
+    define_table(0)
+    expect(state.accept_scan?([1, 7, 0, 0, 0, 1].pack('C*'))).to be(true)
+    expect(state.accept_scan?([1, 7, 0x10, 0, 0, 0x10].pack('C*'))).to be(true)
   end
 
   it 'requires only the selected AC table for progressive AC refinement' do
     expect(state.accept_frame?(0xc2, frame)).to be(true)
+    define_table(0x10)
+    expect(state.accept_scan?([1, 7, 0, 1, 63, 1].pack('C*'))).to be(true)
     header = [1, 7, 0x12, 1, 63, 0x10].pack('C*')
     expect(state.accept_scan?(header)).to be(false)
     define_table(0x12)
     expect(state.accept_scan?(header)).to be(true)
+  end
+
+  it 'checks every component before recording a refinement and resets levels for each frame' do
+    components = [8, 1, 1, 2, 7, 17, 0, 8, 17, 0].pack('CnnC*')
+    refinement = [2, 7, 0, 8, 0, 0, 0, 0x21].pack('C*')
+    expect(state.accept_frame?(0xca, components)).to be(true)
+    expect(state.accept_scan?([1, 7, 0, 0, 0, 2].pack('C*'))).to be(true)
+    expect(state.accept_scan?(refinement)).to be(false)
+    expect(state.accept_scan?([1, 8, 0, 0, 0, 2].pack('C*'))).to be(true)
+    expect(state.accept_scan?(refinement)).to be(true)
+    expect(state.accept_frame?(0xca, components)).to be(true)
+    expect(state.accept_scan?([1, 7, 0, 0, 0, 0x10].pack('C*'))).to be(false)
   end
 
   it 'requires a defined DC table and a zero AC selector for lossless scans' do

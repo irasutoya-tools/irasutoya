@@ -19,6 +19,7 @@ module Irasutoya
       end
 
       class FrameMode
+        @levels: Hash[Integer, Array[Integer?]]
         @baseline: bool
         @arithmetic: bool
         @differential: bool
@@ -32,6 +33,8 @@ module Irasutoya
         def scalable?: () -> bool
         def valid_precision?: (Integer precision) -> bool
         def valid_selectors?: (Integer dc_id, Integer ac_id) -> bool
+        def accept_progression?: (ScanHeader scan) -> bool
+        private def matches_level?: (Array[Integer?] levels, Range[Integer] band, Integer high) -> bool
         def required_huffman_tables: (ScanHeader scan) -> (:none | :both | :dc | :ac)
       end
 
