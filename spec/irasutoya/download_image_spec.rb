@@ -168,10 +168,15 @@ RSpec.describe 'Irasutoya::Irasuto#download_image' do # rubocop:disable Metrics/
       end
     end
 
-    { 'pixel.jpeg' => 277, 'large.jpeg' => 133 }.each do |filename, offset|
-      it "rejects invalid spectral selection in #{filename} and preserves the destination" do
+    {
+      'invalid spectral selection in pixel.jpeg' => ['pixel.jpeg', 277, 1],
+      'invalid spectral selection in large.jpeg' => ['large.jpeg', 133, 1],
+      'DC refinement without an initial scan' => ['large.jpeg', 134, 0x21],
+      'AC refinement from the wrong approximation level' => ['large.jpeg', 65_926, 0x10]
+    }.each do |description, (filename, offset, value)|
+      it "rejects #{description} and preserves the destination" do
         body = File.binread("spec/files/images/#{filename}")
-        body.setbyte(offset, 1)
+        body.setbyte(offset, value)
         expect_failed_download("Content-Type: image/jpeg\r\nContent-Length: #{body.bytesize}", body, IOError,
                                message: 'Image response body is not a supported image') do
           allow(jpeg_loader).to receive(:available?).and_return(false)
